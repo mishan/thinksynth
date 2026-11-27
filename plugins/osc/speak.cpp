@@ -306,6 +306,21 @@ static void silence (float *t)
     t[P_FNZ] = NASAL_POLE_HZ;
 }
 
+/* Words begun on a voice that has gone quiet -- from silence, after a
+   pause, or past the end of the last words, with only `breath' left --
+   start with the mouth and the frication's shape where their first sound
+   wants them, so a note that starts on an S starts on its hiss and one
+   that starts on a vowel on its vowel: a glide in from wherever the mouth
+   was is heard as a sound of its own, "A rod" as "The rod". */
+#define QUIET_GAIN 0.01f
+
+static void settle (float *glide, const Segment &first)
+{
+    if (glide[P_AV] < QUIET_GAIN && glide[P_AH] < QUIET_GAIN && glide[P_AF] < QUIET_GAIN)
+        for (int q = P_F1; q <= P_B6; q++)
+            glide[q] = first.target[q];
+}
+
 /* A velar's locus is its vowel's own F2 and F3, where the back of the
    tongue meets the palate: the next vowel's, or for a coda the last's,
    neither across a pause. An NG held there draws F2 and F3 together to
@@ -857,22 +872,15 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     for (int k = 0; !fresh && k < TH_NOTE_SAY; k++)
         fresh = st[S_SAID + k] != said[k];
 
+    bool begun = false;
+
     if (fresh)
     {
         if (st[S_STARTED] == 0)
         {
             float t[P_COUNT];
-            Segment first[MAX_SEGMENTS];
 
-            /* From silence, but with the mouth and the frication's shape
-               where the words first want them, so a note that starts on an
-               S starts on its hiss rather than gliding to it, and one that
-               starts on a vowel on its vowel: a glide in from a neutral
-               mouth is heard as a sound of its own, "A rod" as "The rod". */
             silence(t);
-            segments(codes, n, first);
-            for (int q = P_F1; q <= P_B6; q++)
-                t[q] = first[0].target[q];
             memcpy(st + S_GLIDE, t, sizeof(t));
             st[S_SEEDLO] = 1;
 
@@ -923,6 +931,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
             st[S_INTO] = 0;
         }
         st[S_LEAVING] = leaving ? 1 : 0;
+        begun = !leaving;
         st[S_STARTED] = 1;
         st[S_TAIL] = 0;
 
@@ -943,6 +952,9 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     int oldCodes[TH_NOTE_SAY];
     const int leftCount = st[S_LEAVING] != 0
         ? segments(oldCodes, readCodes(st + S_OLD, TH_NOTE_SAY, oldCodes), left) : 0;
+
+    if (begun)
+        settle(st + S_GLIDE, segs[0]);
 
     for (unsigned int i = 0; i < windowlen; i++)
     {
@@ -965,6 +977,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                 st[S_LEAVING] = 0;
                 seg = 0;
                 st[S_INTO] = 0;
+                settle(st + S_GLIDE, segs[0]);
             }
             st[S_SEGMENT] = (float)seg;
         }

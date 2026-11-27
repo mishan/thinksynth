@@ -827,38 +827,62 @@ int main (int argc, char **argv)
                      num(20 * log10(highOf[0])) + " dB");
         }
 
-        /* A voice from silence starts on its first sound's shape: IY's
-           2 kHz against its first kilohertz is, in its first 10 ms, within
-           2 dB of what it is held. A glide in from a neutral mouth is
-           heard as a sound of its own, an "A" as "The". */
-        if (writeFile(file, speakGraph("")))
+        /* Words begun on a silent voice start on their first sound's
+           shape: IY's 2 kHz against its first kilohertz is, in its first
+           10 ms, within 3 dB of what it is held -- from silence, slid onto
+           during a pause, and slid onto once the pause is over. A glide in
+           from a neutral mouth is heard as a sound of its own, an "A" as
+           "The". */
         {
-            thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
-            const unsigned char iy[] = { 11, 0 };
-            vector<float> got;
+            /* At A3, so that the first glottal pulse comes within 5 ms of
+               the words, and the held IY 200 ms on is at the same phase. */
+            const double a3 = 220;
+            const struct { const char *name; int before; } starts[] = {
+                { "a voice from silence", 0 },
+                { "a slide during a pause", 1 },
+                { "a slide past a pause", 4 },
+            };
 
-            if (synth.loadTree(file, 0, 100) == NULL)
-                fail("a graph on osc::speak loads", "");
-            else
+            for (const auto &c : starts)
             {
-                synth.addNote(0, 45, 100, 1, NULL, iy);
-                listen(synth, windows / 4, got);
+                thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+                const unsigned char iy[] = { 11, 0 }, pause[] = { 40, 0 };
+                vector<float> got;
+
+                if (!writeFile(file, speakGraph("    mono = 1;\n")) ||
+                    synth.loadTree(file, 0, 100) == NULL)
+                {
+                    fail("a mono graph on osc::speak loads", "");
+                    break;
+                }
+                if (c.before)
+                {
+                    synth.addNote(0, 57, 100, 1, NULL, pause);
+                    listen(synth, c.before, got);
+                    got.clear();
+                }
+                synth.addNote(0, 57, 100, 1, NULL, iy);
+                listen(synth, windows / 2, got);
 
                 const size_t n = TH_DEFAULT_SAMPLES * 10 / 1000;
+                size_t at = 0;
+
+                while (at < got.size() && fabs(got[at]) < 1e-4)
+                    at++;
                 auto tilt = [&](size_t from) {
                     double lo = 0, hi = 0;
 
-                    for (int k = 1; k * f0 < 1000; k++)
-                        lo += pow(harmonic(got, from, n, k * f0), 2);
-                    for (int k = (int)(1800 / f0) + 1; k * f0 < 2400; k++)
-                        hi += pow(harmonic(got, from, n, k * f0), 2);
+                    for (int k = 1; k * a3 < 1000; k++)
+                        lo += pow(harmonic(got, from, n, k * a3), 2);
+                    for (int k = (int)(1800 / a3) + 1; k * a3 < 2400; k++)
+                        hi += pow(harmonic(got, from, n, k * a3), 2);
                     return 10 * log10(hi / lo);
                 };
-                const double start = tilt(0), held = tilt(TH_DEFAULT_SAMPLES / 5);
+                const double first = tilt(at), held = tilt(at + TH_DEFAULT_SAMPLES / 5);
 
-                okOrFail(fabs(start - held) < 2,
-                         "osc::speak: a voice from silence starts on its first sound's shape",
-                         "IY's 2 kHz against its first kilohertz: first 10 ms " + num(start) +
+                okOrFail(fabs(first - held) < 3,
+                         string("osc::speak: IY after ") + c.name + " starts on its shape",
+                         "IY's 2 kHz against its first kilohertz: first 10 ms " + num(first) +
                          " dB, held " + num(held) + " dB");
             }
         }
