@@ -9535,6 +9535,13 @@ static bool renderWavetable (const string &pluginPath, const char *file,
     }
 
     got = out[0];
+
+    if (!allFinite(got))
+    {
+        fail("osc::wavetable renders", "a sample that is not a number");
+        return false;
+    }
+
     return true;
 }
 
