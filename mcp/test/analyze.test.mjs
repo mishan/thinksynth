@@ -343,3 +343,38 @@ test('a note over a low rumble reads its own pitch', () =>
         inTune(sustained([x], R, 0, x.length, f).pitch, 1);
     }
 });
+
+// Breath and a rasp, built: noise at a known level beside a note, and the
+// same noise beating once a period, as a jet's cubic beats it.
+test('what is not the note: its level, its bands, and whether it beats at the pitch', () =>
+{
+    const f = 392, level = -20;
+    const steady = tone({ f, partials: TIMBRES.saw });
+    const white = mulberry32(31), white2 = mulberry32(31);
+    const g = 0.3 * 10 ** (level / 20);
+    const breath = steady.map((v, i) => v + g * white());
+    const rasp = steady.map((v, i) => v + g * Math.SQRT2 * (1 + Math.cos(2 * Math.PI * f * i / R)) / Math.sqrt(3) * white2());
+    const clean = sustained([steady], R, 0, steady.length, f);
+    const b = sustained([breath], R, 0, breath.length, f), r = sustained([rasp], R, 0, rasp.length, f);
+
+    assert.ok(clean.aperiodicDb < -60, `a steady note: ${clean.aperiodicDb} dB`);
+
+    // Uniform noise's power is a third of its peak's square, and less itself
+    // a period later it is twice that; the saw's is half its fundamental's
+    // square times the sum of 1/k^2, pi^2/6.
+    const want = level + 10 * Math.log10(2 * (1 / 3) / (Math.PI ** 2 / 12));
+
+    assert.ok(Math.abs(b.aperiodicDb - want) < 1.5, `breath at ${b.aperiodicDb} dB, want ${want.toFixed(1)}`);
+    assert.ok(Math.abs(b.aperiodicBands[3] - 64) < 8, `white over 8 kHz: ${b.aperiodicBands}`);
+    assert.ok(b.noisePulseDb < 6, `steady breath beats ${b.noisePulseDb} dB`);
+    assert.ok(r.noisePulseDb > 15, `a rasp beats ${r.noisePulseDb} dB`);
+});
+
+test('a held note that is steady, and one that warbles', () =>
+{
+    const steady = tone({ f: 445, partials: TIMBRES.saw });
+    const warble = tone({ f: 445, partials: TIMBRES.saw, env: t => 1 + 0.5 * Math.sin(2 * Math.PI * 27 * t) });
+
+    assert.ok(sustained([steady], R, 0, steady.length, 445).rippleDb < 0.5);
+    assert.ok(sustained([warble], R, 0, warble.length, 445).rippleDb > 6);
+});

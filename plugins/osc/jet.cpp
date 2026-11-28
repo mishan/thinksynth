@@ -60,6 +60,7 @@
 #include <stdint.h>
 
 #include "think.h"
+#include "thSignal.h"
 
 static const char desc[] = "Jet (an air jet blown into a flute's bore)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
@@ -78,6 +79,9 @@ std::atomic<int> args[INOUT_STATE + 1];
 /* The bore filter's corner, in multiples of the note. */
 #define JET_CORNER 3.0f
 
+/* The breath noise's corner, Hz. */
+#define JET_TURBULENCE 2500.0f
+
 /* The DC blocker's corner, Hz. */
 #define JET_DC 2.0f
 
@@ -86,7 +90,7 @@ std::atomic<int> args[INOUT_STATE + 1];
 #define JET_LONG 0.42f
 
 /* The head of the state, before the bore line and the jet line. */
-enum { S_WRITE, S_LOW, S_DCIN, S_DCOUT, S_NOISE, S_SIZE, S_HEAD };
+enum { S_WRITE, S_LOW, S_DCIN, S_DCOUT, S_NOISE, S_HISS, S_SIZE, S_HEAD };
 
 /* Each line, long enough for the bore at the lowest note: two periods,
    sharpened at most 33 cents, over 1 + JET_SHORT. */
@@ -148,20 +152,6 @@ static float clamp (float x, float lo, float hi)
     return x > lo ? (x < hi ? x : hi) : lo;     /* NaN to lo */
 }
 
-/* `line' read `delay' samples before `write', linearly between two. */
-static float readLine (const float *line, unsigned size, unsigned write,
-                       float delay)
-{
-    const float at = (float)write - delay;
-    const float base = floorf(at);
-    const float frac = at - base;
-    const long i = (long)base;
-    const unsigned a = (unsigned)(((i % (long)size) + (long)size) % (long)size);
-    const unsigned b = a + 1 < size ? a + 1 : 0;
-
-    return line[a] + (line[b] - line[a]) * frac;
-}
-
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
@@ -179,14 +169,26 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
     unsigned write = kept ? (unsigned)(*inout_state)[S_WRITE] : 0;
     float low = kept ? (*inout_state)[S_LOW] : 0;
-    float dcIn = kept ? (*inout_state)[S_DCIN] : 0;
-    float dcOut = kept ? (*inout_state)[S_DCOUT] : 0;
-    uint32_t dice = kept ? (uint32_t)(*inout_state)[S_NOISE] : 0x2545F4u;
+    thsDcBlock dc;
+    thsLcg24 dice;
+
+    if (kept)
+    {
+        dc.in = (*inout_state)[S_DCIN];
+        dc.out = (*inout_state)[S_DCOUT];
+        dice.state = (uint32_t)(*inout_state)[S_NOISE];
+    }
+
+    float hiss = kept ? (*inout_state)[S_HISS] : 0;
 
     float *state = inout_state->allocate(S_HEAD + 2 * size);
 
     float *bore = state + S_HEAD, *jetLine = bore + size;
-    const float dcPole = expf(-2 * (float)M_PI * JET_DC / rate);
+    const float dcPole = thsPole(JET_DC, rate);
+    /* The breath noise low-passed, as turbulence at a lip is: white, the
+       jet's cubic swings its gain each period and the hiss above a few kHz
+       came out in bursts at the note's rate, a rasp. */
+    const float turbulence = 1 - thsPole(JET_TURBULENCE, rate);
 
     /* The loop's lengths, worked out again only when the note or the jet
        moves. */
@@ -224,27 +226,24 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
             lastJ = j;
         }
 
-        dice = (dice * 1103515245u + 12345u) & 0xFFFFFFu;
+        const float white = dice.white();
 
-        const float white = (float)dice / (float)0x800000 - 1;
+        hiss = thsFollow(hiss, white, turbulence);
+
         const float breath = JET_BREATH * cbrtf(clamp(p, 0, 1)) *
-                             (1 + clamp(grain, 0, 1) * white);
+                             (1 + clamp(grain, 0, 1) * hiss);
 
-        const float sound = readLine(bore, size, write, boreLen);
+        const float sound = thsReadLine(bore, size, write, boreLen);
 
-        low = (1 - pole) * sound + pole * low;
+        low = thsLowpass(low, sound, pole);
 
         const float back = -low;
 
         jetLine[write] = breath - 0.5f * back;
 
-        const float x = readLine(jetLine, size, write, jetLen);
+        const float x = thsReadLine(jetLine, size, write, jetLen);
         const float edge = clamp(x * (x * x - 1), -1, 1);
-        const float blocked = edge - dcIn + dcPole * dcOut;
-
-        dcIn = edge;
-        dcOut = blocked;
-        bore[write] = blocked + 0.5f * back;
+        bore[write] = dc.tick(edge, dcPole) + 0.5f * back;
         write = write + 1 < size ? write + 1 : 0;
 
         out[i] = TH_MAX * 0.3f * sound;
@@ -252,9 +251,10 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
     state[S_WRITE] = (float)write;
     state[S_LOW] = low;
-    state[S_DCIN] = dcIn;
-    state[S_DCOUT] = dcOut;
-    state[S_NOISE] = (float)dice;
+    state[S_DCIN] = dc.in;
+    state[S_DCOUT] = dc.out;
+    state[S_NOISE] = (float)dice.state;
+    state[S_HISS] = hiss;
     state[S_SIZE] = (float)size;
 
     return 0;

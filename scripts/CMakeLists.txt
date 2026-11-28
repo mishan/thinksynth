@@ -183,6 +183,7 @@ think_harness(dsplevel)
 think_harness(motioncheck)
 think_harness(videofilecheck)
 think_harness(envcheck)
+think_harness(signalcheck)
 think_harness(namecheck)
 think_harness(widthcheck)
 think_harness(scancheck)
@@ -1486,6 +1487,7 @@ add_test(NAME hidmapcheck COMMAND hidmapcheck)
 add_test(NAME hidloopcheck COMMAND hidloopcheck)
 add_test(NAME namecheck
          COMMAND namecheck -p "${PROJECT_BINARY_DIR}/plugins/")
+add_test(NAME signalcheck COMMAND signalcheck)
 add_test(NAME envcheck
          COMMAND envcheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME widthcheck

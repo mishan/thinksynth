@@ -1675,9 +1675,8 @@ static double hannBin (const vector<float> &v, size_t from, size_t n,
    peak between a period of `lo' and of `hi' Hz, normalized so a longer
    lag is not favoured, and the peak placed between samples by a parabola. */
 static double pitchOf (const vector<float> &v, size_t from, size_t n,
-                       double lo, double hi)
+                       double lo, double hi, int R = TH_DEFAULT_SAMPLES)
 {
-    const int R = TH_DEFAULT_SAMPLES;
     const size_t most = (size_t)(R / lo) + 2, least = (size_t)(R / hi);
     vector<double> ac(most + 2, 0);
 
@@ -1721,6 +1720,45 @@ static double pitchOf (const vector<float> &v, size_t from, size_t n,
     return R / ((double)k + (d != 0 ? 0.5 * (a - c) / d : 0));
 }
 
+/* `hz' made exact: the phase of the component near it, Hann-windowed over
+   `n' samples at `from' and again `n' later, advances 2 pi hz' n / R. A
+   pitch read from where an autocorrelation peaks is off by as much as a
+   few cents on a bright tone, whose peak a parabola does not fit; the
+   phase does not care about the shape. `hz' must be within half a bin,
+   R / 2n, of the truth; `n' is cut to what `v' holds after `from'. */
+static double refinePitch (const vector<float> &v, size_t from, size_t n,
+                           double hz, int R = TH_DEFAULT_SAMPLES)
+{
+    if (from + 2 * n > v.size())
+        n = from < v.size() ? (v.size() - from) / 2 : 0;
+
+    if (hz <= 0 || n < 64)
+        return hz;
+
+    auto phase = [&] (size_t at)
+    {
+        double re = 0, im = 0;
+
+        for (size_t i = 0; i < n; i++)
+        {
+            const double w = 2.0 * M_PI * hz * (double)(at + i) / R;
+            const double hann = 0.5 - 0.5 * cos(2.0 * M_PI * i / n);
+
+            re += hann * v[at + i] * cos(w);
+            im -= hann * v[at + i] * sin(w);
+        }
+
+        return atan2(im, re);
+    };
+
+    /* Measured against hz's own advance, so what is left is the error. */
+    double d = phase(from + n) - phase(from);
+
+    d -= 2 * M_PI * floor((d + M_PI) / (2 * M_PI));
+
+    return hz + d * R / (2 * M_PI * (double)n);
+}
+
 /* osc::reed at `freq', `pressure' and `position', breath noise 0. */
 static vector<NodeSpec> reedGraph (float freq, float pressure, float position,
                                    float stiffness = 0.5f, float noise = 0)
@@ -1759,7 +1797,7 @@ static void checkReed (const string &pluginPath)
     };
     const auto hz = [] (int note) { return 440 * pow(2.0, (note - 69) / 12.0); };
 
-    /* In tune: a clarinet from C2 to C7 and a saxophone from G#2 to E5,
+    /* In tune: a clarinet from C2 to C7 and a saxophone from A#2 to E5,
        every fifth, within 5 cents. */
     {
         double worst = 0;
@@ -1768,7 +1806,7 @@ static void checkReed (const string &pluginPath)
         for (int note = 36; note <= 96; note += 7)
             for (float pos : { 0.5f, 0.2f })
             {
-                if (pos < 0.3f && (note < 44 || note > 76))
+                if (pos < 0.3f && (note < 46 || note > 76))
                     continue;
 
                 vector<float> got;
@@ -1776,7 +1814,10 @@ static void checkReed (const string &pluginPath)
                 if (!play(reedGraph((float)hz(note), 0.6f, pos), R, got))
                     continue;
 
-                const double f = pitchOf(got, R * 2 / 5, R / 5, 20, 4000);
+                const double rough = pitchOf(got, R * 2 / 5, R / 5, 20, 4000);
+                const double f = rough > 0 ? refinePitch(got, R * 2 / 5,
+                                                         (size_t)(20 * R / rough), rough)
+                                           : 0;
                 const double cents = f > 0 ? 1200 * log2(f / hz(note)) : 1e9;
 
                 if (fabs(cents) > worst)
@@ -1893,10 +1934,12 @@ static void checkReed (const string &pluginPath)
         for (int k = 0; k < 60; k++)
         {
             vector<float> got;
+            float d[6];
 
-            if (!play(reedGraph(30 + 3000 * any() * any(), any(),
-                                0.2f + 0.3f * any(), any(), any()), R / 4,
-                      got))
+            for (float &v : d)
+                v = any();
+            if (!play(reedGraph(30 + 3000 * d[0] * d[1], d[2], 0.2f + 0.3f * d[3], d[4], d[5]),
+                      R / 4, got))
                 continue;
 
             finite = finite && allFinite(got);
@@ -1999,8 +2042,11 @@ static void checkJet (const string &pluginPath)
                                    jet), R, got))
                     continue;
 
-                const double f = pitchOf(got, R * 2 / 5, R / 5, want / 2,
-                                         want * 2);
+                const double rough = pitchOf(got, R * 2 / 5, R / 5, want / 2,
+                                             want * 2);
+                const double f = rough > 0 ? refinePitch(got, R * 2 / 5,
+                                                         (size_t)(20 * R / rough), rough)
+                                           : 0;
                 const double cents = f > 0 ? 1200 * log2(f / want) : 1e9;
 
                 if (fabs(cents) > worst)
@@ -2086,9 +2132,12 @@ static void checkJet (const string &pluginPath)
         for (int k = 0; k < 60; k++)
         {
             vector<float> got;
+            float d[5];
 
-            if (!play(jetGraph(20 + 6000 * any() * any(), 1.5f * any(),
-                               0.1f + 0.5f * any(), any()), R / 4, got))
+            for (float &v : d)
+                v = any();
+            if (!play(jetGraph(20 + 6000 * d[0] * d[1], 1.5f * d[2], 0.1f + 0.5f * d[3], d[4]),
+                      R / 4, got))
                 continue;
 
             finite = finite && allFinite(got);
@@ -2134,6 +2183,41 @@ static void checkJet (const string &pluginPath)
         }
     }
 
+    /* The breath is turbulence, not hiss: what is not the note -- the
+       note less itself a period later -- has little over 8 kHz, where a
+       white breath through the jet's cubic came out in bursts at the
+       note's rate. */
+    {
+        vector<float> got;
+
+        if (play(jetGraph(392, 0.85f, 0.32f, 0.5f), R, got))
+        {
+            const double rough = pitchOf(got, R / 2, R / 5, 300, 500);
+            const double f = refinePitch(got, R / 2, (size_t)(20 * R / rough), rough);
+            const double period = R / f;
+            double all = 0, high = 0, last = 0, lastHigh = 0;
+            const float pole = expf(-2 * (float)M_PI * 8000 / R);
+
+            for (size_t i = R / 2; i < (size_t)R; i++)
+            {
+                const double at = (double)i - period, frac = at - floor(at);
+                const size_t k = (size_t)at;
+                const double res = got[i] - (got[k] + (got[k + 1] - got[k]) * frac);
+
+                /* One pole's high-pass at 8 kHz. */
+                const double h = pole * (lastHigh + res - last);
+
+                lastHigh = h;
+                last = res;
+                all += res * res;
+                high += h * h;
+            }
+
+            okOrFail(all > 0 && high / all < 0.07, "osc::jet: its breath noise is "
+                     "turbulence, little of it over 8 kHz", num(100 * high / all) + "%");
+        }
+    }
+
     /* A glide: the loop's lengths follow the note within a window. */
     {
         vector<NodeSpec> spec = jetGraph(0, 0.85f, 0.32f);
@@ -2153,6 +2237,535 @@ static void checkJet (const string &pluginPath)
 
     windowsAgree(pluginPath, jetGraph(440, 0.85f, 0.35f, 0.3f), "jet", "out",
                  "osc::jet: one sample at a time and five hundred agree",
+                 6000);
+}
+
+/* osc::lip at `freq' on an instrument whose open lowest resonance is
+   `pedal', at `pressure' and `lip'. */
+static vector<NodeSpec> lipGraph (float freq, float pressure, float pedal,
+                                  float lip = 0, float noise = 0)
+{
+    NodeSpec lips;
+
+    lips.name = "lip";
+    lips.spelling = "osc/lip";
+    lips.values.push_back(Value{ "freq", freq });
+    lips.values.push_back(Value{ "pressure", pressure });
+    lips.values.push_back(Value{ "lip", lip });
+    lips.values.push_back(Value{ "pedal", pedal });
+    lips.values.push_back(Value{ "noise", noise });
+
+    return { lips };
+}
+
+static void checkLip (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n,
+                     vector<float> &got, int rate = TH_DEFAULT_SAMPLES)
+    {
+        vector<Watch> watch = { Watch{ "lip", "out" } };
+        vector< vector<float> > out;
+        string why;
+
+        if (!render(pluginPath, spec, watch, 256, n, out, why, rate))
+        {
+            fail("osc::lip renders", why);
+            return false;
+        }
+
+        got = out[0];
+        return true;
+    };
+    /* The trumpet's, the trombone's, the horn's and the tuba's open
+       pedals, and the top of each one's range. */
+    const struct { const char *name; float pedal, top; } brass[] = {
+        { "trumpet", 116.54f, 1046.5f }, { "trombone", 58.27f, 698.5f },
+        { "horn", 43.65f, 698.5f }, { "tuba", 29.14f, 349.2f },
+    };
+    /* A quarter tone over the pedal: where each partial's notes end. */
+    const double over = pow(2.0, 0.5 / 12);
+    auto cents = [&] (float freq, float pressure, float pedal, float lip,
+                      int rate, double near)
+    {
+        vector<float> got;
+
+        if (!play(lipGraph(freq, pressure, pedal, lip), (unsigned)rate, got, rate))
+            return 1e9;
+
+        const double rough = pitchOf(got, (size_t)rate * 2 / 5, (size_t)rate / 5,
+                                     near / 2.2, near * 2.2, rate);
+        const double f = rough > 0 ? refinePitch(got, (size_t)rate * 2 / 5,
+                                                 (size_t)(20 * rate / rough), rough, rate)
+                                   : 0;
+
+        return f > 0 ? 1200 * log2(f / near) : 1e9;
+    };
+
+    /* In tune: each instrument from its 3rd partial to its top, every
+       third semitone and each partial's lowest and highest note; at 96 and
+       192 kHz too; and over the breath, within ten. */
+    {
+        double worst = 0, worstHi = 0, worstBreath = 0;
+        string said, saidHi, saidBreath;
+
+        for (const auto &b : brass)
+        {
+            vector<double> notes;
+
+            for (double f = 2 * b.pedal * over * 1.0001; f <= b.top; f *= pow(2.0, 3 / 12.0))
+                notes.push_back(f);
+            for (int n = 3; n * b.pedal * over <= b.top; n++)
+            {
+                notes.push_back((n - 1) * b.pedal * over * 1.0001);
+                notes.push_back(n * b.pedal * over);
+            }
+
+            for (double f : notes)
+            {
+                const double c = cents((float)f, 0.75f, b.pedal, 0, R, f);
+
+                if (fabs(c) > worst)
+                {
+                    worst = fabs(c);
+                    said = string(b.name) + " at " + num(f) + " Hz: " + num(c) + " cents";
+                }
+            }
+
+            for (size_t k = 0; k < notes.size(); k += 4)
+            {
+                for (int rate : { 96000, 192000 })
+                {
+                    const double c = cents((float)notes[k], 0.75f, b.pedal, 0, rate, notes[k]);
+
+                    if (fabs(c) > worstHi)
+                    {
+                        worstHi = fabs(c);
+                        saidHi = string(b.name) + " at " + num(notes[k]) + " Hz, " + num(rate) +
+                                 ": " + num(c);
+                    }
+                }
+
+                for (float p : { 0.4f, 1.0f })
+                {
+                    const double d = cents((float)notes[k], p, b.pedal, 0, R, notes[k]);
+
+                    if (fabs(d) > worstBreath)
+                    {
+                        worstBreath = fabs(d);
+                        saidBreath = string(b.name) + " at " + num(notes[k]) +
+                                     " Hz, breath " + num(p) + ": " + num(d);
+                    }
+                }
+            }
+        }
+
+        okOrFail(worst < 5, "osc::lip: in tune within 5 cents from each "
+                 "instrument's 3rd partial up", said);
+        okOrFail(worstHi < 5, "osc::lip: and at 96 and 192 kHz", saidHi);
+        okOrFail(worstBreath < 10, "osc::lip: and within 10 over the breath",
+                 saidBreath);
+    }
+
+    /* A held note is steady: its level, over two periods at a time,
+       varies under 20% at each instrument, breath and partial. */
+    {
+        string wobbly;
+
+        for (const auto &b : brass)
+            for (int n : { 3, 6 })
+                for (float p : { 0.6f, 1.0f })
+                {
+                    const float f = (float)(n * b.pedal * 0.95);
+                    vector<float> got;
+
+                    if (!play(lipGraph(f, p, b.pedal), R, got))
+                        continue;
+
+                    const size_t w = (size_t)(2 * R / f);
+                    double hi = 0, lo = 1e9, sum = 0;
+
+                    for (size_t i = R / 3; i < (size_t)R; i++)
+                    {
+                        sum += fabs(got[i]);
+
+                        if (i >= R / 3 + w)
+                        {
+                            sum -= fabs(got[i - w]);
+                            hi = fmax(hi, sum);
+                            lo = fmin(lo, sum);
+                        }
+                    }
+
+                    if (!(lo > 0 && hi / lo < 1.2))
+                        wobbly += string(" ") + b.name + " partial " + num(n) + " breath " +
+                                  num(p) + ": " + num(hi / fmax(lo, 1e-12)) + ";";
+                }
+
+        okOrFail(wobbly.empty(), "osc::lip: a held note is steady", wobbly);
+    }
+
+    /* The loop is the same at every rate, its lowest partials too, which
+       the tuning above does not promise to 5 cents: a tuba's 1st and 2nd
+       play alike at 44.1 and 192 kHz. */
+    {
+        string apart;
+
+        for (float f : { 27.7f, 58.3f })
+        {
+            const double lo = cents(f, 0.75f, 29.14f, 0, R, f);
+            const double hi = cents(f, 0.75f, 29.14f, 0, 192000, f);
+
+            if (!(fabs(hi - lo) < 6))
+                apart += " " + num(f) + " Hz: " + num(lo) + " and " + num(hi) + ";";
+        }
+
+        okOrFail(apart.empty(), "osc::lip: its lowest partials play alike at "
+                 "44.1 and 192 kHz", apart);
+    }
+
+    /* It speaks, and it does not, at partials 2, 4 and 8: under its
+       threshold breath the loop dies away; over it, at once; and pressure
+       is held to 1. */
+    {
+        string wrong;
+
+        for (int n : { 2, 4, 8 })
+        {
+            const float f = (float)(n * 116.54 * 0.95);
+            vector<float> under, over1, held;
+
+            if (!play(lipGraph(f, 0.1f, 116.54f), R, under) ||
+                !play(lipGraph(f, 0.75f, 116.54f), R / 2, over1) ||
+                !play(lipGraph(f, 3, 116.54f), R, held))
+                continue;
+
+            double early = 0;
+
+            for (int i = R / 20; i < R / 10; i++)
+                early += (double)over1[i] * over1[i];
+
+            early = sqrt(early / (R / 20));
+
+            if (!(rms(under, R / 2) < 1e-3 && early > 0.01 && rms(held, R / 2) > 0.01))
+                wrong += " partial " + num(n) + ": under " + num(rms(under, R / 2)) +
+                         ", over " + num(early) + ", held " + num(rms(held, R / 2)) + ";";
+        }
+
+        okOrFail(wrong.empty(), "osc::lip: under its breath it does not speak; "
+                 "over it, at once, and at any breath past it", wrong);
+    }
+
+    /* A lip slur: lip +1 plays the partial above, -1 the one below. */
+    {
+        string wrong;
+
+        for (float pedal : { 116.54f, 43.65f })
+            for (int n : { 3, 6, 12 })
+            {
+                const float f = (float)(n * pedal * 0.97);
+
+                for (int dir : { 1, -1 })
+                {
+                    const double want = f * (n + dir) / n;
+                    const double c = cents(f, 0.75f, pedal, (float)dir, R, want);
+
+                    if (fabs(c) > 30)
+                        wrong += " pedal " + num(pedal) + " partial " + num(n) +
+                                 " lip " + num(dir) + ": " + num(c) + " cents off;";
+                }
+            }
+
+        okOrFail(wrong.empty(), "osc::lip: lip +1 slurs to the partial above, -1 "
+                 "to the one below", wrong);
+    }
+
+    /* Every harmonic, a lip reed's, and brighter for more breath. */
+    {
+        vector<float> soft, loud;
+        const float f = 4 * 116.54f * 0.95f;
+
+        if (play(lipGraph(f, 0.4f, 116.54f), R, soft) &&
+            play(lipGraph(f, 1, 116.54f), R, loud))
+        {
+            /* Each harmonic at its strongest within 1% of where it should
+               be: breath moves the pitch a few cents, and the 5th harmonic
+               of a note 4 cents off is two bins from it. */
+            auto level = [&] (const vector<float> &v, double hz)
+            {
+                double best = 0;
+
+                for (double h = hz * 0.99; h <= hz * 1.01; h += 0.5)
+                    best = fmax(best, hannBin(v, R / 2, R / 4, h));
+
+                return best;
+            };
+            auto over1 = [&] (const vector<float> &v, int k)
+            {
+                return dB(level(v, f * k) / level(v, f));
+            };
+            bool every = true;
+
+            for (int k = 2; k <= 5; k++)
+                every = every && over1(loud, k) > -30;
+
+            okOrFail(every && over1(loud, 5) > over1(soft, 5) + 3,
+                     "osc::lip: every harmonic, and brighter for more breath",
+                     "2nd " + num(over1(loud, 2)) + " dB; 5th " + num(over1(soft, 5)) +
+                     " to " + num(over1(loud, 5)) + " dB");
+        }
+    }
+
+    /* Whatever it is asked, the lip moved at audio rate included: finite,
+       and bounded. */
+    {
+        uint32_t lcg = 9;
+        auto any = [&lcg] ()
+        {
+            lcg = lcg * 1664525u + 1013904223u;
+            return (float)(lcg >> 8) / (float)(1u << 24);
+        };
+        double worst = 0;
+        bool finite = true;
+
+        for (int k = 0; k < 60; k++)
+        {
+            float d[6];
+
+            for (float &v : d)
+                v = any();
+
+            vector<NodeSpec> spec = lipGraph(10 + 6000 * d[0] * d[1], 1.5f * d[2],
+                                             10 + 600 * d[3], -1.5f + 3 * d[4], d[5]);
+
+            if (k % 3 == 0)
+            {
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values.push_back(Value{ "freq", 50 + 2000 * any() });
+                spec[0].values.erase(spec[0].values.begin() + 2);
+                spec[0].wires.push_back(Wire{ "lip", "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+
+            vector<float> got;
+
+            if (!play(spec, R / 4, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            worst = fmax(worst, peak(got, 0));
+        }
+
+        okOrFail(finite && worst < 2, "osc::lip: any breath, lip, pedal and note "
+                 "finite and bounded", "peak " + num(worst));
+    }
+
+    /* Nothing that is not a number gets out. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        bool fine = true;
+
+        for (int which = 0; which < 5; which++)
+        {
+            vector<NodeSpec> spec = lipGraph(440, 0.75f, 116.54f);
+            vector<float> got;
+
+            spec[0].values[which].value = nan;
+            fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        }
+
+        okOrFail(fine, "osc::lip: a NaN in any input, silence", "");
+    }
+
+    /* Breath noise is heard between the harmonics. */
+    {
+        vector<float> clean, noisy;
+        const float f = 4 * 116.54f * 0.95f;
+
+        if (play(lipGraph(f, 0.75f, 116.54f), R, clean) &&
+            play(lipGraph(f, 0.75f, 116.54f, 0, 0.5f), R, noisy))
+        {
+            const double gain = dB(hannBin(noisy, R / 2, R / 4, f * 1.5) /
+                                   hannBin(clean, R / 2, R / 4, f * 1.5));
+
+            okOrFail(gain > 10, "osc::lip: breath noise between the harmonics",
+                     num(gain) + " dB");
+        }
+    }
+
+    /* A glide across the boundary from the 2nd partial to the 3rd: the
+       loop changes length by a period there, and the correction slews, so
+       the pitch rises without a step and the level holds; one sample at a
+       time and five hundred agree. */
+    {
+        const float edge = (float)(2 * 116.54 * over);
+        vector<NodeSpec> glide = lipGraph(0, 0.75f, 116.54f);
+        NodeSpec ramp, base;
+
+        ramp.name = "ramp";
+        ramp.spelling = "env/ad";
+        ramp.values.push_back(Value{ "a", R });
+        ramp.values.push_back(Value{ "d", 10 * R });
+        ramp.values.push_back(Value{ "p", edge * 0.2f });
+        base.name = "base";
+        base.spelling = "math/add";
+        base.values.push_back(Value{ "in1", edge * 0.9f });
+        base.wires.push_back(Wire{ "in0", "ramp", "out" });
+        glide[0].values.erase(glide[0].values.begin());
+        glide[0].wires.push_back(Wire{ "freq", "base", "out" });
+        glide.insert(glide.begin(), { ramp, base });
+
+        vector<float> got;
+
+        if (play(glide, R + R / 4, got))
+        {
+            bool rising = true, level = true;
+            double last = 0;
+            const size_t hop = R / 20;
+
+            /* Each frame's rise against its neighbors', which the glide's
+               own shape sets: a correction stepping at the boundary puts 20
+               cents into one frame; slewed, it spreads over several. */
+            vector<double> rise;
+
+            for (size_t at = R / 10; at + hop * 2 < (size_t)R; at += hop)
+            {
+                const double rough = pitchOf(got, at, hop, edge * 0.5, edge * 2);
+                const double f = rough > 0 ? refinePitch(got, at, hop / 2, rough) : 0;
+
+                rising = rising && f > last - 0.5;
+
+                if (last > 0)
+                    rise.push_back(1200 * log2(f / last));
+
+                last = f;
+
+                double e = 0;
+
+                for (size_t i = at; i < at + hop; i++)
+                    e += (double)got[i] * got[i];
+
+                level = level && sqrt(e / hop) > 0.5 * rms(got, R / 10);
+            }
+
+            for (size_t k = 1; k + 1 < rise.size(); k++)
+                rising = rising && fabs(rise[k] - (rise[k - 1] + rise[k + 1]) / 2) < 10;
+
+            double worst = 0;
+
+            for (size_t k = 1; k + 1 < rise.size(); k++)
+                worst = fmax(worst, fabs(rise[k] - (rise[k - 1] + rise[k + 1]) / 2));
+
+            okOrFail(rising && level, "osc::lip: a glide across a partial boundary "
+                     "rises without a step, and the level holds",
+                     string(level ? "" : "the level dips; ") + "a frame's rise " +
+                     num(worst) + " cents off its neighbors'");
+        }
+
+        windowsAgree(pluginPath, glide, "lip", "out", "osc::lip: a glide across a "
+                     "partial boundary, one sample at a time and five hundred "
+                     "agree", R);
+
+    }
+
+    /* Under the instrument, a note is held at its lowest, a tritone under
+       the pedal; and pressure past 1 is 1. */
+    {
+        vector<float> low, held, one;
+        const double floor_ = 116.54 / sqrt(2.0);
+
+        if (play(lipGraph(30, 0.75f, 116.54f), R, low) &&
+            play(lipGraph(440, 3, 116.54f), R, held) && play(lipGraph(440, 1, 116.54f), R, one))
+        {
+            const double rough = pitchOf(low, R * 2 / 5, R / 5, floor_ / 2, floor_ * 2);
+            const double f = rough > 0 ? refinePitch(low, R * 2 / 5, (size_t)(20 * R / rough), rough) : 0;
+
+            okOrFail(f > 0 && fabs(1200 * log2(f / floor_)) < 30 && held == one,
+                     "osc::lip: under the instrument a note is held at its lowest, "
+                     "and pressure past 1 is 1", "30 Hz plays " + num(f) + " Hz");
+        }
+    }
+
+    /* A trumpet plays concert D5, 14 cents over its 5th partial, on that
+       partial, flat: a slur up from it goes to the 6th, F5, not the 7th. */
+    {
+        const float d5 = 587.33f;
+        const double c = cents(d5, 0.75f, 116.54f, 1, R, d5 * 6 / 5);
+
+        okOrFail(fabs(c) < 30, "osc::lip: a note a little over a partial is "
+                 "that partial, as a player takes it", num(c) + " cents off F5");
+    }
+
+    /* A small vibrato sitting on a partial boundary: n holds through it,
+       so the pitch moves by the vibrato and no more; and a glide across one
+       rises without a jump, its correction slewed. */
+    {
+        const float edge = (float)(2 * 116.54 * over);
+        vector<NodeSpec> vib = lipGraph(0, 0.75f, 116.54f);
+        NodeSpec lfo, around;
+
+        lfo.name = "lfo";
+        lfo.spelling = "osc/simple";
+        lfo.values.push_back(Value{ "freq", 3 });
+        lfo.values.push_back(Value{ "amp", edge * 0.003f });
+        around.name = "around";
+        around.spelling = "math/add";
+        around.values.push_back(Value{ "in1", edge });
+        around.wires.push_back(Wire{ "in0", "lfo", "out" });
+        vib[0].values.erase(vib[0].values.begin());
+        vib[0].wires.push_back(Wire{ "freq", "around", "out" });
+        vib.insert(vib.begin(), { lfo, around });
+
+        vector<float> got;
+        double lo = 1e9, hi = -1e9;
+
+        if (play(vib, 2 * R, got))
+            for (size_t at = R / 2; at + R / 10 < got.size(); at += R / 40)
+            {
+                const double rough = pitchOf(got, at, R / 40, edge / 2, edge * 2);
+                const double f = rough > 0 ? refinePitch(got, at, R / 80, rough) : 0;
+
+                lo = fmin(lo, 1200 * log2(f / edge));
+                hi = fmax(hi, 1200 * log2(f / edge));
+            }
+
+        okOrFail(hi - lo < 16, "osc::lip: a vibrato of 10 cents on a partial "
+                 "boundary moves the pitch by it and no more",
+                 num(hi - lo) + " cents from lowest to highest");
+    }
+
+    /* The same partial at each end of its range is the same timbre: the
+       bell is the bore's, not the open instrument's. */
+    {
+        auto fifth = [&] (double f)
+        {
+            vector<float> got;
+            double best = 0, one = 0;
+
+            if (!play(lipGraph((float)f, 0.75f, 116.54f), R, got))
+                return 0.0;
+
+            for (double h = f * 0.99; h <= f * 1.01; h += 0.5)
+                one = fmax(one, hannBin(got, R / 2, R / 4, h));
+            for (double h = 5 * f * 0.99; h <= 5 * f * 1.01; h += 0.5)
+                best = fmax(best, hannBin(got, R / 2, R / 4, h));
+
+            return dB(best / one);
+        };
+        /* Partial 4's top, open, and its bottom, valves down: its bore a
+           quarter lower against the same pedal. */
+        const double open = fifth(4 * 116.54 * over * 0.99), valved = fifth(3 * 116.54 * over * 1.01);
+
+        okOrFail(fabs(open - valved) < 0.7, "osc::lip: a partial's timbre is the "
+                 "same open and with the valves down",
+                 "5th harmonic " + num(open) + " and " + num(valved) + " dB");
+    }
+
+    windowsAgree(pluginPath, lipGraph(440, 0.75f, 116.54f, 0.3f, 0.3f), "lip",
+                 "out", "osc::lip: one sample at a time and five hundred agree",
                  6000);
 }
 
@@ -14998,6 +15611,7 @@ int main (int argc, char **argv)
     checkSvf(pluginPath);
     checkReed(pluginPath);
     checkJet(pluginPath);
+    checkLip(pluginPath);
     checkFold(pluginPath);
     checkLpg(pluginPath);
     checkAdLoop(pluginPath);

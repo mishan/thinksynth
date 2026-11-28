@@ -1338,6 +1338,20 @@ Jet (an air jet blown into a flute's bore)
 | `out` | out | The bore's sound |  | -1 to 1 | full scale |  |
 | `state` | state |  |  |  |  |  |
 
+### osc::lip
+
+Lip (lips buzzing into a brass instrument's bore)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `freq` | in | The note |  |  | Hz |  |
+| `pressure` | in | Breath: under about 0.25 it does not speak, more is louder and brighter |  | 0 to 1 |  |  |
+| `lip` | in | The lips' tension around the note: at -1 and +1 the partial below and above, a bend between |  | -1 to 1 |  |  |
+| `pedal` | in | The open instrument's lowest resonance: trumpet 116.5, trombone 58.3, horn 43.7, tuba 29.1 | 116.5 | 20 to 500 | Hz |  |
+| `noise` | in | Breath noise in the pressure |  | 0 to 1 |  |  |
+| `out` | out | What the bell radiates |  | -1 to 1 | full scale |  |
+| `state` | state |  |  |  |  |  |
+
 ### osc::multisined
 
 Sums a sine and detuned ramps
