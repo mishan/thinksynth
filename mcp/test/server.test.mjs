@@ -190,6 +190,43 @@ test('an instrument heard: harder is louder, longer decay rings longer', async (
     assert.deepEqual(levels.map(l => l.voices), [1, 2]);
 });
 
+// A 60 ms swell, struck where genwav's windows fall differently each time:
+// each strike speaks at the swell's middle only if each is measured from
+// where genwav played it.
+test('a held note is in tune and speaks where it swells, at every strike', async () =>
+{
+    const swell = 'name "Swell";\n' +
+        'node ionode { channels = 1; out0 = out->out; play = env->play; };\n' +
+        'node env env::adsr { a = 60 ms; d = 1 ms; s = 1; r = 20 ms; p = 1; trigger = ionode->trigger; };\n' +
+        'node tone osc::simple { freq = ionode->note * 0 + 440; waveform = 0; };\n' +
+        'node out math::mul { in0 = tone->out; in1 = env->out * 0.5; };\nio ionode;\n';
+    const a = await call('dsp_audition', { text: swell, notes: ['A4', 'A4', 'A4'], velocities: [100],
+                                           length: 1, gap: 1.3 });
+
+    for (const s of a.strikes)
+    {
+        assert.ok(Math.abs(s.speaksMs - 30) <= 4, `at ${s.at} s: speaks at ${s.speaksMs} ms`);
+        assert.ok(typeof s.pitch.cents === 'number' && Math.abs(s.pitch.cents) < 1,
+                  `at ${s.at} s: ${s.pitch.cents} cents`);
+        assert.ok(s.harmonics[0] < -40, `a sine's 2nd: ${s.harmonics[0]} dB`);
+    }
+
+    const flute = await call('dsp_audition', { path: 'dsp/bambooflute.dsp', notes: ['C4', 'G5'],
+                                               velocities: [100], controls: { scoop: 0 },
+                                               length: 1.2, gap: 1.6 });
+
+    for (const s of flute.strikes)
+        assert.ok(typeof s.pitch.cents === 'number' && Math.abs(s.pitch.cents) < 10,
+                  `${s.note}: ${s.pitch.cents} cents`);
+
+    const sweep = await call('dsp_sweep', { path: 'dsp/bambooflute.dsp', control: 'meri', note: 'C4',
+                                            points: 2, length: 1.2, gap: 1.6 });
+    const [straight, bent] = sweep.points.map(p => p.pitch.hz);
+
+    // Meri's three semitones down, not an octave read wrong.
+    assert.ok(bent / straight > 0.8 && bent / straight < 0.9, `meri 0 at ${straight} Hz, full at ${bent} Hz`);
+});
+
 test('a last window that goes quiet is a lapse only where the edges count', async () =>
 {
     const { lapses } = await import('../lib/analyze.mjs');
@@ -297,4 +334,82 @@ test('the profile says what each instrument costs', async () =>
     assert.ok(p.meanMs > 0 && p.windowMs > 20);
     assert.deepEqual(p.channels.slice(0, 2).map(c => c.name).sort(), ['kick', 'pad']);
     assert.ok(p.overheadShare >= 0 && p.overheadShare < 1);
+});
+
+// ---- node_probe -------------------------------------------------------------
+
+test('node_probe drives inputs exactly: a ramp, a step, a NaN', async () =>
+{
+    const { readWav } = await import('../lib/wav.mjs');
+    const ramp = await call('node_probe', { node: 'math::add', inputs: { in0: { from: 0, to: 1, seconds: 1 }, in1: 0 },
+                                            seconds: 2 });
+    const r = (await readWav(ramp.wav)).channels[0];
+
+    assert.equal(r[0], 0);
+    assert.equal(r[22050], 0.5);
+    assert.equal(r[44100], 1);
+    assert.equal(r[88199], 1);
+
+    const step = await call('node_probe', { node: 'math::add', inputs: { in0: { from: 2, to: 3, at: 0.5 }, in1: 0 },
+                                            seconds: 1, window: 100 });
+    const s = (await readWav(step.wav)).channels[0];
+
+    assert.deepEqual([s[22049], s[22050]], [2, 3]);
+
+    // Ends near float's range, whose difference would overflow.
+    const wide = await call('node_probe', { node: 'math::add', inputs: { in0: { from: -3e38, to: 3e38, seconds: 1 } },
+                                            seconds: 1 });
+
+    assert.equal(wide.outputs[0].finite, true);
+
+    const nan = await call('node_probe', { node: 'math::add', inputs: { in0: 'nan' }, seconds: 0.1 });
+
+    assert.equal(nan.outputs[0].finite, false);
+    assert.equal(nan.outputs[0].nonFinite, nan.samples);
+    assert.equal(nan.outputs[0].firstNonFinite, 0);
+});
+
+test('node_probe hears a pitch held and a pitch swept', async () =>
+{
+    const held = await call('node_probe', { node: 'osc::simple', inputs: { freq: 440 }, note: 'A4', rate: 48000 });
+
+    assert.ok(Number.isFinite(held.outputs[0].pitch.cents) && Math.abs(held.outputs[0].pitch.cents) < 0.1,
+              JSON.stringify(held.outputs[0].pitch));
+    assert.equal(held.rate, 48000);
+
+    const swept = await call('node_probe', { node: 'osc::simple', inputs: { freq: { from: 220, to: 440, seconds: 2 } },
+                                             note: 'A3', seconds: 2 });
+    const hz = swept.outputs[0].frames.map(f => f.hz).filter(Boolean);
+
+    assert.ok(hz.length > 10 && hz.every((f, i) => i === 0 || f > hz[i - 1]), hz.join(' '));
+    assert.ok(hz[0] < 240 && hz[hz.length - 1] > 400, `${hz[0]} to ${hz[hz.length - 1]}`);
+
+    const env = await call('node_probe', { node: 'env::ad', seconds: 0.01 });
+
+    assert.equal(env.units.a, 'samples');
+});
+
+test('node_probe refuses what it cannot play', async () =>
+{
+    for (const [args, why] of [
+        [{ node: 'osc::nosuch' }, /not in the plugin path/],
+        [{ node: 'osc::simple', inputs: { frq: 440 } }, /has no input frq/],
+        [{ node: 'osc::simple', watch: ['freq'] }, /has no output freq/],
+        [{ node: 'osc::simple', rate: 384000, seconds: 60 }, /longer than/],
+        [{ node: '../../x::y' }, /node/],
+        [{ node: 'osc::simple', note: 'A1024' }, /no pitch to look for/],
+    ])
+    {
+        const r = await client.callTool({ name: 'node_probe', arguments: args });
+
+        assert.ok(r.isError && why.test(r.content[0].text), `${JSON.stringify(args)}: ${r.content[0].text}`);
+    }
+});
+
+test('an audition of a note too high to read a pitch from still measures its strike', async () =>
+{
+    const a = await call('dsp_audition', { path: 'mcp/test/gain.dsp', notes: ['G9'], velocities: [100] });
+
+    assert.equal(a.strikes[0].pitch, null);
+    assert.ok(Number.isFinite(a.strikes[0].peakDb));
 });

@@ -11,30 +11,50 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-import { Call, PLUGINS, REPO, inside, json, onEvict, source } from './lib/engine.mjs';
+import { Call, json, onEvict, resolveTree } from './lib/engine.mjs';
 import { readTape } from './lib/tape.mjs';
+import { frameLength, pitchOver, played, sustained } from './lib/sustain.mjs';
 import { readWav } from './lib/wav.mjs';
 import { collapse, describe, findings, lapses, measure, wholeLoudness, windows }
     from './lib/analyze.mjs';
 
 const server = new McpServer({ name: 'thinksynth', version: '0.1.0' });
 
-const reply = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value, null, 1) }] });
+// A warning (a stale build) is a second item, so no tool's JSON changes shape.
+const reply = (value, warnings) => ({ content: [
+    { type: 'text', text: JSON.stringify(value, null, 1) },
+    ...(warnings.length ? [{ type: 'text', text: 'warning: ' + warnings.join('\n') }] : [])] });
 const failed = (message) => ({ isError: true, content: [{ type: 'text', text: message }] });
+
+const treeArgs = {
+    tree: z.string().optional().describe('a worktree of this repo by its directory\'s name, e.g. ' +
+                                         '"winds"; its own build plays it. Default: the server\'s checkout'),
+    build: z.string().optional().describe('the tree\'s build directory, "build" or "build-*", when it has several'),
+};
 
 function tool (name, description, shape, fn)
 {
-    server.registerTool(name, { description, inputSchema: shape }, async (args, extra) =>
+    server.registerTool(name, { description, inputSchema: { ...shape, ...treeArgs } },
+                        async (args, extra) =>
     {
-        const call = new Call(extra.signal);
+        let call;
 
         try
         {
-            return reply(await fn(args, call));
+            call = new Call(extra.signal, await resolveTree(args));
         }
         catch (e)
         {
             return failed(e.message);
+        }
+
+        try
+        {
+            return reply(await fn(args, call), call.warnings);
+        }
+        catch (e)
+        {
+            return failed([e.message, ...call.warnings.map(w => 'warning: ' + w)].join('\n'));
         }
         finally
         {
@@ -86,7 +106,7 @@ tool('catalog_instruments',
                  throw new Error(`${out.length} instruments match; narrow the query to 12 or fewer for controls`);
 
              for (const e of out)
-                 e.controls = await controlsOf(call, path.join(REPO, e.path));
+                 e.controls = await controlsOf(call, path.join(call.tree.root, e.path));
          }
 
          return out;
@@ -94,7 +114,7 @@ tool('catalog_instruments',
 
 async function controlsOf (call, file)
 {
-    const r = await call.run('panelcheck', ['-p', PLUGINS, '--describe', file]);
+    const r = await call.run('panelcheck', ['-p', call.tree.plugins, '--describe', file]);
     const { panel, folded } = json(r, 'panelcheck --describe');
 
     return panel.rows.filter(row => row.id !== 'amp')
@@ -123,7 +143,7 @@ tool('catalog_nodes',
      { query: z.string().optional().describe('match on the node name, e.g. "filt::" or "svf"') },
      async ({ query }, call) =>
      {
-         const nodes = json(await call.run('dspnodes', ['-p', PLUGINS, '--json']), 'dspnodes');
+         const nodes = json(await call.run('dspnodes', ['-p', call.tree.plugins, '--json']), 'dspnodes');
 
          return query ? nodes.filter(n => n.node.includes(query)) : nodes;
      });
@@ -148,7 +168,7 @@ tool('piece_check',
      {
          const dir = await call.workdir('check');
 
-         return check(call, await source(args, dir, 'piece.gen'));
+         return check(call, await call.source(args, dir, 'piece.gen'));
      });
 
 const moveArgs = z.array(z.object({
@@ -185,7 +205,7 @@ tool('piece_render',
      async (args, call) =>
      {
          const dir = await call.workdir('render');
-         const file = await source(args, dir, 'piece.gen');
+         const file = await call.source(args, dir, 'piece.gen');
          const wav = path.join(dir, 'mix.wav');
          const stems = path.join(dir, 'stems');
          const cli = ['-q', '-s', String(args.seconds), '--json', '-', '-o', wav,
@@ -227,7 +247,7 @@ tool('piece_tape',
      async (args, call) =>
      {
          const dir = await call.workdir('tape');
-         const file = await source(args, dir, 'piece.gen');
+         const file = await call.source(args, dir, 'piece.gen');
          const piece = await check(call, file);
 
          if (!piece.ok)
@@ -264,7 +284,7 @@ tool('piece_compare',
      async (args, call) =>
      {
          const dir = await call.workdir('compare');
-         const file = await source(args, dir, 'piece.gen');
+         const file = await call.source(args, dir, 'piece.gen');
          const s = json(await call.run('genwav', ['-q', '-s', String(args.seconds), '--json', '-',
                                                   '--knob', `${args.knob}=${args.a},${args.b}`, file]),
                         'genwav --knob');
@@ -303,7 +323,7 @@ tool('audio_analyze',
              call.use(r.dir);
 
          const s = r?.summary ?? { tempo: 120, meter: 4 };
-         const mix = await measured(r ? r.wav : inside(wav), seconds =>
+         const mix = await measured(r ? r.wav : call.inside(wav), seconds =>
              windows(window, { seconds, tempo: s.tempo, meter: s.meter, timeline: s.timeline,
                                from: s.from }));
          const stems = [];
@@ -353,10 +373,10 @@ tool('dsp_check',
      async (args, call) =>
      {
          const dir = await call.workdir('dsp');
-         const file = await source(args, dir, 'instrument.dsp');
-         const loads = await call.run('dspcheck', ['-p', PLUGINS, file]);
+         const file = await call.source(args, dir, 'instrument.dsp');
+         const loads = await call.run('dspcheck', ['-p', call.tree.plugins, file]);
          const ok = loads.code === 0;
-         const sweep = ok ? await call.run('dspsweep', ['-p', PLUGINS, '-n', '3', '-w', '4', file]) : null;
+         const sweep = ok ? await call.run('dspsweep', ['-p', call.tree.plugins, '-n', '3', '-w', '4', file]) : null;
 
          return { ok: ok && sweep.code === 0, file,
                   load: (loads.stdout + loads.stderr).trim(),
@@ -371,8 +391,8 @@ tool('dsp_levels',
      async (args, call) =>
      {
          const dir = await call.workdir('dsp');
-         const file = await source(args, dir, 'instrument.dsp');
-         const r = await call.run('dsplevel', ['-p', PLUGINS, '-v', String(args.voices), file]);
+         const file = await call.source(args, dir, 'instrument.dsp');
+         const r = await call.run('dsplevel', ['-p', call.tree.plugins, '-v', String(args.voices), file]);
          const rows = [...r.stdout.matchAll(/(\d+) voices?:\s+peak\s+([\d.]+)\s+shaped\s+([\d.]+)% of samples\s+peak cut\s+(>?[\d.]+) dB/g)]
              .map(m => ({ voices: +m[1], peak: +m[2], shapedPercent: +m[3], peakCutDb: m[4] }));
 
@@ -431,7 +451,7 @@ async function audition (call, file, controls, notes, velocities, length, gap, w
             throw new Error(`the instrument has no control '${name}'`);
 
     const dir = await mkdtemp(path.join(within, 'audition-'));
-    const gen = await source({ text: auditionPiece(file, controls, spec, strikes, length) },
+    const gen = await call.source({ text: auditionPiece(file, controls, spec, strikes, length) },
                              dir, 'audition.gen');
     const wav = path.join(dir, 'audition.wav');
     const s = json(await call.run('genwav', ['-q', '-s', String(strikes.length * gap), '--json', '-',
@@ -440,9 +460,29 @@ async function audition (call, file, controls, notes, velocities, length, gap, w
     if (!s.ok)
         throw new Error(s.errors.join('\n'));
 
-    const m = measure(await readWav(wav));
+    const audio = await readWav(wav);
+    const m = measure(audio);
 
-    return { wav, strikes: strikes.map(st => ({ ...st, ...strike(m, st.at, gap) })) };
+    // Measured from where genwav played each, up to a window before its time.
+    return { wav, strikes: strikes.map(st => ({ ...st, ...strike(m, played(st.at, audio.rate) / audio.rate, gap),
+        ...held(audio.channels, audio.rate, st, length, gap) })) };
+}
+
+// One held note, from where genwav played it to its note-off or the next
+// strike: in tune, how soon it speaks, its harmonics.
+function held (channels, rate, st, length, gap)
+{
+    const on = played(st.at, rate);
+    const end = Math.min(played(st.at + length, rate), played(st.at + gap, rate), channels[0].length);
+
+    const near = 440 * 2 ** ((midi(st.note) - 69) / 12);
+
+    // Over a quarter of the rate a pitch has too few samples a period to
+    // read; the strike is still measured.
+    if (!(near < rate / 4))
+        return { pitch: null, speaksMs: null, harmonics: null };
+
+    return sustained(channels, rate, on, end, near);
 }
 
 // One struck note: how loud, how bright at the front and after, and how long
@@ -488,7 +528,9 @@ function strike (m, at, gap)
 
 tool('dsp_audition',
      'Play an instrument: each note at each velocity, one after another, and measure each strike -- ' +
-     'peak, brightness at the front and in the body, and how long it takes to fall 40 dB. ' +
+     'peak, brightness at the front and in the body, and how long it takes to fall 40 dB -- and ' +
+     'each held note: its pitch against the note (cents; null where clarity is under 0.5), how ' +
+     'many ms it takes to speak, and harmonics 2..8 in dB against the fundamental. ' +
      '`controls` sets chanargs as a piece\'s instrument block would. Returns the WAV.',
      { ...dspArgs,
        notes: z.array(z.string()).max(128).default(['C3']).describe('note names, e.g. ["C2", "G2"]'),
@@ -499,7 +541,7 @@ tool('dsp_audition',
      async (args, call) =>
      {
          const dir = await call.workdir('dsp');
-         const file = await source(args, dir, 'instrument.dsp');
+         const file = await call.source(args, dir, 'instrument.dsp');
 
          const a = await audition(call, file, args.controls, args.notes, args.velocities,
                                   args.length, args.gap, dir);
@@ -511,8 +553,8 @@ tool('dsp_audition',
 
 tool('dsp_sweep',
      'What one control does: the same note played with the control at `points` values across ' +
-     'its range, measured as dsp_audition measures, so its effect on level, brightness and ' +
-     'length is a set of numbers rather than a guess.',
+     'its range, measured as dsp_audition measures, so its effect on level, brightness, ' +
+     'length, pitch and harmonics is a set of numbers rather than a guess.',
      { ...dspArgs,
        control: z.string(),
        note: z.string().default('C3'),
@@ -523,7 +565,7 @@ tool('dsp_sweep',
      async (args, call) =>
      {
          const dir = await call.workdir('dsp');
-         const file = await source(args, dir, 'instrument.dsp');
+         const file = await call.source(args, dir, 'instrument.dsp');
          const c = (await controlsOf(call, file)).find(x => x.name === args.control);
 
          if (!c)
@@ -537,12 +579,126 @@ tool('dsp_sweep',
              const a = await audition(call, file, { [args.control]: value }, [args.note],
                                       [args.velocity], args.length, args.gap, dir);
 
-             const { peakDb, attackCentroid, bodyCentroid, minus40DbAfter, ringsPast } = a.strikes[0];
+             const { note, vel, at, ...measures } = a.strikes[0];
 
-             out.push({ value, peakDb, attackCentroid, bodyCentroid, minus40DbAfter, ringsPast });
+             out.push({ value, ...measures });
          }
 
          return { control: c, note: args.note, velocity: args.velocity, points: out };
+     });
+
+// ---- one node ---------------------------------------------------------------
+
+const level = z.union([z.number(), z.enum(['nan', 'inf', '-inf'])]);
+
+tool('node_probe',
+     'Play one DSP node alone and measure what comes out: each input held (a number, or ' +
+     '"nan"/"inf"), ramped ({from, to, seconds}, then held) or stepped ({from, to, at}), the ' +
+     'rest at their defaults, at any rate and window length. Per output: finite, peak, RMS and ' +
+     'DC; with `note`, its pitch, speaking time and harmonics over the render, and `frames` of ' +
+     'RMS and pitch through it, so a glide, an onset or an octave jump is a list to read. ' +
+     'Inputs are in the node\'s own units, which the reply lists (env::ad\'s `a` is samples). ' +
+     'Returns the WAV, 32-bit float.',
+     { node: z.string().regex(/^[a-z0-9_]+::[a-z0-9_]+$/).describe('e.g. "osc::jet"'),
+       inputs: z.record(z.string().regex(/^[A-Za-z0-9_]+$/),
+                        z.union([level,
+                                 z.object({ from: z.number(), to: z.number(), seconds: z.number().min(0) }),
+                                 z.object({ from: z.number(), to: z.number(), at: z.number().min(0) })]))
+                 .default({}),
+       watch: z.array(z.string().regex(/^[A-Za-z0-9_]+$/)).max(2).optional()
+               .describe('outputs, default the first'),
+       note: z.union([z.number().positive(), z.string()]).optional()
+              .describe('the pitch expected, Hz or a note name, for the pitch measures'),
+       rate: z.number().int().min(1000).max(384000).default(44100),
+       window: z.number().int().min(1).max(8192).default(256),
+       seconds: z.number().positive().max(60).default(2) },
+     async (args, call) =>
+     {
+         const dir = await call.workdir('probe');
+         const wav = path.join(dir, 'probe.wav');
+         const cli = ['-p', call.tree.plugins, '--node', args.node, '--rate', String(args.rate),
+                      '--window', String(args.window), '--seconds', String(args.seconds),
+                      '-o', wav, '--json', '-'];
+
+         for (const [arg, v] of Object.entries(args.inputs))
+             if (typeof v !== 'object')
+                 cli.push('--set', `${arg}=${v}`);
+             else if ('seconds' in v)
+                 cli.push('--ramp', `${arg}=${v.from},${v.to},${v.seconds}`);
+             else
+                 cli.push('--step', `${arg}=${v.from},${v.to},${v.at}`);
+
+         for (const w of args.watch ?? [])
+             cli.push('--watch', w);
+
+         const probe = json(await call.run('nodeprobe', cli), 'nodeprobe');
+
+         if (!probe.ok)
+             throw new Error(probe.error);
+
+         call.keep(dir);
+
+         const audio = await readWav(wav);
+         const near = args.note === undefined ? null
+                    : typeof args.note === 'number' ? args.note
+                    : 440 * 2 ** ((midi(args.note) - 69) / 12);
+
+         if (near !== null && !(near > 0 && near < probe.rate / 4))
+             throw new Error(`note ${args.note} is ${near} Hz, which is no pitch to look for at ` +
+                             `${probe.rate} Hz`);
+         const outputs = probe.watch.map((name, k) =>
+         {
+             const x = audio.channels[k];
+             let peak = 0, sum = 0, sq = 0, finite = true;
+
+             for (const v of x)
+             {
+                 if (!Number.isFinite(v))
+                 {
+                     finite = false;
+                     continue;
+                 }
+                 peak = Math.max(peak, Math.abs(v));
+                 sum += v;
+                 sq += v * v;
+             }
+
+             const out = { name, finite, nonFinite: probe.nonFinite[k],
+                           firstNonFinite: probe.firstNonFinite[k],
+                           peak: +peak.toPrecision(4), rms: +Math.sqrt(sq / x.length).toPrecision(4),
+                           dc: +(sum / x.length).toPrecision(4) };
+
+             if (near && finite)
+             {
+                 Object.assign(out, sustained([x], audio.rate, 0, x.length, near));
+
+                 // At most 200, each long enough for the longest lag.
+                 const hop = Math.max(frameLength(near, audio.rate), Math.round(0.05 * audio.rate),
+                                      Math.ceil(x.length / 200));
+
+                 out.frames = [];
+
+                 for (let i = 0; i + hop <= x.length; i += hop)
+                 {
+                     let e = 0;
+
+                     for (let j = i; j < i + hop; j++)
+                         e += x[j] * x[j];
+
+                     const p = pitchOver([x], i, i + Math.min(x.length - i, Math.round(hop * 1.6)), near,
+                                         audio.rate);
+
+                     out.frames.push({ at: +(i / audio.rate).toFixed(3),
+                                       rms: +Math.sqrt(e / hop).toPrecision(3),
+                                       hz: p?.cents != null ? p.hz : null });
+                 }
+             }
+
+             return out;
+         });
+
+         return { node: probe.node, rate: probe.rate, window: probe.window, samples: probe.samples,
+                  units: probe.units, wav, outputs };
      });
 
 tool('dsp_match',
@@ -556,9 +712,9 @@ tool('dsp_match',
      async (args, call) =>
      {
          const dir = await call.workdir('match');
-         const file = await source(args, dir, 'instrument.dsp');
-         const target = inside(args.target);
-         const cli = ['-p', PLUGINS];
+         const file = await call.source(args, dir, 'instrument.dsp');
+         const target = call.inside(args.target);
+         const cli = ['-p', call.tree.plugins];
 
          if (args.note)
              cli.push('-n', String(midi(args.note)));
@@ -605,15 +761,15 @@ tool('breed_report',
      async (args, call) =>
      {
          const dir = await call.workdir('breed');
-         const file = await source(args, dir, 'base.dsp');
-         const cli = ['-p', PLUGINS, '-o', dir, '-s', args.seeds.join(','),
+         const file = await call.source(args, dir, 'base.dsp');
+         const cli = ['-p', call.tree.plugins, '-o', dir, '-s', args.seeds.join(','),
                       '-g', String(args.generations)];
 
          if (args.targetText || args.targetPath)
-             cli.push('-t', await source({ text: args.targetText, path: args.targetPath }, dir,
+             cli.push('-t', await call.source({ text: args.targetText, path: args.targetPath }, dir,
                                          'target.dsp'));
          else if (args.targetWav)
-             cli.push('-w', inside(args.targetWav));
+             cli.push('-w', call.inside(args.targetWav));
 
          for (const k of ['population', 'elites', 'crossover', 'mutation', 'depth', 'kinds', 'tune'])
              if (args[k] !== undefined)
@@ -685,7 +841,7 @@ tool('piece_profile',
      async (args, call) =>
      {
          const dir = await call.workdir('profile');
-         const file = await source(args, dir, 'piece.gen');
+         const file = await call.source(args, dir, 'piece.gen');
          const s = json(await call.run('genwav', ['-q', '-s', String(args.seconds), '--profile',
                                                   '--json', '-', file]), 'genwav --profile');
 
