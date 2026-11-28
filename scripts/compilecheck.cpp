@@ -46,6 +46,7 @@
 #include "thvNames.h"
 #include "thvNoise.h"
 #include "thvPd.h"
+#include "thvAdCycle.h"
 #include "thvGrab.h"
 #include "thvIndex.h"
 #include "thvAurora.h"
@@ -550,6 +551,8 @@ main (int argc, char **argv)
     check<thvGate>("compiled at 32 kHz and bound to 48, as the engine at 48",
                    dsp + "/../scripts/compiled/gate.dsp", plugins, 100, 200, true,
                    { { "a", 240 }, { "r", 2400 } }, 48000);
+    check<thvAdCycle>("a one-shot env::ad's `cycle' read, which is 0",
+                      dsp + "/../scripts/compiled/adcycle.dsp", plugins, 100, 200);
     check<thvTwice>("values written twice, each as its second, bound to 48 kHz",
                     dsp + "/../scripts/compiled/twice.dsp", plugins, 100, 200, true, {},
                     48000);

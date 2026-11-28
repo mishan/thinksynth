@@ -550,12 +550,24 @@ struct Compiler
               << "        const float " << var(n, "play") << " = " << self << "_plays[i % RUN];\n"
               << "        const float " << out << " = " << self << "_runs[i % RUN];\n"
               << "        (void)" << out << ";    /* an envelope read for play alone */\n";
+
+            if (p == "env/ad")
+                s << "        const float " << var(n, "cycle") << " = 0;\n"
+                  << "        (void)" << var(n, "cycle") << ";\n";
         }
         else if (p == "env/ad" || p == "env/adsr")
+        {
             s << "        float " << var(n, "play") << ";\n"
               << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ", " << args(0) << ", " << var(n, "play") << ");\n"
               << "        (void)" << out << ";    /* an envelope read for play alone */\n";
+
+            /* An env::ad the compiler takes does not loop, so its `cycle'
+               never rises. */
+            if (p == "env/ad")
+                s << "        const float " << var(n, "cycle") << " = 0;\n"
+                  << "        (void)" << var(n, "cycle") << ";\n";
+        }
         else if (p == "mixer/pan")
             s << "        const float " << var(n, "out0") << " = " << v[0].text << " * "
               << var(n, "ctl") << ".left;\n"
