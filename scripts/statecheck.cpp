@@ -1904,12 +1904,19 @@ static void checkFold (const string &pluginPath)
                 (k < 40 && fabs(u0 - u2) < 0.05))
                 continue;
 
-            worst = fmax(worst, fabs(foldAdaa(u0, c, u2) - mean(u0, c, u2)));
+            const double e = fabs(foldAdaa(u0, c, u2) - mean(u0, c, u2));
+
+            /* fmax would drop a NaN and keep the finite best. */
+            worst = std::isfinite(e) ? fmax(worst, e) : INFINITY;
         }
 
         for (double d : { 1e-3, 1e-7, 1e-11 })
-            hair = fmax(hair, fabs(foldAdaa(1 + d, 1, 1 - d) -
-                                   sin(1.0) * (1 - d * d / 12)));
+        {
+            const double e = fabs(foldAdaa(1 + d, 1, 1 - d) -
+                                  sin(1.0) * (1 - d * d / 12));
+
+            hair = std::isfinite(e) ? fmax(hair, e) : INFINITY;
+        }
 
         okOrFail(worst < 1e-9 && hair < 1e-12,
                  "dist::fold: the ADAA is the mean of sin over its triangle",
@@ -2252,13 +2259,20 @@ static void checkAdLoop (const string &pluginPath)
     }
 
     /* Raised after it has finished, it starts again at once; taken down
-       mid-cycle, that cycle finishes and no more. */
+       mid-cycle, that cycle finishes as a still-looping one does, and no
+       more. */
     {
-        vector< vector<float> > up, down;
+        vector< vector<float> > up, down, still;
 
         if (play(adLoopGraph(100, 300, 0, -1), 2000, up) &&
-            play(adLoopGraph(100, 300, 0, 1), 2000, down))
+            play(adLoopGraph(100, 300, 0, 1), 2000, down) &&
+            play(adLoopGraph(100, 300, 1), 1200, still))
         {
+            bool finished = true;
+
+            for (size_t i = 1000; i < 1200; i++)
+                finished = finished && down[0][i] == still[0][i];
+
             const vector<size_t> atUp = cycles(up[2]), atDown = cycles(down[2]);
             double after = 0;
 
@@ -2267,6 +2281,7 @@ static void checkAdLoop (const string &pluginPath)
 
             okOrFail(up[0][1050] > 0 && !atUp.empty() && atUp[0] == 1399 &&
                      atDown.size() == 2 && atDown[1] == 799 && after == 0 &&
+                     finished &&
                      down[1][down[1].size() - 1] == 0,
                      "env::ad: a loop raised after the end starts it again; "
                      "taken down, the cycle under way is the last",
@@ -2276,19 +2291,43 @@ static void checkAdLoop (const string &pluginPath)
         }
     }
 
-    /* Times of none: a cycle is two samples at the least. */
+    /* Looping, whatever the times: `play' up throughout, the output
+       finite, and `cycle' on the last sample of every cycle and no other.
+       A cycle is a's samples and d's, a time that is not a number or not
+       above 0 having none, and two at the least. */
     {
-        vector< vector<float> > got;
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        const struct { float a, d; } times[] = {
+            { 0, 0 }, { 0, 1 }, { 1, 0 }, { 0.5f, 0.5f }, { 0, 2 }, { 2, 0 },
+            { 100, 0 }, { 0, 100 }, { 100, 300 }, { 3.5f, 2 }, { nan, 300 },
+            { 100, nan }, { nan, nan }, { -5, 40 },
+        };
+        string wrong;
 
-        if (play(adLoopGraph(0, 0, 1), 1000, got))
+        for (const auto &t : times)
         {
-            const vector<size_t> at = cycles(got[2]);
+            auto samples = [] (float x)
+            {
+                return x > 0 && std::isfinite(x) ? (size_t)ceil(x) : 0;
+            };
+            const size_t len = std::max<size_t>(2, samples(t.a) + samples(t.d));
+            vector< vector<float> > got;
 
-            okOrFail(!at.empty() && at.size() <= 500 && allFinite(got[0]),
-                     "env::ad: looping with times of none, a cycle every two "
-                     "samples at the most",
-                     num((double)at.size()) + " in a thousand");
+            if (!play(adLoopGraph(t.a, t.d, 1), 1200, got))
+                continue;
+
+            bool fine = allFinite(got[0]);
+
+            for (size_t i = 0; i < got[0].size(); i++)
+                fine = fine && got[1][i] == 1 &&
+                       (got[2][i] > 0) == ((i + 1) % len == 0);
+
+            if (!fine)
+                wrong += " a " + num(t.a) + " d " + num(t.d) + ";";
         }
+
+        okOrFail(wrong.empty(), "env::ad: looping at any times, `play' up "
+                 "and `cycle' at the end of every cycle", wrong);
     }
 
     windowsAgree(pluginPath, adLoopGraph(100, 300, 1), "env", "out",

@@ -97,30 +97,39 @@ struct thkAd
 
     /* tick() looping, which env::ad's `loop' asks for: at the end of the
        decay the attack again, at once, with `cycle' 1 for that last
-       sample; a loop raised after the envelope had finished starts it
-       again. Times of none are held to a sample each, so a cycle is two
-       samples at the least. Not what the voice compiler emits: it refuses
-       a looping env::ad. */
+       sample, and `play' never down; a loop raised after the envelope had
+       finished starts it again. A time that is not a number has none, and
+       times of none are held to a sample each, so a cycle is two samples
+       at the least. Not what the voice compiler emits: it refuses a
+       looping env::ad. */
     float tickLoop (Ctl c, float reset, float &play, float &cycle)
     {
-        if (c.a < 1 && c.d < 1)
+        const float a = thkFinite(c.a) && c.a > 0 ? c.a : 0;
+        const float d = thkFinite(c.d) && c.d > 0 ? c.d : 0;
+
+        c = ctl(a, d, c.peak);
+
+        if ((a > 0 ? ceilf(a) : 0) + (d > 0 ? ceilf(d) : 0) < 2)
             c = ctl(1, 1, c.peak);
 
+        /* The attack again; tick() skips it on a sample whose own `a' is
+           none. */
         if (phase == DONE)
         {
-            phase = c.a > 0 ? ATTACK : DECAY;
+            phase = ATTACK;
             position = 0;
         }
 
         const float out = tick(c, reset, play);
 
-        cycle = 0;
+        /* The cycle ends on its last sample: the decay's, or with no decay
+           the attack's, not a silent sample after it. */
+        cycle = phase == DONE || (phase == DECAY && position == 0 && c.d <= 0);
 
-        if (phase == DONE)
+        if (cycle > 0)
         {
-            phase = c.a > 0 ? ATTACK : DECAY;
+            phase = ATTACK;
             position = 0;
-            cycle = 1;
         }
 
         return out;
