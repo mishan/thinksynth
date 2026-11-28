@@ -42,7 +42,10 @@ const holds = (root, p) =>
 // go while the server runs.
 async function worktrees ()
 {
-    const r = await exec('git', ['-C', HOME, 'worktree', 'list', '--porcelain', '-z'],
+    // This checkout as safe whoever owns it, as a container's often isn't
+    // the user it runs as: the server already runs what it holds.
+    const r = await exec('git', ['-c', `safe.directory=${HOME}`, '-C', HOME,
+                                 'worktree', 'list', '--porcelain', '-z'],
                          { timeout: 20_000 });
 
     if (r.code !== 0)

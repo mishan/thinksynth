@@ -25,7 +25,8 @@ const wt = path.join(scratch, name);
 const decoy = path.join(scratch, 'decoy');
 let client;
 
-const git = (...args) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' });
+const git = (...args) => execFileSync('git', ['-c', `safe.directory=${repo}`, '-C', repo, ...args],
+                                       { stdio: 'pipe' });
 
 before(async () =>
 {
