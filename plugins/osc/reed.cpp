@@ -55,6 +55,7 @@
 #include <stdint.h>
 
 #include "think.h"
+#include "thSignal.h"
 
 static const char desc[] = "Reed (a single reed blown into a bore)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
@@ -140,20 +141,6 @@ static float clamp (float x, float lo, float hi)
     return x > lo ? (x < hi ? x : hi) : lo;     /* NaN to lo */
 }
 
-/* `line' read `delay' samples before `write', linearly between two. */
-static float readLine (const float *line, unsigned size, unsigned write,
-                       float delay)
-{
-    const float at = (float)write - delay;
-    const float base = floorf(at);
-    const float frac = at - base;
-    const long i = (long)base;
-    const unsigned a = (unsigned)(((i % (long)size) + (long)size) % (long)size);
-    const unsigned b = a + 1 < size ? a + 1 : 0;
-
-    return line[a] + (line[b] - line[a]) * frac;
-}
-
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
@@ -174,7 +161,10 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
        windows, so a window boundary is not an event. */
     unsigned write = kept ? (unsigned)(*inout_state)[S_WRITE] : 0;
     float prev = kept ? (*inout_state)[S_PREV] : 0;
-    uint32_t dice = kept ? (uint32_t)(*inout_state)[S_NOISE] : 0x2545F4u;
+    thsLcg24 dice;
+
+    if (kept)
+        dice.state = (uint32_t)(*inout_state)[S_NOISE];
 
     /* allocate() keeps what a buffer of this size held, and zeroes one of
        another: a voice's first window, or a rate changed. */
@@ -202,17 +192,14 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float loop = rate / f - REED_LOOP_DELAY;
         const float up = (1 - where) * loop, low = where * loop;
 
-        /* A 24-bit LCG, which a float holds exactly between windows. */
-        dice = (dice * 1103515245u + 12345u) & 0xFFFFFFu;
-
-        const float white = (float)dice / (float)0x800000 - 1;
+        const float white = dice.white();
         const float breath = clamp(p, 0, 1) *
                              (1 + clamp(grain, 0, 1) * white);
         const float s = clamp(stiff, 0.25f, 1);
         const float slope = 0.1f + 0.4f * s, offset = 1.0f - 0.6f * s;
 
-        const float u = readLine(upper, size, write, up);
-        const float l = readLine(lower, size, write, low > 1 ? low : 1);
+        const float u = thsReadLine(upper, size, write, up);
+        const float l = thsReadLine(lower, size, write, low > 1 ? low : 1);
         const float bell = -0.95f * 0.5f * (u + prev);
         const float sound = bell - l;
         const float diff = breath - sound;
@@ -229,7 +216,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
     state[S_WRITE] = (float)write;
     state[S_PREV] = prev;
-    state[S_NOISE] = (float)dice;
+    state[S_NOISE] = (float)dice.state;
     state[S_SIZE] = (float)size;
 
     return 0;

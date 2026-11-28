@@ -65,6 +65,7 @@
 #include <stdint.h>
 
 #include "think.h"
+#include "thSignal.h"
 
 static const char desc[] = "Lip (lips buzzing into a brass instrument's bore)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
@@ -163,20 +164,6 @@ static float clamp (float x, float lo, float hi)
     return x > lo ? (x < hi ? x : hi) : lo;     /* NaN to lo */
 }
 
-/* `line' read `delay' samples before `write', linearly between two. */
-static float readLine (const float *line, unsigned size, unsigned write,
-                       float delay)
-{
-    const float at = (float)write - delay;
-    const float base = floorf(at);
-    const float frac = at - base;
-    const long i = (long)base;
-    const unsigned a = (unsigned)(((i % (long)size) + (long)size) % (long)size);
-    const unsigned b = a + 1 < size ? a + 1 : 0;
-
-    return line[a] + (line[b] - line[a]) * frac;
-}
-
 /* The partial a note is: kept while the note is within ten cents of the
    one it was, else the smallest n with freq / n under a quarter tone over
    the pedal. */
@@ -211,18 +198,25 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                       (unsigned)(*inout_state)[S_SIZE] == size;
 
     unsigned write = kept ? (unsigned)(*inout_state)[S_WRITE] : 0;
-    float y1 = kept ? (*inout_state)[S_Y1] : 0;
-    float y2 = kept ? (*inout_state)[S_Y2] : 0;
+    thsResonator lips;
     float bell = kept ? (*inout_state)[S_BELL] : 0;
-    float dcIn = kept ? (*inout_state)[S_DCIN] : 0;
-    float dcOut = kept ? (*inout_state)[S_DCOUT] : 0;
-    uint32_t dice = kept ? (uint32_t)(*inout_state)[S_NOISE] : 0x2545F4u;
+    thsDcBlock dc;
+    thsLcg24 dice;
+
+    if (kept)
+    {
+        lips.y1 = (*inout_state)[S_Y1];
+        lips.y2 = (*inout_state)[S_Y2];
+        dc.in = (*inout_state)[S_DCIN];
+        dc.out = (*inout_state)[S_DCOUT];
+        dice.state = (uint32_t)(*inout_state)[S_NOISE];
+    }
     int partial = kept ? (int)(*inout_state)[S_PARTIAL] : 0;
     float cents = kept ? (*inout_state)[S_CENTS] : 0;
 
     float *state = inout_state->allocate(S_HEAD + size);
     float *line = state + S_HEAD;
-    const float dcPole = expf(-2 * (float)M_PI * LIP_DC / rate);
+    const float dcPole = thsPole(LIP_DC, rate);
     const float slew = 1 - expf(-1 / (LIP_SLEW * rate));
 
     /* The resonator's and the bell's coefficients, worked out again only
@@ -230,9 +224,6 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     float lastF = -1, lastLip = -2, lastPedal = -1;
     int lastN = -1;
     float bellPole = 0;
-    /* In double: at a low note and a high rate cos(w) is so near 1 that
-       float rounding moves the lips' pole by tens of cents. */
-    double a1 = 0, a2 = 0, gain = 0;
 
     for (unsigned int i = 0; i < windowlen; i++)
     {
@@ -262,11 +253,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
             const float toward = lip >= 0 ? (float)(n + 1) / (float)n
                                           : (float)(n - 1) / (float)n;
             const float fl = f * powf(toward, fabsf(lip));
-            const double r = exp(-M_PI * fl / LIP_Q / rate);
-
-            a1 = -2 * r * cos(2 * M_PI * fl / rate);
-            a2 = r * r;
-            gain = LIP_GAIN * (1 + a1 + a2);
+            lips.set(fl, LIP_Q, LIP_GAIN, rate);
             bellPole = expf(-2 * (float)M_PI * LIP_BELL * f / (float)n / rate);
             lastF = f;
             lastLip = lip;
@@ -274,48 +261,37 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
             lastN = n;
         }
 
-        cents += (detune(n) - cents) * slew;
+        cents = thsFollow(cents, detune(n), slew);
 
         float loop = (float)n * rate / f * exp2f(cents / 1200);
 
         loop = loop < (float)size - 2 ? loop : (float)size - 2;
 
-        dice = (dice * 1103515245u + 12345u) & 0xFFFFFFu;
-
-        const float white = (float)dice / (float)0x800000 - 1;
+        const float white = dice.white();
         const float breath = clamp(p, 0, 1) * (1 + clamp(grain, 0, 1) * white);
         const float mouth = 0.3f * breath;
-        const float sound = readLine(line, size, write, loop);
+        const float sound = thsReadLine(line, size, write, loop);
 
-        bell = (1 - bellPole) * sound + bellPole * bell;
+        bell = thsLowpass(bell, sound, bellPole);
 
         const float back = LIP_REFLECT * bell;
-        /* Kept as float, as between windows, so a window's length does not
-           change the arithmetic. */
-        const float y = (float)(gain * (mouth - back) - a1 * y1 - a2 * y2);
-
-        y2 = y1;
-        y1 = y;
+        const float y = lips.tick(mouth - back);
 
         const float open = y * y / (1 + y * y);
         const float into = open * mouth + (1 - open) * back;
-        const float blocked = into - dcIn + dcPole * dcOut;
-
-        dcIn = into;
-        dcOut = blocked;
-        line[write] = blocked;
+        line[write] = dc.tick(into, dcPole);
         write = write + 1 < size ? write + 1 : 0;
 
         out[i] = TH_MAX * (sound - back);
     }
 
     state[S_WRITE] = (float)write;
-    state[S_Y1] = y1;
-    state[S_Y2] = y2;
+    state[S_Y1] = lips.y1;
+    state[S_Y2] = lips.y2;
     state[S_BELL] = bell;
-    state[S_DCIN] = dcIn;
-    state[S_DCOUT] = dcOut;
-    state[S_NOISE] = (float)dice;
+    state[S_DCIN] = dc.in;
+    state[S_DCOUT] = dc.out;
+    state[S_NOISE] = (float)dice.state;
     state[S_PARTIAL] = (float)partial;
     state[S_CENTS] = cents;
     state[S_SIZE] = (float)size;
