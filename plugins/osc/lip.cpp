@@ -83,6 +83,11 @@ std::atomic<int> args[INOUT_STATE + 1];
 #define LIP_PEDAL_LO 20.0f
 #define LIP_PEDAL_HI 500.0f
 #define LIP_MOST 32             /* partials */
+/* The lips' resonator's output at most. Where it plays it stays under
+   about 2, and by 100 the lips are all but open; but its coefficients,
+   moved every sample by a lip at audio rate, can make it grow without
+   bound, to inf and then NaN. */
+#define LIP_Y_MOST 100.0f
 
 /* The head of the state, before the loop. */
 enum { S_WRITE, S_Y1, S_Y2, S_BELL, S_DCIN, S_DCOUT, S_NOISE, S_PARTIAL,
@@ -275,7 +280,13 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         bell = thsLowpass(bell, sound, bellPole);
 
         const float back = LIP_REFLECT * bell;
-        const float y = lips.tick(mouth - back);
+        float y = lips.tick(mouth - back);
+
+        if (!(fabsf(y) <= LIP_Y_MOST))
+        {
+            y = y < 0 ? -LIP_Y_MOST : LIP_Y_MOST;
+            lips.y1 = y;
+        }
 
         const float open = y * y / (1 + y * y);
         const float into = open * mouth + (1 - open) * back;

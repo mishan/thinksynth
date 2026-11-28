@@ -1934,10 +1934,12 @@ static void checkReed (const string &pluginPath)
         for (int k = 0; k < 60; k++)
         {
             vector<float> got;
+            float d[6];
 
-            if (!play(reedGraph(30 + 3000 * any() * any(), any(),
-                                0.2f + 0.3f * any(), any(), any()), R / 4,
-                      got))
+            for (float &v : d)
+                v = any();
+            if (!play(reedGraph(30 + 3000 * d[0] * d[1], d[2], 0.2f + 0.3f * d[3], d[4], d[5]),
+                      R / 4, got))
                 continue;
 
             finite = finite && allFinite(got);
@@ -2130,9 +2132,12 @@ static void checkJet (const string &pluginPath)
         for (int k = 0; k < 60; k++)
         {
             vector<float> got;
+            float d[5];
 
-            if (!play(jetGraph(20 + 6000 * any() * any(), 1.5f * any(),
-                               0.1f + 0.5f * any(), any()), R / 4, got))
+            for (float &v : d)
+                v = any();
+            if (!play(jetGraph(20 + 6000 * d[0] * d[1], 1.5f * d[2], 0.1f + 0.5f * d[3], d[4]),
+                      R / 4, got))
                 continue;
 
             finite = finite && allFinite(got);
@@ -2525,8 +2530,13 @@ static void checkLip (const string &pluginPath)
 
         for (int k = 0; k < 60; k++)
         {
-            vector<NodeSpec> spec = lipGraph(10 + 6000 * any() * any(), 1.5f * any(),
-                                             10 + 600 * any(), -1.5f + 3 * any(), any());
+            float d[6];
+
+            for (float &v : d)
+                v = any();
+
+            vector<NodeSpec> spec = lipGraph(10 + 6000 * d[0] * d[1], 1.5f * d[2],
+                                             10 + 600 * d[3], -1.5f + 3 * d[4], d[5]);
 
             if (k % 3 == 0)
             {
