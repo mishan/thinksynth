@@ -25,6 +25,10 @@ const wt = path.join(scratch, name);
 const decoy = path.join(scratch, 'decoy');
 let client;
 
+// The stale-build check asks ninja, which a machine need not have; its
+// tests are skipped there, as the server skips the check.
+const ninja = (() => { try { execFileSync('ninja', ['--version'], { stdio: 'pipe' }); return true; } catch { return false; } })();
+
 const git = (...args) => execFileSync('git', ['-c', `safe.directory=${repo}`, '-C', repo, ...args],
                                        { stdio: 'pipe' });
 
@@ -164,7 +168,7 @@ test('a path out of the tree is refused under any tree', async () =>
     }
 });
 
-test('a stale build warns, beside an answer of the usual shape', async () =>
+test('a stale build warns, beside an answer of the usual shape', { skip: !ninja && 'no ninja' }, async () =>
 {
     const fake = path.join(wt, 'build-fake');
     const ask = () => answer('catalog_stages', { tree: name, build: 'build-fake', name: 'euclid' });
@@ -195,5 +199,6 @@ test('a harness the tree has no source for says the tree predates it', async () 
     const r = await answer('catalog_nodes', { tree: name, build: 'build-fake' });
 
     assert.match(r.error ?? '', new RegExp(`${name} predates dspnodes`));
-    assert.match(r.error, /warning: stale build/);
+    if (ninja)
+        assert.match(r.error, /warning: stale build/);
 });

@@ -1367,6 +1367,10 @@ add_test(NAME windowlencheck
 add_test(NAME nodeprobe.name
          COMMAND nodeprobe -p "${PROJECT_BINARY_DIR}/plugins/" --node ../../x
                  -o "${PROJECT_BINARY_DIR}/nodeprobe.wav" --json -)
+add_test(NAME nodeprobe.json
+         COMMAND nodeprobe -p "${PROJECT_BINARY_DIR}/plugins/" --node osc::simple
+                 -o "${PROJECT_BINARY_DIR}/nodeprobe.wav" --json "${PROJECT_BINARY_DIR}/no/such/dir/x.json")
+set_tests_properties(nodeprobe.json PROPERTIES PASS_REGULAR_EXPRESSION "cannot write .*no/such/dir/x.json")
 set_tests_properties(nodeprobe.name PROPERTIES
                      PASS_REGULAR_EXPRESSION "\"ok\":false,\"error\":\"--node ../../x: want a node's name")
 

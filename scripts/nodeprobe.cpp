@@ -153,7 +153,9 @@ float driven (const Drive &d, double t)
 
     const double f = d.seconds > 0 ? std::min(1.0, t / d.seconds) : 1;
 
-    return (float)(d.from + (d.to - d.from) * f);
+    /* In double and weighted, so two ends near float's range do not
+       overflow in their difference. */
+    return f >= 1 ? d.to : (float)((1 - f) * (double)d.from + f * (double)d.to);
 }
 
 /* 32-bit float, one channel each, interleaved. */
@@ -209,7 +211,12 @@ int main (int argc, char **argv)
             jsonPath = argv[i + 1];
 
     if (!jsonPath.empty())
+    {
         json = jsonPath == "-" ? stdout : fopen(jsonPath.c_str(), "w");
+
+        if (!json)
+            refuse("cannot write " + jsonPath, NULL);
+    }
 
     for (int i = 1; i < argc; i++)
     {

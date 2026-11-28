@@ -475,7 +475,14 @@ function held (channels, rate, st, length, gap)
     const on = played(st.at, rate);
     const end = Math.min(played(st.at + length, rate), played(st.at + gap, rate), channels[0].length);
 
-    return sustained(channels, rate, on, end, 440 * 2 ** ((midi(st.note) - 69) / 12));
+    const near = 440 * 2 ** ((midi(st.note) - 69) / 12);
+
+    // Over a quarter of the rate a pitch has too few samples a period to
+    // read; the strike is still measured.
+    if (!(near < rate / 4))
+        return { pitch: null, speaksMs: null, harmonics: null };
+
+    return sustained(channels, rate, on, end, near);
 }
 
 // One struck note: how loud, how bright at the front and after, and how long
@@ -635,6 +642,10 @@ tool('node_probe',
          const near = args.note === undefined ? null
                     : typeof args.note === 'number' ? args.note
                     : 440 * 2 ** ((midi(args.note) - 69) / 12);
+
+         if (near !== null && !(near > 0 && near < probe.rate / 4))
+             throw new Error(`note ${args.note} is ${near} Hz, which is no pitch to look for at ` +
+                             `${probe.rate} Hz`);
          const outputs = probe.watch.map((name, k) =>
          {
              const x = audio.channels[k];

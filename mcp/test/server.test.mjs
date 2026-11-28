@@ -356,6 +356,12 @@ test('node_probe drives inputs exactly: a ramp, a step, a NaN', async () =>
 
     assert.deepEqual([s[22049], s[22050]], [2, 3]);
 
+    // Ends near float's range, whose difference would overflow.
+    const wide = await call('node_probe', { node: 'math::add', inputs: { in0: { from: -3e38, to: 3e38, seconds: 1 } },
+                                            seconds: 1 });
+
+    assert.equal(wide.outputs[0].finite, true);
+
     const nan = await call('node_probe', { node: 'math::add', inputs: { in0: 'nan' }, seconds: 0.1 });
 
     assert.equal(nan.outputs[0].finite, false);
@@ -367,7 +373,8 @@ test('node_probe hears a pitch held and a pitch swept', async () =>
 {
     const held = await call('node_probe', { node: 'osc::simple', inputs: { freq: 440 }, note: 'A4', rate: 48000 });
 
-    assert.ok(Math.abs(held.outputs[0].pitch.cents) < 0.1, JSON.stringify(held.outputs[0].pitch));
+    assert.ok(Number.isFinite(held.outputs[0].pitch.cents) && Math.abs(held.outputs[0].pitch.cents) < 0.1,
+              JSON.stringify(held.outputs[0].pitch));
     assert.equal(held.rate, 48000);
 
     const swept = await call('node_probe', { node: 'osc::simple', inputs: { freq: { from: 220, to: 440, seconds: 2 } },
@@ -390,10 +397,19 @@ test('node_probe refuses what it cannot play', async () =>
         [{ node: 'osc::simple', watch: ['freq'] }, /has no output freq/],
         [{ node: 'osc::simple', rate: 384000, seconds: 60 }, /longer than/],
         [{ node: '../../x::y' }, /node/],
+        [{ node: 'osc::simple', note: 'A1024' }, /no pitch to look for/],
     ])
     {
         const r = await client.callTool({ name: 'node_probe', arguments: args });
 
         assert.ok(r.isError && why.test(r.content[0].text), `${JSON.stringify(args)}: ${r.content[0].text}`);
     }
+});
+
+test('an audition of a note too high to read a pitch from still measures its strike', async () =>
+{
+    const a = await call('dsp_audition', { path: 'mcp/test/gain.dsp', notes: ['G9'], velocities: [100] });
+
+    assert.equal(a.strikes[0].pitch, null);
+    assert.ok(Number.isFinite(a.strikes[0].peakDb));
 });
