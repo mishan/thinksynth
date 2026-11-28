@@ -61,14 +61,12 @@ node freq misc::midi2freq {
 node modulator osc::fmop {
     freq = freq->out;
     ratio = @ratio;
-    reset = ionode->trigger;
 };
 
 node carrier osc::fmop {
     freq = freq->out;
     mod = modulator->out;
     index = @index * (0.5 + 0.5 * ionode->velocity);
-    reset = ionode->trigger;
 };
 
 node fold dist::fold {
