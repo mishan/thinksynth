@@ -27,7 +27,7 @@ category "Leads and stabs";
 
     @stiffness = 0.6;
     @stiffness.widget = 1;
-    @stiffness.min = 0;
+    @stiffness.min = 0.4;
     @stiffness.max = 1;
     @stiffness.label = "Stiffness";
 
@@ -77,7 +77,7 @@ node ionode {
     channels = 2;
     out0 = mix->out;
     out1 = mix->out;
-    play = env->play;
+    play = tail->play;
 };
 
 node freq misc::midi2freq {
@@ -117,9 +117,21 @@ node reed osc::reed {
     position = 0.4;
 };
 
+# The bore rings on after the breath stops, so the voice ends on this,
+# which fades the sound out over three times the release:
+# ended on the breath's own envelope, it would stop while still sounding.
+node tail env::adsr {
+    a = 0;
+    d = 0;
+    s = 1;
+    r = @release * 3;
+    p = 1;
+    trigger = ionode->trigger;
+};
+
 node mix math::mul {
     in0 = reed->out;
-    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity);
+    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity) * tail->out;
 };
 
 io ionode;
