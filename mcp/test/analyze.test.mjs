@@ -366,8 +366,18 @@ test('what is not the note: its level, its bands, and whether it beats at the pi
 
     assert.ok(Math.abs(b.aperiodicDb - want) < 1.5, `breath at ${b.aperiodicDb} dB, want ${want.toFixed(1)}`);
     assert.ok(Math.abs(b.aperiodicBands[3] - 64) < 8, `white over 8 kHz: ${b.aperiodicBands}`);
-    assert.ok(b.noisePulseDb < 6, `steady breath beats ${b.noisePulseDb} dB`);
+    assert.ok(Number.isFinite(b.noisePulseDb) && b.noisePulseDb < 6, `steady breath beats ${b.noisePulseDb} dB`);
     assert.ok(r.noisePulseDb > 15, `a rasp beats ${r.noisePulseDb} dB`);
+
+    // A channel's polarity is not the note's: two channels opposite read as one.
+    for (const x of [breath, rasp])
+    {
+        const one = sustained([x], R, 0, x.length, f);
+        const two = sustained([x, x.map(v => -v)], R, 0, x.length, f);
+
+        assert.deepEqual([two.aperiodicDb, two.aperiodicBands, two.noisePulseDb],
+                         [one.aperiodicDb, one.aperiodicBands, one.noisePulseDb]);
+    }
 });
 
 test('a held note that is steady, and one that warbles', () =>
@@ -375,6 +385,8 @@ test('a held note that is steady, and one that warbles', () =>
     const steady = tone({ f: 445, partials: TIMBRES.saw });
     const warble = tone({ f: 445, partials: TIMBRES.saw, env: t => 1 + 0.5 * Math.sin(2 * Math.PI * 27 * t) });
 
-    assert.ok(sustained([steady], R, 0, steady.length, 445).rippleDb < 0.5);
+    const still = sustained([steady], R, 0, steady.length, 445).rippleDb;
+
+    assert.ok(Number.isFinite(still) && still < 0.5, `a steady note ripples ${still} dB`);
     assert.ok(sustained([warble], R, 0, warble.length, 445).rippleDb > 6);
 });

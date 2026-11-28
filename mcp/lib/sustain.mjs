@@ -407,19 +407,22 @@ export function aperiodic (channels, i0, i1, hz, rate)
     if (n < 4096)
         return null;
 
-    const res = new Float64Array(n), env = new Float64Array(n);
+    // Each channel's own: opposite channels' residuals would cancel.
+    const res = channels.map(() => new Float64Array(n)), env = new Float64Array(n);
     let noise = 0, note = 0;
 
-    for (const x of channels)
+    channels.forEach((x, c) =>
+    {
         for (let i = 0; i < n; i++)
         {
             const at = start + i - period, k = Math.floor(at), frac = at - k;
             const r = x[start + i] - (x[k] + (x[k + 1] - x[k]) * frac);
 
-            res[i] += r / channels.length;
+            res[c][i] = r;
             noise += r * r;
             note += x[start + i] * x[start + i];
         }
+    });
 
     if (!(note > 0) || !(noise > 0))
         return null;
@@ -441,7 +444,10 @@ export function aperiodic (channels, i0, i1, hz, rate)
         return Float64Array.from({ length: size / 2 }, (_, k) => re[k] * re[k] + im[k] * im[k]);
     };
     const bin = rate / size;
-    const p = spectrum(res);
+    const p = new Float64Array(size / 2);
+
+    for (const r of res)
+        spectrum(r).forEach((v, k) => { p[k] += v; });
     const edges = [0, 1000, 3000, 8000, Infinity], shares = [0, 0, 0, 0];
     let total = 0;
 
@@ -464,7 +470,8 @@ export function aperiodic (channels, i0, i1, hz, rate)
         let e = 0;
 
         for (let j = Math.max(0, i - 8); j < Math.min(n, i + 8); j++)
-            e += Math.abs(res[j]);
+            for (const r of res)
+                e += Math.abs(r[j]) / res.length;
 
         env[i] = e / 16;
         mean += env[i];
