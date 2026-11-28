@@ -33,7 +33,10 @@
  * over it, it settles into a tone. `position' 0.5, the middle, is the
  * clarinet, its odd harmonics strong; toward 0.2, a saxophone, every
  * harmonic, and a top a fourth or so above where a real one stops.
- * `stiffness' is the reed's: stiffer is brighter and needs more breath.
+ * `stiffness' is the reed's: stiffer is brighter and needs more breath,
+ * and a softer one chokes sooner -- blown past its window it is held shut
+ * and the loop has nothing to sound. Under 0.25 none speaks at any breath,
+ * so it is held there.
  *
  * THE REED IS HELD TO 0..1, where STK lets it reach -1: written out, what
  * goes into the bore is (1 - r) breath - (1 - r) bell - r lower, and its
@@ -108,8 +111,8 @@ int module_init (thPlugin *plugin)
     args[IN_STIFFNESS] = plugin->regArg("stiffness", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_STIFFNESS],
                        "The reed's: stiffer is brighter and needs more "
-                       "breath");
-    plugin->setArgRange(args[IN_STIFFNESS], 0, 1);
+                       "breath; softer chokes sooner under a hard one");
+    plugin->setArgRange(args[IN_STIFFNESS], 0.25f, 1);
     plugin->setArgDefault(args[IN_STIFFNESS], 0.5f);
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_NOISE], "Breath noise in the pressure");
@@ -205,7 +208,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float white = (float)dice / (float)0x800000 - 1;
         const float breath = clamp(p, 0, 1) *
                              (1 + clamp(grain, 0, 1) * white);
-        const float s = clamp(stiff, 0, 1);
+        const float s = clamp(stiff, 0.25f, 1);
         const float slope = 0.1f + 0.4f * s, offset = 1.0f - 0.6f * s;
 
         const float u = readLine(upper, size, write, up);

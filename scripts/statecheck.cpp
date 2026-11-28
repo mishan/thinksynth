@@ -1812,6 +1812,37 @@ static void checkReed (const string &pluginPath)
         }
     }
 
+    /* From silence, and no noise to start it, every stiffness speaks
+       somewhere in its window of breath -- under 0.25, held there -- and a
+       soft reed blown hard chokes, as a real one does. */
+    {
+        string mute;
+
+        for (float stiff : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+            for (float pos : { 0.5f, 0.4f })
+            {
+                bool spoke = false;
+
+                for (float p : { 0.6f, 0.7f, 0.8f })
+                {
+                    vector<float> got;
+
+                    spoke = spoke || (play(reedGraph(220, p, pos, stiff), R, got) &&
+                                      rms(got, R / 2) > 0.05);
+                }
+
+                if (!spoke)
+                    mute += " stiffness " + num(stiff) + " position " + num(pos) + ";";
+            }
+
+        vector<float> choked;
+
+        okOrFail(mute.empty() && play(reedGraph(220, 1, 0.5f, 0.25f), R, choked) &&
+                 rms(choked, R / 2) < 1e-3,
+                 "osc::reed: from silence every stiffness speaks in its window, and a "
+                 "soft reed blown hard chokes", mute);
+    }
+
     /* A cylinder's odd harmonics, a cone's every one. */
     {
         vector<float> clarinet, sax;
