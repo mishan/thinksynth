@@ -37,8 +37,9 @@ SIZE = 2048
 PEAK = 0.8
 
 
-def frame(amps, phase=0.0):
-    """One cycle from {harmonic: amplitude}, each a sine from `phase'."""
+def frame(amps, phase=0.0, cosine=False):
+    """One cycle from {harmonic: amplitude}, each a sine from `phase' (a
+    time shift, so harmonic h is moved h times as far), or a cosine."""
     out = [0.0] * SIZE
 
     for h, a in amps.items():
@@ -47,7 +48,7 @@ def frame(amps, phase=0.0):
 
         for t in range(SIZE):
             out[t] += a * math.sin(2 * math.pi * ((h * t) % SIZE) / SIZE +
-                                   phase * h)
+                                   phase * h + (math.pi / 2 if cosine else 0))
 
     peak = max(abs(v) for v in out) or 1.0
 
@@ -66,9 +67,9 @@ def pwm(n=64):
 
     for f in range(n):
         w = 0.5 - 0.45 * f / (n - 1)
-        # sin(pi h w) / h, each a cosine: sines a quarter cycle on.
+        # A pulse w wide, centered on 0: sin(pi h w) / h of cos(h t).
         frames.append(frame({h: math.sin(math.pi * h * w) / h
-                             for h in range(1, 257)}, math.pi / 2))
+                             for h in range(1, 257)}, cosine=True))
 
     return frames
 

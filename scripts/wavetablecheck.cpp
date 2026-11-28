@@ -435,11 +435,48 @@ static void reading (void)
     }
 }
 
+/* The shipped PWM table, as the ear has it: a square at one end, a 5%
+   pulse at the other -- in samples near its top level, half of them at
+   one end and a twentieth at the other. */
+static void pwm (const std::string &source)
+{
+    thSampleData data;
+    std::string why;
+
+    if (!thWavRead(source + "/dsp/samples/wt_pwm.wav", 0, data, why))
+    {
+        check(false, "wt_pwm.wav reads: " + why);
+        return;
+    }
+
+    auto high = [&] (size_t frame)
+    {
+        const float *x = data.frames.data() + frame * data.cycle;
+        float top = 0;
+        size_t near = 0;
+
+        for (size_t t = 0; t < data.cycle; t++)
+            top = fmaxf(top, x[t]);
+
+        for (size_t t = 0; t < data.cycle; t++)
+            near += x[t] > top / 2;
+
+        return (double)near / data.cycle;
+    };
+    const size_t frames = data.frames.size() / data.cycle;
+    const double square = high(0), narrow = high(frames - 1);
+
+    check(fabs(square - 0.5) < 0.02 && fabs(narrow - 0.05) < 0.02,
+          "the PWM table is a square at its start and a 5% pulse at its "
+          "end: " + std::to_string(square) + " and " +
+          std::to_string(narrow) + " of each high");
+}
+
 int main (int argc, char **argv)
 {
-    if (argc < 2)
+    if (argc < 3)
     {
-        fprintf(stderr, "usage: wavetablecheck SCRATCHDIR\n");
+        fprintf(stderr, "usage: wavetablecheck SCRATCHDIR SOURCEDIR\n");
         return 2;
     }
 
@@ -448,6 +485,7 @@ int main (int argc, char **argv)
     oddLength();
     reader(argv[1]);
     reading();
+    pwm(argv[2]);
 
     if (failures == 0)
         printf("each level holds what it says, and reads under its images\n");
