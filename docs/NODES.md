@@ -1325,6 +1325,19 @@ Granular player (a file or a live ring)
 | `ring` | state |  |  |  |  |  |
 | `state` | state |  |  |  |  |  |
 
+### osc::jet
+
+Jet (an air jet blown into a flute's bore)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `freq` | in | The note, from C2 up |  |  | Hz |  |
+| `pressure` | in | Breath: under about 0.55 it does not speak (0.6 at C2), more is brighter |  | 0 to 1 |  |  |
+| `jet` | in | The jet's length against the bore's | 0.32 | 0.28 to 0.42 |  |  |
+| `noise` | in | Breath noise in the pressure |  | 0 to 1 |  |  |
+| `out` | out | The bore's sound |  | -1 to 1 | full scale |  |
+| `state` | state |  |  |  |  |  |
+
 ### osc::multisined
 
 Sums a sine and detuned ramps
@@ -1403,6 +1416,20 @@ Phase distortion: a cosine read through a bent phase
 | `out` | out | The wave |  | -1 to 1 | full scale |  |
 | `sync` | out | 1 on the sample the cycle wraps, 0 otherwise |  | 0 to 1 |  |  |
 | `edge` | out | On the sample the cycle wraps, how far past it the wrap falls, 0 to 1; 0 elsewhere. A slave's `reset' |  | 0 to 1 | samples |  |
+| `state` | state |  |  |  |  |  |
+
+### osc::reed
+
+Reed (a single reed blown into a bore)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `freq` | in | The note |  |  | Hz |  |
+| `pressure` | in | Breath: under about 0.5 it does not speak, more is louder and brighter |  | 0 to 1 |  |  |
+| `stiffness` | in | The reed's: stiffer is brighter and needs more breath; softer chokes sooner under a hard one | 0.5 | 0.25 to 1 |  |  |
+| `noise` | in | Breath noise in the pressure |  | 0 to 1 |  |  |
+| `position` | in | Where along the bore the reed sits: 0.5 a clarinet, 0.2 toward a saxophone | 0.5 | 0.2 to 0.5 |  |  |
+| `out` | out | The bore's sound at the reed |  | -1 to 1 | full scale |  |
 | `state` | state |  |  |  |  |  |
 
 ### osc::sample
