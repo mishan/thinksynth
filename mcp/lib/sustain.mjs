@@ -377,6 +377,181 @@ export function harmonics (channels, i0, i1, f0, rate)
     return out;
 }
 
+// What is not the note in [i0, i1): each channel less itself k periods of
+// hz later, k up to 40 chosen so k periods land nearest a whole sample --
+// a line read between samples low-passes, and a bright note's top
+// harmonics would not cancel. Its level against the note's, in dB; its
+// share in four bands (under 1 kHz, 1-3, 3-8, over 8); and how strongly its
+// envelope beats at the note's own rate, in dB over the envelope's
+// spectrum around it (from 0.7 to 1.3 times the note, its average over
+// 4096-sample segments) -- breath noise through a nonlinearity comes out
+// in bursts once a period, which is heard as a rasp, where breath beside
+// the note is steady.
+export function aperiodic (channels, i0, i1, hz, rate)
+{
+    let period = rate / hz;
+
+    for (let k = 1, best = 1; k <= 40 && k * rate / hz < (i1 - i0) / 4; k++)
+    {
+        const d = k * rate / hz, off = Math.abs(d - Math.round(d));
+
+        if (off < best)
+        {
+            best = off;
+            period = d;
+        }
+    }
+
+    const start = i0 + Math.ceil(period) + 1, n = i1 - start;
+
+    if (n < 4096)
+        return null;
+
+    const res = new Float64Array(n), env = new Float64Array(n);
+    let noise = 0, note = 0;
+
+    for (const x of channels)
+        for (let i = 0; i < n; i++)
+        {
+            const at = start + i - period, k = Math.floor(at), frac = at - k;
+            const r = x[start + i] - (x[k] + (x[k + 1] - x[k]) * frac);
+
+            res[i] += r / channels.length;
+            noise += r * r;
+            note += x[start + i] * x[start + i];
+        }
+
+    if (!(note > 0) || !(noise > 0))
+        return null;
+
+    let size = 4096;
+
+    while (size * 2 <= n)
+        size *= 2;
+
+    const spectrum = (v) =>
+    {
+        const re = new Float64Array(size), im = new Float64Array(size);
+
+        for (let i = 0; i < size; i++)
+            re[i] = v[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size - 1)));
+
+        fft(re, im);
+
+        return Float64Array.from({ length: size / 2 }, (_, k) => re[k] * re[k] + im[k] * im[k]);
+    };
+    const bin = rate / size;
+    const p = spectrum(res);
+    const edges = [0, 1000, 3000, 8000, Infinity], shares = [0, 0, 0, 0];
+    let total = 0;
+
+    for (let k = 1; k < p.length; k++)
+    {
+        const f = k * bin;
+
+        total += p[k];
+
+        for (let b = 0; b < 4; b++)
+            if (f >= edges[b] && f < edges[b + 1])
+                shares[b] += p[k];
+    }
+
+    // The envelope, smoothed over 16 samples, its mean taken out.
+    let mean = 0;
+
+    for (let i = 0; i < n; i++)
+    {
+        let e = 0;
+
+        for (let j = Math.max(0, i - 8); j < Math.min(n, i + 8); j++)
+            e += Math.abs(res[j]);
+
+        env[i] = e / 16;
+        mean += env[i];
+    }
+
+    mean /= n;
+
+    for (let i = 0; i < n; i++)
+        env[i] -= mean;
+
+    // Welch: each 4096-sample segment's spectrum, hopped by half, averaged.
+    const seg = 4096, q = new Float64Array(seg / 2);
+    let segs = 0;
+
+    for (let a = 0; a + seg <= n; a += seg / 2)
+    {
+        const re = new Float64Array(seg), im = new Float64Array(seg);
+
+        for (let i = 0; i < seg; i++)
+            re[i] = env[a + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (seg - 1)));
+
+        fft(re, im);
+
+        for (let k = 0; k < seg / 2; k++)
+            q[k] += re[k] * re[k] + im[k] * im[k];
+
+        segs++;
+    }
+
+    const ebin = rate / seg, at = Math.round(hz / ebin);
+    let pulse = 0;
+
+    for (let k = Math.max(1, at - 1); k <= at + 1 && k < q.length; k++)
+        pulse = Math.max(pulse, q[k]);
+
+    const floor = [];
+
+    for (let k = Math.ceil(0.7 * hz / ebin); k <= 1.3 * hz / ebin && k < q.length; k++)
+        if (Math.abs(k - at) > 3)
+            floor.push(q[k]);
+
+    floor.sort((a, b) => a - b);
+
+    const median = segs && floor.length ? floor[floor.length >> 1] : 0;
+
+    return { aperiodicDb: +(10 * Math.log10(noise / note)).toFixed(1),
+             aperiodicBands: shares.map(v => Math.round(100 * v / total)),
+             noisePulseDb: median > 0 ? +(10 * Math.log10(pulse / median)).toFixed(1) : null };
+}
+
+// How far a held note's level swings, in dB: its mean absolute value over
+// two periods at a time, the most against the least. A steady note is
+// under a dB; lips beating against a hard clip were 6.
+export function ripple (channels, i0, i1, hz, rate)
+{
+    const w = Math.max(1, Math.round(2 * rate / hz));
+
+    if (i1 - i0 < 4 * w)
+        return null;
+
+    let sum = 0, hi = 0, lo = Infinity;
+
+    for (let i = i0; i < i1; i++)
+    {
+        let a = 0;
+
+        for (const c of channels)
+            a += Math.abs(c[i]);
+
+        sum += a;
+
+        if (i >= i0 + w)
+        {
+            let b = 0;
+
+            for (const c of channels)
+                b += Math.abs(c[i - w]);
+
+            sum -= b;
+            hi = Math.max(hi, sum);
+            lo = Math.min(lo, sum);
+        }
+    }
+
+    return lo > 0 ? +(20 * Math.log10(hi / lo)).toFixed(2) : null;
+}
+
 // A held note from sample `on' to `end' (note-off, or the next note if that
 // comes first), expected at `near' Hz, measured from 50 ms after it speaks
 // (150 ms in at the soonest). Its frames 40 dB under its loudest -- a
@@ -451,7 +626,10 @@ export function sustained (channels, rate, on, end, near)
         return { ...out, short: true, pitch: null, harmonics: null };
 
     const pitch = pitchOver(channels, from, to, near, rate);
+    const tune = pitch?.cents != null;
 
     return { ...out, pitch,
-             harmonics: pitch?.cents != null ? harmonics(channels, from, to, pitch.hz, rate) : null };
+             harmonics: tune ? harmonics(channels, from, to, pitch.hz, rate) : null,
+             rippleDb: tune ? ripple(channels, from, to, pitch.hz, rate) : null,
+             ...(tune ? aperiodic(channels, from, to, pitch.hz, rate) ?? {} : {}) };
 }
