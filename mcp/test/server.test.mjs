@@ -190,6 +190,43 @@ test('an instrument heard: harder is louder, longer decay rings longer', async (
     assert.deepEqual(levels.map(l => l.voices), [1, 2]);
 });
 
+// A 60 ms swell, struck where genwav's windows fall differently each time:
+// each strike speaks at the swell's middle only if each is measured from
+// where genwav played it.
+test('a held note is in tune and speaks where it swells, at every strike', async () =>
+{
+    const swell = 'name "Swell";\n' +
+        'node ionode { channels = 1; out0 = out->out; play = env->play; };\n' +
+        'node env env::adsr { a = 60 ms; d = 1 ms; s = 1; r = 20 ms; p = 1; trigger = ionode->trigger; };\n' +
+        'node tone osc::simple { freq = ionode->note * 0 + 440; waveform = 0; };\n' +
+        'node out math::mul { in0 = tone->out; in1 = env->out * 0.5; };\nio ionode;\n';
+    const a = await call('dsp_audition', { text: swell, notes: ['A4', 'A4', 'A4'], velocities: [100],
+                                           length: 1, gap: 1.3 });
+
+    for (const s of a.strikes)
+    {
+        assert.ok(Math.abs(s.speaksMs - 30) <= 4, `at ${s.at} s: speaks at ${s.speaksMs} ms`);
+        assert.ok(typeof s.pitch.cents === 'number' && Math.abs(s.pitch.cents) < 1,
+                  `at ${s.at} s: ${s.pitch.cents} cents`);
+        assert.ok(s.harmonics[0] < -40, `a sine's 2nd: ${s.harmonics[0]} dB`);
+    }
+
+    const flute = await call('dsp_audition', { path: 'dsp/bambooflute.dsp', notes: ['C4', 'G5'],
+                                               velocities: [100], controls: { scoop: 0 },
+                                               length: 1.2, gap: 1.6 });
+
+    for (const s of flute.strikes)
+        assert.ok(typeof s.pitch.cents === 'number' && Math.abs(s.pitch.cents) < 10,
+                  `${s.note}: ${s.pitch.cents} cents`);
+
+    const sweep = await call('dsp_sweep', { path: 'dsp/bambooflute.dsp', control: 'meri', note: 'C4',
+                                            points: 2, length: 1.2, gap: 1.6 });
+    const [straight, bent] = sweep.points.map(p => p.pitch.hz);
+
+    // Meri's three semitones down, not an octave read wrong.
+    assert.ok(bent / straight > 0.8 && bent / straight < 0.9, `meri 0 at ${straight} Hz, full at ${bent} Hz`);
+});
+
 test('a last window that goes quiet is a lapse only where the edges count', async () =>
 {
     const { lapses } = await import('../lib/analyze.mjs');

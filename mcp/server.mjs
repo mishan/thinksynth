@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 import { Call, json, onEvict, resolveTree } from './lib/engine.mjs';
 import { readTape } from './lib/tape.mjs';
+import { played, sustained } from './lib/sustain.mjs';
 import { readWav } from './lib/wav.mjs';
 import { collapse, describe, findings, lapses, measure, wholeLoudness, windows }
     from './lib/analyze.mjs';
@@ -459,9 +460,22 @@ async function audition (call, file, controls, notes, velocities, length, gap, w
     if (!s.ok)
         throw new Error(s.errors.join('\n'));
 
-    const m = measure(await readWav(wav));
+    const audio = await readWav(wav);
+    const m = measure(audio);
 
-    return { wav, strikes: strikes.map(st => ({ ...st, ...strike(m, st.at, gap) })) };
+    // Measured from where genwav played each, up to a window before its time.
+    return { wav, strikes: strikes.map(st => ({ ...st, ...strike(m, played(st.at, audio.rate) / audio.rate, gap),
+        ...held(audio.channels, audio.rate, st, length, gap) })) };
+}
+
+// One held note, from where genwav played it to its note-off or the next
+// strike: in tune, how soon it speaks, its harmonics.
+function held (channels, rate, st, length, gap)
+{
+    const on = played(st.at, rate);
+    const end = Math.min(played(st.at + length, rate), played(st.at + gap, rate), channels[0].length);
+
+    return sustained(channels, rate, on, end, 440 * 2 ** ((midi(st.note) - 69) / 12));
 }
 
 // One struck note: how loud, how bright at the front and after, and how long
@@ -507,7 +521,9 @@ function strike (m, at, gap)
 
 tool('dsp_audition',
      'Play an instrument: each note at each velocity, one after another, and measure each strike -- ' +
-     'peak, brightness at the front and in the body, and how long it takes to fall 40 dB. ' +
+     'peak, brightness at the front and in the body, and how long it takes to fall 40 dB -- and ' +
+     'each held note: its pitch against the note (cents; null where clarity is under 0.5), how ' +
+     'many ms it takes to speak, and harmonics 2..8 in dB against the fundamental. ' +
      '`controls` sets chanargs as a piece\'s instrument block would. Returns the WAV.',
      { ...dspArgs,
        notes: z.array(z.string()).max(128).default(['C3']).describe('note names, e.g. ["C2", "G2"]'),
@@ -530,8 +546,8 @@ tool('dsp_audition',
 
 tool('dsp_sweep',
      'What one control does: the same note played with the control at `points` values across ' +
-     'its range, measured as dsp_audition measures, so its effect on level, brightness and ' +
-     'length is a set of numbers rather than a guess.',
+     'its range, measured as dsp_audition measures, so its effect on level, brightness, ' +
+     'length, pitch and harmonics is a set of numbers rather than a guess.',
      { ...dspArgs,
        control: z.string(),
        note: z.string().default('C3'),
@@ -556,9 +572,9 @@ tool('dsp_sweep',
              const a = await audition(call, file, { [args.control]: value }, [args.note],
                                       [args.velocity], args.length, args.gap, dir);
 
-             const { peakDb, attackCentroid, bodyCentroid, minus40DbAfter, ringsPast } = a.strikes[0];
+             const { note, vel, at, ...measures } = a.strikes[0];
 
-             out.push({ value, peakDb, attackCentroid, bodyCentroid, minus40DbAfter, ringsPast });
+             out.push({ value, ...measures });
          }
 
          return { control: c, note: args.note, velocity: args.velocity, points: out };

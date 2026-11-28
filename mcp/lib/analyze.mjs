@@ -126,7 +126,7 @@ function shortLoudness ({ sums, step }, rate, t0, t1)
 
 const FFT = 4096, HOP = 2048;
 
-function fft (re, im)
+export function fft (re, im)
 {
     const n = re.length;
 

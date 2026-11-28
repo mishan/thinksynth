@@ -53,8 +53,8 @@
  * scheduled ones too, not the window boundaries.
  *
  * The clock steps one audio window at a time -- 1024 samples, about
- * twenty-three milliseconds at the default rate -- so an event lands on the
- * window boundary after its scheduled time. The program's composer delivers
+ * twenty-three milliseconds at the default rate -- so an event plays from
+ * the start of the window its scheduled time falls in. The program's composer delivers
  * on a twenty-millisecond timer and has the same granularity; the file
  * sounds the way the program does, and the tape's times are the scheduled
  * ones.

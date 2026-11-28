@@ -1717,6 +1717,7 @@ if(NOT THINK_NODE OR NOT EXISTS "${PROJECT_SOURCE_DIR}/mcp/node_modules")
 else()
   add_test(NAME mcp
            COMMAND ${THINK_NODE} --test test/server.test.mjs test/tree.test.mjs
+                   test/analyze.test.mjs
            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/mcp")
   set_tests_properties(mcp PROPERTIES
     ENVIRONMENT "THINK_BUILD=${PROJECT_BINARY_DIR}"

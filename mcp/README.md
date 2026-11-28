@@ -71,10 +71,23 @@ asked.
 | `piece_profile` | render cost against real time, worst window, and each instrument's share |
 | `dsp_check` | whether a graph loads, renders finite audio, and stays safe across every control's range |
 | `dsp_levels` | peak against voice count |
-| `dsp_audition` | notes at velocities, each measured: peak, brightness at the front and after, time to fall 40 dB |
+| `dsp_audition` | notes at velocities, each measured as struck -- peak, brightness at the front and after, time to fall 40 dB -- and as held: its pitch in Hz and in cents against the note (cents null where its clarity, 0..1, is under 0.5), ms to speak (`stillRising` when it was still swelling at note-off), harmonics 2..8 in dB against the fundamental (null with no fundamental to measure them against); `silent` or `short` where there is nothing to measure, `overlapped` where the note before still sounded |
 | `dsp_sweep` | one control across its range, measured the same way |
 | `dsp_match` | distance from a target recording, or the chanargs fitted to it |
 | `breed_report` | a flock bred from an instrument as `gen::graft` breeds it, for a few seeds: each generation's champion, its edits, distance from a target, move from the last, level, brightness and balance, findings, and a WAV of the champions in turn |
+
+The held-note measures read one note at a time, and say what they cannot
+see only in part:
+
+- an interval or a chord reads as some one pitch, confidently;
+- an inharmonic sound -- a bell, a bar -- reads its strongest periodicity,
+  often a hum an octave down, and clarity does not flag it;
+- a glide or a bend reads its middle, with nothing to say it moved;
+- two channels detuned apart read the clearer one;
+- notes over about C9 and partials stretched past a quarter of the
+  fundamental either side are not read reliably;
+- `silent` is under -60 dBFS RMS, and `speaksMs` is at least 10, half its
+  20 ms window.
 
 There is no tool for a running instance of the program yet: the desktop
 application has no control channel to reach.
@@ -82,6 +95,8 @@ application has no control channel to reach.
 ## Tests
 
 `npm test` here, or `ctest -R mcp` from the build, which sets `THINK_BUILD`.
-They start the server over stdio and check each tool's claim against the
-fixture in `test/` and the shipped `kit_tom.dsp`. `test/tree.test.mjs` adds a
-detached worktree for the length of the run and removes it after.
+`test/analyze.test.mjs` holds the held-note measures to signals built with
+known answers. The others start the server over stdio and check each
+tool's claim against the fixture in `test/` and the shipped `kit_tom.dsp`
+and `bambooflute.dsp`; `test/tree.test.mjs` adds a detached worktree for
+the length of the run and removes it after.
