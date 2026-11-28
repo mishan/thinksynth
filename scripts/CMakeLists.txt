@@ -262,6 +262,7 @@ foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
               "Names;${CMAKE_CURRENT_SOURCE_DIR}/compiled/names.dsp"
               "Noise;${CMAKE_CURRENT_SOURCE_DIR}/compiled/noise.dsp"
               "Pd;${CMAKE_CURRENT_SOURCE_DIR}/compiled/pd.dsp"
+              "AdCycle;${CMAKE_CURRENT_SOURCE_DIR}/compiled/adcycle.dsp"
               "Grab;${PROJECT_SOURCE_DIR}/dsp/grab.dsp"
               "Index;${PROJECT_SOURCE_DIR}/dsp/index.dsp"
               "Aurora;${PROJECT_SOURCE_DIR}/video/aurora.dsp;-r;1152000"
@@ -384,6 +385,12 @@ add_test(NAME dspcompile.beats
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/beats.dsp" Beats)
 set_tests_properties(dspcompile.beats PROPERTIES
                      PASS_REGULAR_EXPRESSION "env.d is in beats")
+# A looping env::ad, which thkAd's tick does not do.
+add_test(NAME dspcompile.adloop
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/adloop.dsp" AdLoop)
+set_tests_properties(dspcompile.adloop PROPERTIES
+                     PASS_REGULAR_EXPRESSION "env is a looping env::ad, which isn't compiled yet")
 # And an effect's input past its channels, which the engine never writes.
 add_test(NAME dspcompile.inpast
          COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
@@ -463,6 +470,10 @@ think_harness(wavcheck)
 # Where osc::sample's `cut = 1' finds the hits: recordings made with hits at
 # known frames, the principles over random ones, and the shipped break.
 think_harness(samplehitscheck)
+
+# osc::wavetable's tables: each level's harmonics, the reader's chunks, and
+# how far under a note the 4-point read's images are.
+think_harness(wavetablecheck)
 
 # The .gen and .dsp readers, and what a room does with what they read, on
 # changed copies of every shipped file.
@@ -1273,6 +1284,8 @@ add_test(NAME soundfeatcheck
          COMMAND soundfeatcheck ${PROJECT_BINARY_DIR}/plugins/ ${PROJECT_SOURCE_DIR}/dsp)
 add_test(NAME wavcheck COMMAND wavcheck "${PROJECT_BINARY_DIR}/wavcheck")
 add_test(NAME samplehitscheck COMMAND samplehitscheck "${PROJECT_SOURCE_DIR}/dsp")
+add_test(NAME wavetablecheck COMMAND wavetablecheck "${PROJECT_BINARY_DIR}"
+                                    "${PROJECT_SOURCE_DIR}")
 # A second normally; a chunk length read as a backwards seek is a loop, and
 # this makes it a failure in half a minute rather than ten.
 set_tests_properties(wavcheck PROPERTIES TIMEOUT 30)
