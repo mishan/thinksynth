@@ -34,6 +34,29 @@ Or to any MCP client, as a stdio server running `node mcp/server.mjs`.
 
 Pieces and instruments go in as text, or as a path relative to the tree; a path outside the tree and `THINK_MCP_OUT` is refused.
 
+## Another worktree
+
+Every tool takes `tree`, a worktree of this repo by its directory's name
+(`winds` for `.claude/worktrees/winds`), and plays it on its own build: its
+`dsp/`, its `gen/`, its plugins, its harnesses. Only the worktrees `git
+worktree list` names are trees. Its build is `THINK_BUILD` when that is
+inside it, else `build` if that holds `scripts/genwav`, else the one
+`build-*` directory that does; name one with `build` when there are
+several. Without `tree`, a call plays the server's own checkout on
+`THINK_BUILD`.
+
+A named tree's harnesses run with `THINK_PLUGIN_PATH` set to its plugins
+and without `THINK_DSP_PATH`: they read both before their own plugins and
+`dsp/`.
+The tools are this server's and the harnesses the tree's: a tree from
+before a harness existed says so, and the tree's own `mcp/` is not used.
+
+Any call, with a tree or without, asks `ninja -n` first. When the build
+has steps left the answer comes with a second text item, `warning: stale
+build: ...`, naming the first of them (and a failed call's message ends
+with it). No ninja on the PATH, or a build that is not ninja's, is not
+asked.
+
 | Tool | What it answers |
 | --- | --- |
 | `catalog_instruments` | the shipped `.dsp` instruments; with `controls`, each one's chanargs |
@@ -60,4 +83,5 @@ application has no control channel to reach.
 
 `npm test` here, or `ctest -R mcp` from the build, which sets `THINK_BUILD`.
 They start the server over stdio and check each tool's claim against the
-fixture in `test/` and the shipped `kit_tom.dsp`.
+fixture in `test/` and the shipped `kit_tom.dsp`. `test/tree.test.mjs` adds a
+detached worktree for the length of the run and removes it after.
