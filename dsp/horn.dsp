@@ -5,9 +5,10 @@
 # open French horn's lowest resonance, and each note is played as the partial
 # of it that a player would take.
 #
-# THE BREATH is an envelope over `Breath', pushed past it at the start,
-# the tongue letting the air go, softer for a softer note: more breath is
-# louder and brighter, as brass is.
+# THE BREATH is an envelope over `Breath', pushed past it at the start
+# as far as the node's full breath, the tongue letting the air go,
+# softer for a softer note: more breath is louder and brighter, as brass
+# is.
 #
 # THE LIP. `Lip' bends the lips around the note; at its ends it slurs to
 # the partial above or below.
@@ -58,7 +59,7 @@ category "Leads and stabs";
     @vibrate.max = 10;
     @vibrate.label = "Vibrato Rate (Hz)";
 
-    @attack = 25 ms;
+    @attack = 5 ms;
     @attack.widget = 1;
     @attack.min = 5ms;
     @attack.max = 1000ms;
@@ -97,10 +98,10 @@ node vib misc::vibrato {
 
 node env env::adsr {
     a = @attack;
-    d = 1 ms;
+    d = 120 ms;
     s = 1;
     r = @release;
-    p = 1;
+    p = 1.4;
     trigger = ionode->trigger;
 };
 
