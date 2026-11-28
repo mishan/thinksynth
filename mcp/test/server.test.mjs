@@ -335,3 +335,65 @@ test('the profile says what each instrument costs', async () =>
     assert.deepEqual(p.channels.slice(0, 2).map(c => c.name).sort(), ['kick', 'pad']);
     assert.ok(p.overheadShare >= 0 && p.overheadShare < 1);
 });
+
+// ---- node_probe -------------------------------------------------------------
+
+test('node_probe drives inputs exactly: a ramp, a step, a NaN', async () =>
+{
+    const { readWav } = await import('../lib/wav.mjs');
+    const ramp = await call('node_probe', { node: 'math::add', inputs: { in0: { from: 0, to: 1, seconds: 1 }, in1: 0 },
+                                            seconds: 2 });
+    const r = (await readWav(ramp.wav)).channels[0];
+
+    assert.equal(r[0], 0);
+    assert.equal(r[22050], 0.5);
+    assert.equal(r[44100], 1);
+    assert.equal(r[88199], 1);
+
+    const step = await call('node_probe', { node: 'math::add', inputs: { in0: { from: 2, to: 3, at: 0.5 }, in1: 0 },
+                                            seconds: 1, window: 100 });
+    const s = (await readWav(step.wav)).channels[0];
+
+    assert.deepEqual([s[22049], s[22050]], [2, 3]);
+
+    const nan = await call('node_probe', { node: 'math::add', inputs: { in0: 'nan' }, seconds: 0.1 });
+
+    assert.equal(nan.outputs[0].finite, false);
+    assert.equal(nan.outputs[0].nonFinite, nan.samples);
+    assert.equal(nan.outputs[0].firstNonFinite, 0);
+});
+
+test('node_probe hears a pitch held and a pitch swept', async () =>
+{
+    const held = await call('node_probe', { node: 'osc::simple', inputs: { freq: 440 }, note: 'A4', rate: 48000 });
+
+    assert.ok(Math.abs(held.outputs[0].pitch.cents) < 0.1, JSON.stringify(held.outputs[0].pitch));
+    assert.equal(held.rate, 48000);
+
+    const swept = await call('node_probe', { node: 'osc::simple', inputs: { freq: { from: 220, to: 440, seconds: 2 } },
+                                             note: 'A3', seconds: 2 });
+    const hz = swept.outputs[0].frames.map(f => f.hz).filter(Boolean);
+
+    assert.ok(hz.length > 10 && hz.every((f, i) => i === 0 || f > hz[i - 1]), hz.join(' '));
+    assert.ok(hz[0] < 240 && hz[hz.length - 1] > 400, `${hz[0]} to ${hz[hz.length - 1]}`);
+
+    const env = await call('node_probe', { node: 'env::ad', seconds: 0.01 });
+
+    assert.equal(env.units.a, 'samples');
+});
+
+test('node_probe refuses what it cannot play', async () =>
+{
+    for (const [args, why] of [
+        [{ node: 'osc::nosuch' }, /not in the plugin path/],
+        [{ node: 'osc::simple', inputs: { frq: 440 } }, /has no input frq/],
+        [{ node: 'osc::simple', watch: ['freq'] }, /has no output freq/],
+        [{ node: 'osc::simple', rate: 384000, seconds: 60 }, /longer than/],
+        [{ node: '../../x::y' }, /node/],
+    ])
+    {
+        const r = await client.callTool({ name: 'node_probe', arguments: args });
+
+        assert.ok(r.isError && why.test(r.content[0].text), `${JSON.stringify(args)}: ${r.content[0].text}`);
+    }
+});

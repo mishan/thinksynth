@@ -13,7 +13,7 @@ import { z } from 'zod';
 
 import { Call, json, onEvict, resolveTree } from './lib/engine.mjs';
 import { readTape } from './lib/tape.mjs';
-import { played, sustained } from './lib/sustain.mjs';
+import { frameLength, pitchOver, played, sustained } from './lib/sustain.mjs';
 import { readWav } from './lib/wav.mjs';
 import { collapse, describe, findings, lapses, measure, wholeLoudness, windows }
     from './lib/analyze.mjs';
@@ -578,6 +578,116 @@ tool('dsp_sweep',
          }
 
          return { control: c, note: args.note, velocity: args.velocity, points: out };
+     });
+
+// ---- one node ---------------------------------------------------------------
+
+const level = z.union([z.number(), z.enum(['nan', 'inf', '-inf'])]);
+
+tool('node_probe',
+     'Play one DSP node alone and measure what comes out: each input held (a number, or ' +
+     '"nan"/"inf"), ramped ({from, to, seconds}, then held) or stepped ({from, to, at}), the ' +
+     'rest at their defaults, at any rate and window length. Per output: finite, peak, RMS and ' +
+     'DC; with `note`, its pitch, speaking time and harmonics over the render, and `frames` of ' +
+     'RMS and pitch through it, so a glide, an onset or an octave jump is a list to read. ' +
+     'Inputs are in the node\'s own units, which the reply lists (env::ad\'s `a` is samples). ' +
+     'Returns the WAV, 32-bit float.',
+     { node: z.string().regex(/^[a-z0-9_]+::[a-z0-9_]+$/).describe('e.g. "osc::jet"'),
+       inputs: z.record(z.string().regex(/^[A-Za-z0-9_]+$/),
+                        z.union([level,
+                                 z.object({ from: z.number(), to: z.number(), seconds: z.number().min(0) }),
+                                 z.object({ from: z.number(), to: z.number(), at: z.number().min(0) })]))
+                 .default({}),
+       watch: z.array(z.string().regex(/^[A-Za-z0-9_]+$/)).max(2).optional()
+               .describe('outputs, default the first'),
+       note: z.union([z.number().positive(), z.string()]).optional()
+              .describe('the pitch expected, Hz or a note name, for the pitch measures'),
+       rate: z.number().int().min(1000).max(384000).default(44100),
+       window: z.number().int().min(1).max(8192).default(256),
+       seconds: z.number().positive().max(60).default(2) },
+     async (args, call) =>
+     {
+         const dir = await call.workdir('probe');
+         const wav = path.join(dir, 'probe.wav');
+         const cli = ['-p', call.tree.plugins, '--node', args.node, '--rate', String(args.rate),
+                      '--window', String(args.window), '--seconds', String(args.seconds),
+                      '-o', wav, '--json', '-'];
+
+         for (const [arg, v] of Object.entries(args.inputs))
+             if (typeof v !== 'object')
+                 cli.push('--set', `${arg}=${v}`);
+             else if ('seconds' in v)
+                 cli.push('--ramp', `${arg}=${v.from},${v.to},${v.seconds}`);
+             else
+                 cli.push('--step', `${arg}=${v.from},${v.to},${v.at}`);
+
+         for (const w of args.watch ?? [])
+             cli.push('--watch', w);
+
+         const probe = json(await call.run('nodeprobe', cli), 'nodeprobe');
+
+         if (!probe.ok)
+             throw new Error(probe.error);
+
+         call.keep(dir);
+
+         const audio = await readWav(wav);
+         const near = args.note === undefined ? null
+                    : typeof args.note === 'number' ? args.note
+                    : 440 * 2 ** ((midi(args.note) - 69) / 12);
+         const outputs = probe.watch.map((name, k) =>
+         {
+             const x = audio.channels[k];
+             let peak = 0, sum = 0, sq = 0, finite = true;
+
+             for (const v of x)
+             {
+                 if (!Number.isFinite(v))
+                 {
+                     finite = false;
+                     continue;
+                 }
+                 peak = Math.max(peak, Math.abs(v));
+                 sum += v;
+                 sq += v * v;
+             }
+
+             const out = { name, finite, nonFinite: probe.nonFinite[k],
+                           firstNonFinite: probe.firstNonFinite[k],
+                           peak: +peak.toPrecision(4), rms: +Math.sqrt(sq / x.length).toPrecision(4),
+                           dc: +(sum / x.length).toPrecision(4) };
+
+             if (near && finite)
+             {
+                 Object.assign(out, sustained([x], audio.rate, 0, x.length, near));
+
+                 // At most 200, each long enough for the longest lag.
+                 const hop = Math.max(frameLength(near, audio.rate), Math.round(0.05 * audio.rate),
+                                      Math.ceil(x.length / 200));
+
+                 out.frames = [];
+
+                 for (let i = 0; i + hop <= x.length; i += hop)
+                 {
+                     let e = 0;
+
+                     for (let j = i; j < i + hop; j++)
+                         e += x[j] * x[j];
+
+                     const p = pitchOver([x], i, i + Math.min(x.length - i, Math.round(hop * 1.6)), near,
+                                         audio.rate);
+
+                     out.frames.push({ at: +(i / audio.rate).toFixed(3),
+                                       rms: +Math.sqrt(e / hop).toPrecision(3),
+                                       hz: p?.cents != null ? p.hz : null });
+                 }
+             }
+
+             return out;
+         });
+
+         return { node: probe.node, rate: probe.rate, window: probe.window, samples: probe.samples,
+                  units: probe.units, wav, outputs };
      });
 
 tool('dsp_match',

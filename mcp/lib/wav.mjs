@@ -1,5 +1,6 @@
-// 16-bit PCM WAV, the one format genwav writes, read into one Float32Array
-// per channel.
+// 16-bit PCM WAV, which genwav writes, and 32-bit float, which nodeprobe
+// writes so a NaN or a value past full scale comes through: one
+// Float32Array per channel.
 
 import { readFile } from 'node:fs/promises';
 
@@ -10,7 +11,7 @@ export async function readWav (file)
     if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE')
         throw new Error(`${file} is not a WAV file`);
 
-    let at = 12, channels = 0, rate = 0, bits = 0;
+    let at = 12, channels = 0, rate = 0, bits = 0, format = 0;
 
     while (at + 8 <= b.length)
     {
@@ -19,21 +20,30 @@ export async function readWav (file)
 
         if (id === 'fmt ')
         {
+            format = b.readUInt16LE(at + 8);
             channels = b.readUInt16LE(at + 10);
             rate = b.readUInt32LE(at + 12);
             bits = b.readUInt16LE(at + 22);
         }
         else if (id === 'data')
         {
-            if (bits !== 16)
-                throw new Error(`${file}: ${bits}-bit audio; only 16-bit is read`);
+            const float = format === 3 && bits === 32;
 
-            const frames = Math.floor(Math.min(size, b.length - at - 8) / 2 / channels);
+            if (!float && !(format === 1 && bits === 16))
+                throw new Error(`${file}: format ${format}, ${bits}-bit; only 16-bit PCM ` +
+                                `and 32-bit float are read`);
+
+            const width = bits / 8;
+            const frames = Math.floor(Math.min(size, b.length - at - 8) / width / channels);
             const out = Array.from({ length: channels }, () => new Float32Array(frames));
 
             for (let i = 0; i < frames; i++)
                 for (let c = 0; c < channels; c++)
-                    out[c][i] = b.readInt16LE(at + 8 + (i * channels + c) * 2) / 32768;
+                {
+                    const k = at + 8 + (i * channels + c) * width;
+
+                    out[c][i] = float ? b.readFloatLE(k) : b.readInt16LE(k) / 32768;
+                }
 
             return { rate, channels: out };
         }

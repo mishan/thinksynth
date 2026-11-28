@@ -73,6 +73,7 @@ asked.
 | `dsp_levels` | peak against voice count |
 | `dsp_audition` | notes at velocities, each measured as struck -- peak, brightness at the front and after, time to fall 40 dB -- and as held: its pitch in Hz and in cents against the note (cents null where its clarity, 0..1, is under 0.5), ms to speak (`stillRising` when it was still swelling at note-off), harmonics 2..8 in dB against the fundamental (null with no fundamental to measure them against); `silent` or `short` where there is nothing to measure, `overlapped` where the note before still sounded |
 | `dsp_sweep` | one control across its range, measured the same way |
+| `node_probe` | one DSP node alone, each input held, ramped or stepped (exactly, through a wired math::add), at any rate and window length: per output finite, peak, RMS, DC; with `note`, pitch, speaking time, harmonics and frames of RMS and pitch through the render; the WAV is 32-bit float, so a NaN comes through |
 | `dsp_match` | distance from a target recording, or the chanargs fitted to it |
 | `breed_report` | a flock bred from an instrument as `gen::graft` breeds it, for a few seeds: each generation's champion, its edits, distance from a target, move from the last, level, brightness and balance, findings, and a WAV of the champions in turn |
 

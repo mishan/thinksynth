@@ -885,6 +885,10 @@ think_harness(dspnodes  NODEMODEL)
 # for.
 think_harness(windowlencheck NODEMODEL)
 
+# One node played alone, its inputs held, ramped or stepped: what the MCP
+# server's node_probe answers from.
+think_harness(nodeprobe)
+
 # `cmake --build <build> --target kit' fills dsp/samples/ with the wavs
 # osc::sample plays, by rendering the tree's own drum graphs through
 # genwav. Not a test and not part of `all': it writes into the *source*
@@ -1358,6 +1362,13 @@ add_test(NAME statecheck
          COMMAND statecheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME windowlencheck
          COMMAND windowlencheck -p "${PROJECT_BINARY_DIR}/plugins/")
+# nodeprobe checks a node's name before the plugin manager makes a path of
+# it, whatever the MCP server in front of it checks.
+add_test(NAME nodeprobe.name
+         COMMAND nodeprobe -p "${PROJECT_BINARY_DIR}/plugins/" --node ../../x
+                 -o "${PROJECT_BINARY_DIR}/nodeprobe.wav" --json -)
+set_tests_properties(nodeprobe.name PROPERTIES
+                     PASS_REGULAR_EXPRESSION "\"ok\":false,\"error\":\"--node ../../x: want a node's name")
 
 # Needs the plugins and nothing else: it writes its own .dsp files.
 add_test(NAME voicecheck
