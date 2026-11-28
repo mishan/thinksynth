@@ -2178,6 +2178,41 @@ static void checkJet (const string &pluginPath)
         }
     }
 
+    /* The breath is turbulence, not hiss: what is not the note -- the
+       note less itself a period later -- has little over 8 kHz, where a
+       white breath through the jet's cubic came out in bursts at the
+       note's rate. */
+    {
+        vector<float> got;
+
+        if (play(jetGraph(392, 0.85f, 0.32f, 0.5f), R, got))
+        {
+            const double rough = pitchOf(got, R / 2, R / 5, 300, 500);
+            const double f = refinePitch(got, R / 2, (size_t)(20 * R / rough), rough);
+            const double period = R / f;
+            double all = 0, high = 0, last = 0, lastHigh = 0;
+            const float pole = expf(-2 * (float)M_PI * 8000 / R);
+
+            for (size_t i = R / 2; i < (size_t)R; i++)
+            {
+                const double at = (double)i - period, frac = at - floor(at);
+                const size_t k = (size_t)at;
+                const double res = got[i] - (got[k] + (got[k + 1] - got[k]) * frac);
+
+                /* One pole's high-pass at 8 kHz. */
+                const double h = pole * (lastHigh + res - last);
+
+                lastHigh = h;
+                last = res;
+                all += res * res;
+                high += h * h;
+            }
+
+            okOrFail(all > 0 && high / all < 0.07, "osc::jet: its breath noise is "
+                     "turbulence, little of it over 8 kHz", num(100 * high / all) + "%");
+        }
+    }
+
     /* A glide: the loop's lengths follow the note within a window. */
     {
         vector<NodeSpec> spec = jetGraph(0, 0.85f, 0.32f);
