@@ -125,6 +125,9 @@ struct thkAd
         /* The cycle ends on its last sample: the decay's, or with no decay
            the attack's, not a silent sample after it. */
         cycle = phase == DONE || (phase == DECAY && position == 0 && c.d <= 0);
+        /* A decay cut to none partway through ends in tick() as a one-shot
+           does, play down; looping, the cycle just starts again. */
+        play = 1;
 
         if (cycle > 0)
         {

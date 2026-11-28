@@ -2313,7 +2313,7 @@ static void checkAdLoop (const string &pluginPath)
             const size_t len = std::max<size_t>(2, samples(t.a) + samples(t.d));
             vector< vector<float> > got;
 
-            if (!play(adLoopGraph(t.a, t.d, 1), 1200, got))
+            if (!play(adLoopGraph(t.a, t.d, 1), 2000, got))
                 continue;
 
             bool fine = allFinite(got[0]);
@@ -2328,6 +2328,31 @@ static void checkAdLoop (const string &pluginPath)
 
         okOrFail(wrong.empty(), "env::ad: looping at any times, `play' up "
                  "and `cycle' at the end of every cycle", wrong);
+    }
+
+    /* A decay cut to none partway through, looping: the cycle ends there,
+       and `play' stays up through it. */
+    {
+        vector<NodeSpec> spec = adLoopGraph(100, 300, 1);
+        NodeSpec gate, length;
+        vector< vector<float> > got;
+
+        gate.name = "gate";
+        gate.spelling = "env/ad";
+        gate.values.push_back(Value{ "a", 0 });
+        gate.values.push_back(Value{ "d", 1000 });
+        length.name = "length";
+        length.spelling = "math/mul";
+        length.values.push_back(Value{ "in1", 300 });
+        length.wires.push_back(Wire{ "in0", "gate", "play" });
+        spec[0].values.erase(spec[0].values.begin() + 1);
+        spec[0].wires.push_back(Wire{ "d", "length", "out" });
+        spec.insert(spec.begin(), { gate, length });
+
+        if (play(spec, 2000, got))
+            okOrFail(*std::min_element(got[1].begin(), got[1].end()) == 1,
+                     "env::ad: looping, a decay cut to none mid-way keeps "
+                     "`play' up", "");
     }
 
     windowsAgree(pluginPath, adLoopGraph(100, 300, 1), "env", "out",
