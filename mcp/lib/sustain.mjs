@@ -190,6 +190,56 @@ const lags = (near, rate) => ({ lo: Math.max(2, Math.floor(rate / (near * 2.2)))
 // A frame long enough for the longest lag twice over, hopped by half.
 export const frameLength = (near, rate) => 2 * lags(near, rate).hi + 1;
 
+// `hz' made exact by the fundamental's phase: Hann-windowed over n samples,
+// it advances 2 pi f n / rate from one window to the next, so the advance
+// left over after hz's own is hz's error. Averaged over every pair of
+// windows the body holds, each weighted by the fundamental's strength in
+// its weaker window, so a vibrato reads its middle and a gap reads nothing. A pitch read from
+// where a difference function dips is off by a few cents on some bright
+// real tones, a parabola not fitting the dip; the phase does not care what
+// shape the wave is. hz must be within a tenth of a bin, which twenty
+// periods a window and YIN's estimate give.
+function refine (y, hz, rate)
+{
+    const n = Math.round(20 * rate / hz);
+    const phase = (at) =>
+    {
+        let re = 0, im = 0;
+
+        for (let i = 0; i < n; i++)
+        {
+            const w = 2 * Math.PI * hz * (at + i) / rate, h = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+
+            re += h * y[at + i] * Math.cos(w);
+            im -= h * y[at + i] * Math.sin(w);
+        }
+
+        return { angle: Math.atan2(im, re), size: Math.hypot(re, im) };
+    };
+    let sum = 0, weight = 0, prev = null;
+
+    for (let at = 0; at + n <= y.length; at += n)
+    {
+        const p = phase(at);
+
+        if (prev !== null)
+        {
+            let d = p.angle - prev.angle;
+
+            d -= 2 * Math.PI * Math.floor((d + Math.PI) / (2 * Math.PI));
+
+            const w = Math.min(p.size, prev.size) ** 2;
+
+            sum += w * (hz + d * rate / (2 * Math.PI * n));
+            weight += w;
+        }
+
+        prev = p;
+    }
+
+    return weight > 0 ? sum / weight : hz;
+}
+
 // The pitch of one channel over [i0, i1), of the frames within 40 dB of
 // its loudest (a pluck's tail, a tremolo's gaps are not counted): how
 // clear they were, and their pitch -- in log, averaged over those within
@@ -230,7 +280,7 @@ function channelPitch (x, i0, i1, near, rate)
 
     const c = median(clarity), mid = Math.log2(median(hz));
     const kept = hz.map(Math.log2).filter(v => Math.abs(v - mid) < 0.25);
-    const f = 2 ** (kept.reduce((a, v) => a + v, 0) / kept.length);
+    const f = refine(y, 2 ** (kept.reduce((a, v) => a + v, 0) / kept.length), rate);
 
     return { hz: +f.toFixed(2), clarity: +c.toFixed(2),
              cents: c >= 0.5 ? +(1200 * Math.log2(f / near)).toFixed(1) : null };
@@ -333,6 +383,9 @@ export function harmonics (channels, i0, i1, f0, rate)
 // pluck's tail, a tremolo's gaps -- are not counted.
 export function sustained (channels, rate, on, end, near)
 {
+    if (!(near > 0 && near < rate / 4))
+        throw new Error(`no pitch near ${near} Hz to look for at ${rate} Hz`);
+
     const { rms, half } = rms20(channels, on, end, rate);
 
     if (!rms.length)
@@ -375,11 +428,21 @@ export function sustained (channels, rate, on, end, near)
     }
 
     // The note before still sounding when this one starts, within 40 dB of
-    // it: what is measured is the two together.
-    const w = Math.round(0.02 * rate);
+    // it, in the last 5 ms before: what is measured is the two together. A
+    // note that ended a few ms before is not this.
+    const w = Math.round(0.005 * rate);
 
-    if (on >= w && rms20(channels, on - w, on, rate).rms[0] > loudest / 100)
-        out.overlapped = true;
+    if (on >= w)
+    {
+        let e = 0;
+
+        for (const c of channels)
+            for (let i = on - w; i < on; i++)
+                e += c[i] * c[i];
+
+        if (Math.sqrt(e / w / channels.length) > loudest / 100)
+            out.overlapped = true;
+    }
 
     const from = on + Math.max(speaks + half + Math.round(0.05 * rate), Math.round(0.15 * rate));
     const to = Math.min(end, from + 2 * rate);

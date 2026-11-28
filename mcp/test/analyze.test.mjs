@@ -14,7 +14,7 @@ const R = 44100;
 // Band-limited: `partials(k)' is the k-th harmonic's amplitude, summed up
 // to Nyquist. f may be a function of t, integrated, so a vibrato is one.
 function tone ({ f, seconds = 1.5, partials = (k) => (k === 1 ? 1 : 0), env = () => 1,
-                 rate = R, delay = 0 })
+                 rate = R, delay = 0, phases = () => 0 })
 {
     const x = new Float32Array(Math.round(seconds * rate));
     const top = typeof f === 'function' ? f(0) : f;
@@ -23,6 +23,7 @@ function tone ({ f, seconds = 1.5, partials = (k) => (k === 1 ? 1 : 0), env = ()
     for (let k = 1; k * top * 1.01 < rate / 2; k++)
         a.push(partials(k));
 
+    const ph = a.map((_, k) => phases(k + 1));
     let phase = -2 * Math.PI * top * delay;
 
     for (let i = 0; i < x.length; i++)
@@ -32,7 +33,7 @@ function tone ({ f, seconds = 1.5, partials = (k) => (k === 1 ? 1 : 0), env = ()
 
         for (let k = 0; k < a.length; k++)
             if (a[k])
-                v += a[k] * Math.sin((k + 1) * phase);
+                v += a[k] * Math.sin((k + 1) * phase + ph[k]);
 
         x[i] = 0.3 * env(t) * v;
         phase += 2 * Math.PI * hz / rate;
@@ -78,18 +79,24 @@ function mulberry32 (seed)
     };
 }
 
-test('any periodic tone reads its own pitch: every note, timbre and rate', () =>
+// In random phase as well as sine phase: a waveform's shape, which the
+// phases set, skews where a parabola puts a peak, by several cents on a
+// bright tone whose harmonics are not all in sine phase.
+test('any periodic tone reads its own pitch: every note, timbre, rate and phase', () =>
 {
     const wrong = [];
+    const dice = mulberry32(23);
 
     for (const rate of [44100, 48000])
         for (let note = 24; note <= 108; note += 3)
             for (const [name, partials] of Object.entries(TIMBRES))
             {
-                const f = hzOf(note), x = tone({ f, seconds: 0.6, partials, rate });
+                const turns = Array.from({ length: 512 }, () => Math.PI * (1 + dice()));
+                const phases = note % 2 ? () => 0 : (k) => turns[k % 512];
+                const f = hzOf(note), x = tone({ f, seconds: 0.6, partials, rate, phases });
                 const p = sustained([x], rate, 0, x.length, f).pitch;
 
-                if (!p || p.cents === null || Math.abs(p.cents) > 2 || p.clarity < 0.8)
+                if (!p || p.cents === null || Math.abs(p.cents) > 1 || p.clarity < 0.8)
                     wrong.push(`${name} at ${note}, ${rate}: ${JSON.stringify(p)}`);
             }
 
@@ -313,7 +320,26 @@ test('a note struck while the one before still sounds says so', () =>
     assert.equal(sustained([x], R, R, 2 * R, 660).overlapped, true);
     assert.equal(sustained([x], R, 0, R, 440).overlapped, undefined);
 
-    const after = Float32Array.from(a, (v, i) => (i < R / 2 ? v : i < R ? 0 : b[i - R]));
+    // Ended 0.5 s before, and 5 ms before: neither sounds at the onset.
+    for (const gap of [R / 2, Math.round(0.005 * R)])
+    {
+        const after = Float32Array.from(a, (v, i) => (i < R - gap ? v : i < R ? 0 : b[i - R]));
 
-    assert.equal(sustained([after], R, R, 2 * R, 660).overlapped, undefined);
+        assert.equal(sustained([after], R, R, 2 * R, 660).overlapped, undefined, `${gap} samples`);
+    }
+});
+
+// A rumble under a note -- a loop's slow mode, a wind's breath, mains hum
+// -- shifts where each frame's difference function dips: osc::lip's loud
+// notes, with 27 Hz 12 dB under their fundamental, read 4 cents flat.
+test('a note over a low rumble reads its own pitch', () =>
+{
+    for (const [f, hum] of [[445.083, 27], [220, 50], [880, 13]])
+    {
+        const x = tone({ f, partials: TIMBRES.saw });
+
+        x.forEach((v, i) => { x[i] = v + 0.3 * 10 ** (-12 / 20) * Math.sin(2 * Math.PI * hum * i / R); });
+
+        inTune(sustained([x], R, 0, x.length, f).pitch, 1);
+    }
 });
