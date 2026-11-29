@@ -103,12 +103,30 @@ bool DspCatalog::readHeader (const string &text, Entry &out)
     std::set<string> readsNote;
 
     for (size_t j = 0; j + 2 < tokens.size(); j++)
+    {
+        /* Past a template: its nodes are its uses', and a use reads the
+           note through its bindings, which are the patch's. */
+        if (tokens[j].kind == thLexToken::WORD && tokens[j].text == "template" &&
+            (j == 0 || (tokens[j - 1].kind == thLexToken::PUNCT && tokens[j - 1].text == ";")))
+        {
+            int depth = 0;
+
+            for (j++; j < tokens.size() && tokens[j].kind != thLexToken::END; j++)
+                if (tokens[j].kind == thLexToken::PUNCT && tokens[j].text == "{")
+                    depth++;
+                else if (tokens[j].kind == thLexToken::PUNCT && tokens[j].text == "}" &&
+                         --depth == 0)
+                    break;
+            continue;
+        }
+
         if (tokens[j].kind == thLexToken::WORD &&
             tokens[j + 1].kind == thLexToken::PUNCT &&
             tokens[j + 1].text == "->" &&
             tokens[j + 2].kind == thLexToken::WORD &&
             tokens[j + 2].text == "note")
             readsNote.insert(tokens[j].text);
+    }
 
     size_t i = 0;
 
@@ -151,6 +169,20 @@ bool DspCatalog::readHeader (const string &text, Entry &out)
         {
             ioNode = tokens[i + 1].text;
             i += 2;
+            continue;
+        }
+
+        /* A template's nodes are its uses', not the patch's. */
+        if (t.text == "template")
+        {
+            int depth = 0;
+
+            for (i++; i < tokens.size() && tokens[i].kind != thLexToken::END; i++)
+                if (tokens[i].kind == thLexToken::PUNCT && tokens[i].text == "{")
+                    depth++;
+                else if (tokens[i].kind == thLexToken::PUNCT &&
+                         tokens[i].text == "}" && --depth == 0)
+                    break;
             continue;
         }
 

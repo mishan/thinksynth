@@ -97,6 +97,86 @@ edited on `tone[1]` is written in the block and changes both, and rewiring or
 removing one element alone is refused. The same holds for a line `[]` writes
 in the io node.
 
+### Templates
+
+A block several patches, or one patch several times, build the same way is
+a template: written once, used by name, each use with its own settings.
+
+```
+template voice {
+    description "A sawtooth under an envelope.";
+    tags "voice, plain";
+
+    @note;                          # a parameter a use must bind
+    @note.description = "The key";
+    @attack = 5 ms;                 # one with a default: a knob
+    @attack.widget = 1;
+    @attack.min = 1 ms;
+    @attack.max = 1000 ms;
+    @attack.label = "Attack";
+
+    node freq misc::midi2freq { note = @note; };
+    node osc osc::simple { freq = freq->out; waveform = 1; };
+    node env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                         trigger = @note; };
+    node amp math::mul { in0 = osc->out; in1 = env->out; };
+
+    port out = amp->out;            # what a use shows outside
+    port out.min = -1;
+    port out.max = 1;
+    port hz = freq->out;
+    port hz.units = "Hz";
+    port play = env->play;
+};
+
+node v voice { note = ionode->note; };
+node ionode { channels = 1; out0 = v->out; play = v->play; };
+io ionode;
+```
+
+`node v voice` is a use: a type with no `::` is a template's name. A template
+is defined before its first use, and holds parameters, nodes, ports, and its
+`description` and `tags`; not the io node, a `controller`, another template's
+use, or any name from outside it. It sees its parameters and its own nodes.
+
+**Parameters are inputs and knobs alike.** Inside, `@p` is whatever the use
+binds: a wire, a number with its unit, a patch's control, an expression,
+another use's port. A parameter with no default must be bound. One with a
+default that a use leaves unbound is a control of the patch, `@p`, with the
+template's default and fields. The patch may write its own `@p` lines and
+they are merged with the template's, field by field, the patch's word final:
+`@attack = 50 ms;` alone changes the default and keeps the label and range.
+A unit after a parameter (`@p ms`) is refused: put it in the binding.
+
+**Two uses leaving one knob unbound share it.** That is what most patches
+want, and a surprise in a section of two players. Bind one to split them:
+`attack = @attack2;`. dspcheck notes each knob uses share.
+
+**Ports are the only way out**, read as `v->out` wherever a wire goes. A port
+is not a node: its expression is written out at every read, so arithmetic in
+a port is computed once for each read. Keep ports wires to node outputs and
+the arithmetic in nodes.
+
+**Names.** A use's nodes are named `v.env`, `v.freq`, which no source spells,
+so they cannot be wired to from outside and a patch node `env` beside them is
+another node. A use and a patch node may not share a name. A misspelled
+parameter or port is answered with the nearest and the template's list.
+
+**What it is.** A patch using a template is the patch with the template's
+nodes written out for each use, every binding and port in parentheses. So it
+plays as that patch does, to the bit; `scripts/dspexpand file.dsp` prints it,
+each `v.env` spelled `v_env` so the printout loads as a patch of its own,
+and `scripts/dspexpand --catalog file.dsp` prints the templates' docs,
+parameters and ports, and the knobs uses share, as JSON.
+
+**The editor** writes the patch and never a template: a node or a control
+inside a template is not reachable from the patch's canvas or panel, a
+template's knob moved on the panel is written to the patch's own `@p` line
+(added if the patch has none), and a template's knob cannot be renamed or
+removed from a patch. An edit that would leave the file not reading is
+refused and changes nothing. A template's block must have its lines to
+itself for the editor to write the file at all.
+
 ### Modulation is not a special case
 
 The language draws no distinction between a constant parameter and a signal. A

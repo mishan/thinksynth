@@ -95,8 +95,16 @@ std::map<string, string> ArgPanel::inferGroups (thSynthTree *tree)
 
             const string ctl = a->second->argPtrName();
 
+            /* A node inside a use of a template, `v.env', is headed by
+               its name and the use's: `env (v)'. An expression's node,
+               `env.a#1', keeps its name. */
+            const string &name = n->second->name();
+            const size_t dot = name.find('#') == string::npos ? name.rfind('.')
+                                                               : string::npos;
+
             uses[ctl]++;
-            host[ctl] = n->second->name();
+            host[ctl] = dot == string::npos ? name
+                      : name.substr(dot + 1) + " (" + name.substr(0, dot) + ")";
         }
     }
 
