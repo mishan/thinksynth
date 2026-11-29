@@ -270,6 +270,16 @@ private:
         return false;
     }
 
+    /* Ports reading ports twice over double at each use: a short chain
+       is past any graph's size. Checked as a port grows, since a port
+       reading wide ports passes any memory before it is whole. */
+    bool tooBig (const thLexToken &at, const std::pair<string, string> &port)
+    {
+        return fail(at, quote(port.first + "->" + port.second) + " written out "
+                    "is more than 20000 tokens: ports read through ports, each "
+                    "more than once; put the arithmetic in a node");
+    }
+
     bool readTemplate (size_t b, size_t e);
     bool checkTemplate (const Template &t);
     bool readUse (size_t b, const Template &t);
@@ -659,14 +669,12 @@ Expander::resolve (const Tokens &t, const string &within,
             return false;
         stack.pop_back();
 
-        /* Ports reading ports twice over double at each use: a short chain
-           is past any graph's size. */
         if (expr.size() > 20000)
-            return fail(t[k], quote(t[k].text + "->" + port) + " written out is "
-                        "more than 20000 tokens: ports read through ports, each "
-                        "more than once; put the arithmetic in a node");
+            return tooBig(t[k], here);
 
         wrap(expr, out);
+        if (!stack.empty() && out.size() > 20000)
+            return tooBig(t[k], stack.back());
         k += 2;
     }
 
@@ -698,14 +706,8 @@ Expander::rename (const Template &t, Range r, const Use &u,
                     return false;
 
                 wrap(v, out);
-                /* Checked as it grows: a port reading wide ports passes any
-                   memory before it is whole. */
                 if (!stack.empty() && out.size() > 20000)
-                    return fail(tok, quote(stack.back().first + "->" +
-                                           stack.back().second) + " written out "
-                                "is more than 20000 tokens: ports read through "
-                                "ports, each more than once; put the arithmetic "
-                                "in a node");
+                    return tooBig(tok, stack.back());
                 k++;
                 continue;
             }
