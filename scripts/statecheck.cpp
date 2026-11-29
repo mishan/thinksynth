@@ -68,6 +68,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <limits>
@@ -1797,8 +1798,8 @@ static void checkReed (const string &pluginPath)
     };
     const auto hz = [] (int note) { return 440 * pow(2.0, (note - 69) / 12.0); };
 
-    /* In tune: a clarinet from C2 to C7 and a saxophone from A#2 to E5,
-       every fifth, within 5 cents. */
+    /* In tune within 5 cents: a clarinet every fifth from C2 to G#6, and
+       a saxophone at D3, A3, E4 and B4. */
     {
         double worst = 0;
         string said;
@@ -2184,21 +2185,24 @@ static void checkJet (const string &pluginPath)
     }
 
     /* The breath is turbulence, not hiss: what is not the note -- the
-       note less itself a period later -- has little over 8 kHz, where a
-       white breath through the jet's cubic came out in bursts at the
-       note's rate. */
+       note less itself a period later -- keeps under 7% of its energy
+       through a one-pole high-pass at 8 kHz, where a white breath through
+       the jet's cubic, which came out in bursts at the note's rate, keeps
+       13%. */
     {
         vector<float> got;
 
         if (play(jetGraph(392, 0.85f, 0.32f, 0.5f), R, got))
         {
             const double rough = pitchOf(got, R / 2, R / 5, 300, 500);
-            const double f = refinePitch(got, R / 2, (size_t)(20 * R / rough), rough);
-            const double period = R / f;
+            const double f = rough > 300 && rough < 500
+                                 ? refinePitch(got, R / 2, (size_t)(20 * R / rough), rough)
+                                 : 0;
+            const double period = f > 300 && f < 500 ? R / f : R;
             double all = 0, high = 0, last = 0, lastHigh = 0;
             const float pole = expf(-2 * (float)M_PI * 8000 / R);
 
-            for (size_t i = R / 2; i < (size_t)R; i++)
+            for (size_t i = R / 2; period < R / 2 && i < (size_t)R; i++)
             {
                 const double at = (double)i - period, frac = at - floor(at);
                 const size_t k = (size_t)at;
@@ -2214,7 +2218,8 @@ static void checkJet (const string &pluginPath)
             }
 
             okOrFail(all > 0 && high / all < 0.07, "osc::jet: its breath noise is "
-                     "turbulence, little of it over 8 kHz", num(100 * high / all) + "%");
+                     "turbulence, under 7% of it through a high-pass at 8 kHz",
+                     period < R / 2 ? num(100 * high / all) + "%" : "no pitch near 392 Hz");
         }
     }
 
@@ -2315,10 +2320,10 @@ static void checkLip (const string &pluginPath)
 
             for (double f = 2 * b.pedal * over * 1.0001; f <= b.top; f *= pow(2.0, 3 / 12.0))
                 notes.push_back(f);
-            for (int n = 3; n * b.pedal * over <= b.top; n++)
+            for (int n = 3; (n - 1) * b.pedal * over * 1.0001 <= b.top; n++)
             {
                 notes.push_back((n - 1) * b.pedal * over * 1.0001);
-                notes.push_back(n * b.pedal * over);
+                notes.push_back(fmin(n * b.pedal * over, b.top));
             }
 
             for (double f : notes)
@@ -2367,13 +2372,15 @@ static void checkLip (const string &pluginPath)
                  saidBreath);
     }
 
-    /* A held note is steady: its level, over two periods at a time,
-       varies under 20% at each instrument, breath and partial. */
+    /* A held note settles: from 300 ms its level, over two periods at a
+       time, stays within 10% of where it holds, at each instrument, breath
+       and partial. A DC blocker in the loop too slow for the bore makes
+       the level wander for most of a second as it settles. */
     {
         string wobbly;
 
         for (const auto &b : brass)
-            for (int n : { 3, 6 })
+            for (int n : { 2, 3, 6 })
                 for (float p : { 0.6f, 1.0f })
                 {
                     const float f = (float)(n * b.pedal * 0.95);
@@ -2383,31 +2390,39 @@ static void checkLip (const string &pluginPath)
                         continue;
 
                     const size_t w = (size_t)(2 * R / f);
-                    double hi = 0, lo = 1e9, sum = 0;
+                    vector<double> level;
+                    double sum = 0, held = 0;
 
-                    for (size_t i = R / 3; i < (size_t)R; i++)
+                    for (size_t i = 0; i < (size_t)R; i++)
                     {
-                        sum += fabs(got[i]);
-
-                        if (i >= R / 3 + w)
-                        {
-                            sum -= fabs(got[i - w]);
-                            hi = fmax(hi, sum);
-                            lo = fmin(lo, sum);
-                        }
+                        sum += fabs(got[i]) - (i >= w ? fabs(got[i - w]) : 0);
+                        if (i >= w)
+                            level.push_back(sum);
                     }
 
-                    if (!(lo > 0 && hi / lo < 1.2))
+                    const size_t last = level.size() * 4 / 5;
+
+                    for (size_t i = last; i < level.size(); i++)
+                        held += level[i] / (double)(level.size() - last);
+
+                    double off = 0;
+
+                    if (w >= 0.3 * R)
+                        off = 1;
+                    for (size_t i = (size_t)(0.3 * R) - w; off < 1 && i < level.size(); i++)
+                        off = fmax(off, fabs(level[i] / held - 1));
+                    if (!(held > 0 && off < 0.1))
                         wobbly += string(" ") + b.name + " partial " + num(n) + " breath " +
-                                  num(p) + ": " + num(hi / fmax(lo, 1e-12)) + ";";
+                                  num(p) + ": " + num(100 * off) + "% off;";
                 }
 
-        okOrFail(wobbly.empty(), "osc::lip: a held note is steady", wobbly);
+        okOrFail(wobbly.empty(), "osc::lip: a held note settles within 300 ms", wobbly);
     }
 
     /* The loop is the same at every rate, its lowest partials too, which
        the tuning above does not promise to 5 cents: a tuba's 1st and 2nd
-       play alike at 44.1 and 192 kHz. */
+       play alike at 44.1 and 192 kHz, each near its note -- silence reads
+       as the same wrong pitch at both. */
     {
         string apart;
 
@@ -2416,7 +2431,7 @@ static void checkLip (const string &pluginPath)
             const double lo = cents(f, 0.75f, 29.14f, 0, R, f);
             const double hi = cents(f, 0.75f, 29.14f, 0, 192000, f);
 
-            if (!(fabs(hi - lo) < 6))
+            if (!(fabs(hi - lo) < 6 && fabs(lo) < 50 && fabs(hi) < 50))
                 apart += " " + num(f) + " Hz: " + num(lo) + " and " + num(hi) + ";";
         }
 
@@ -2598,8 +2613,8 @@ static void checkLip (const string &pluginPath)
 
     /* A glide across the boundary from the 2nd partial to the 3rd: the
        loop changes length by a period there, and the correction slews, so
-       the pitch rises without a step and the level holds; one sample at a
-       time and five hundred agree. */
+       the pitch rises without a step and the level holds, and the wave
+       does not click; one sample at a time and five hundred agree. */
     {
         const float edge = (float)(2 * 116.54 * over);
         vector<NodeSpec> glide = lipGraph(0, 0.75f, 116.54f);
@@ -2623,7 +2638,7 @@ static void checkLip (const string &pluginPath)
         if (play(glide, R + R / 4, got))
         {
             bool rising = true, level = true;
-            double last = 0;
+            double last = 0, first = 0;
             const size_t hop = R / 20;
 
             /* Each frame's rise against its neighbors', which the glide's
@@ -2640,6 +2655,8 @@ static void checkLip (const string &pluginPath)
 
                 if (last > 0)
                     rise.push_back(1200 * log2(f / last));
+                else
+                    first = f;
 
                 last = f;
 
@@ -2659,10 +2676,36 @@ static void checkLip (const string &pluginPath)
             for (size_t k = 1; k + 1 < rise.size(); k++)
                 worst = fmax(worst, fabs(rise[k] - (rise[k - 1] + rise[k + 1]) / 2));
 
-            okOrFail(rising && level, "osc::lip: a glide across a partial boundary "
-                     "rises without a step, and the level holds",
+            /* The glide is 0.9 to 1.1 of the boundary over a second. */
+            const double across = first > 0 && last > 0 ? 1200 * log2(last / first) : 0;
+
+            /* A click: the wave's curvature, its second difference, in each
+               2 ms against the median 2 ms's. */
+            vector<double> bend;
+            const size_t block = R / 500;
+
+            for (size_t at = R / 10; at + block < (size_t)R; at += block)
+            {
+                double most = 0;
+
+                for (size_t i = at; i < at + block; i++)
+                    most = fmax(most, fabs((double)got[i] - 2.0 * got[i - 1] + got[i - 2]));
+                bend.push_back(most);
+            }
+
+            vector<double> sorted = bend;
+
+            sort(sorted.begin(), sorted.end());
+
+            const double median = sorted[sorted.size() / 2];
+            const double click = median > 0 ? sorted.back() / median : 1e9;
+
+            okOrFail(rising && level && across > 200 && click < 4,
+                     "osc::lip: a glide across a partial boundary "
+                     "rises without a step or a click, and the level holds",
                      string(level ? "" : "the level dips; ") + "a frame's rise " +
-                     num(worst) + " cents off its neighbors'");
+                     num(worst) + " cents off its neighbors'; " + num(across) +
+                     " cents in all; the sharpest bend " + num(click) + " times the median");
         }
 
         windowsAgree(pluginPath, glide, "lip", "out", "osc::lip: a glide across a "
@@ -2732,7 +2775,7 @@ static void checkLip (const string &pluginPath)
                 hi = fmax(hi, 1200 * log2(f / edge));
             }
 
-        okOrFail(hi - lo < 16, "osc::lip: a vibrato of 10 cents on a partial "
+        okOrFail(hi - lo > 6 && hi - lo < 16, "osc::lip: a vibrato of 10 cents on a partial "
                  "boundary moves the pitch by it and no more",
                  num(hi - lo) + " cents from lowest to highest");
     }

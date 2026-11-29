@@ -1346,7 +1346,7 @@ Lip (lips buzzing into a brass instrument's bore)
 |---|---|---|---|---|---|---|
 | `freq` | in | The note |  |  | Hz |  |
 | `pressure` | in | Breath: under about 0.25 it does not speak, more is louder and brighter |  | 0 to 1 |  |  |
-| `lip` | in | The lips' tension around the note: at -1 and +1 the partial below and above, a bend between |  | -1 to 1 |  |  |
+| `lip` | in | The lips' tension around the note: at -1 and +1 the partial below and above, a bend between; on the lowest partial, under 0 is 0 |  | -1 to 1 |  |  |
 | `pedal` | in | The open instrument's lowest resonance: trumpet 116.5, trombone 58.3, horn 43.7, tuba 29.1 | 116.5 | 20 to 500 | Hz |  |
 | `noise` | in | Breath noise in the pressure |  | 0 to 1 |  |  |
 | `out` | out | What the bell radiates |  | -1 to 1 | full scale |  |

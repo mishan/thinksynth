@@ -88,7 +88,7 @@ c50365f372fbfc6d  hat0.dsp
 e275e1652e31b96d  hat808.dsp
 67bb15fc9ace26c5  haze.dsp
 03b32d10ba72ecfd  hoover.dsp
-6edf12476b5e6bcd  horn.dsp
+a64cef3685e6f6a5  horn.dsp
 1c23614274cdcf75  horns.dsp
 3090faad159b673d  index.dsp
 26a4053d80655465  juno.dsp
@@ -162,11 +162,11 @@ aa30bd76de657875  templebell.dsp
 5ebd687ec69fd075  tom808.dsp
 163981871e5fc6d5  tonewheel.dsp
 020be94d814a5055  triangle.dsp
-e6e0c29f1727abb5  trombone.dsp
-cad99891ebd8cf1d  trumpet.dsp
+45e23219351cfd8d  trombone.dsp
+fb79581a0f4ba73d  trumpet.dsp
 0f1a575225020edd  ts1.dsp
 63044c9d9069d975  ts2.dsp
-13c951047c8a871d  tuba.dsp
+b22c570b6f0b3dbd  tuba.dsp
 754c6810a061caa5  violins.dsp
 848c05386ff5d575  waveguide.dsp
 0569d5b05aa5e51d  wcdrone.dsp

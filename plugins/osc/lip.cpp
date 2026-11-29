@@ -36,9 +36,10 @@
  * goes as one over the square of its frequency, a fixed 42 Hz bandwidth, a
  * DC blocker at 35 Hz, a three-sample fudge. So a tuba and a trumpet, or
  * 44.1 and 96 kHz, played differently. Here the lips' static gain is held
- * to LIP_GAIN, their Q to LIP_Q, the blocker is at 2 Hz and the bell's
- * corner is ten times the bore's fundamental, so the loop is the same at every note,
- * instrument and rate, and its detuning a function of the partial alone.
+ * to LIP_GAIN, their Q to LIP_Q, the blocker is at half the pedal and the
+ * bell's corner is ten times the bore's fundamental, so the loop is the
+ * same at every note, instrument and rate, and its detuning a function of
+ * the partial alone.
  *
  * WHICH PARTIAL. `pedal' is the open instrument's lowest resonance. A note
  * is played as partial n of a bore n times its period: the smallest n with
@@ -57,8 +58,9 @@
  * detuning measured at each partial; partials 1 and 2 lock weakly, their
  * pitch following the lips, and are measured, not promised. When n
  * changes in a note -- a glide, a slide, a vibrato across a boundary --
- * the loop is continuous but c steps, so c is slewed over 20 ms and n
- * holds for ten cents past a boundary.
+ * the read moves a period and c steps, so the old read fades into the new
+ * and c is slewed, both over 20 ms, and n holds for ten cents past a
+ * boundary.
  */
 
 #include <math.h>
@@ -76,13 +78,16 @@ std::atomic<int> args[INOUT_STATE + 1];
 
 #define LIP_GAIN 2.0f
 #define LIP_Q 16.0f
-#define LIP_DC 2.0f
+/* The DC blocker's corner, in pedals. It is in the loop: at a few Hz the
+   level wanders for most of a second as a note settles; at a whole pedal
+   it cuts into a pedal tone. Held under a fortieth of the rate, where its
+   gain at Nyquist would otherwise lift the loop's over 1. */
+#define LIP_DC 0.5f
 #define LIP_BELL 10.0f          /* the bell's corner, in the bore's fundamentals */
 #define LIP_REFLECT 0.85f
 #define LIP_SLEW 0.02f          /* seconds */
 #define LIP_PEDAL_LO 20.0f
 #define LIP_PEDAL_HI 500.0f
-#define LIP_MOST 32             /* partials */
 /* The lips' resonator's output at most. Where it plays it stays under
    about 2, and by 100 the lips are all but open; but its coefficients,
    moved every sample by a lip at audio rate, can make it grow without
@@ -91,7 +96,7 @@ std::atomic<int> args[INOUT_STATE + 1];
 
 /* The head of the state, before the loop. */
 enum { S_WRITE, S_Y1, S_Y2, S_BELL, S_DCIN, S_DCOUT, S_NOISE, S_PARTIAL,
-       S_CENTS, S_SIZE, S_HEAD };
+       S_CENTS, S_FROM, S_FADE, S_SIZE, S_HEAD };
 
 /* c(n): how much longer than n periods the loop is made, in cents. The
    lips pull the pitch back toward their own frequency, so a lengthening
@@ -99,10 +104,10 @@ enum { S_WRITE, S_Y1, S_Y2, S_BELL, S_DCIN, S_DCOUT, S_NOISE, S_PARTIAL,
    16 -- and c is what was measured to bring it to the note, on the
    trumpet's, trombone's, horn's and tuba's pedals at breath 0.75 and the
    lip on the note, its pitch read by its phase: a fit from partial 2 up,
-   within 2.3 cents from partial 3, and partial 1's own. */
+   within 2.2 cents from partial 3, and partial 1's own. */
 static float detune (int n)
 {
-    return n == 1 ? 261 : 181.04f / ((float)n - 0.60f) - 3.75f;
+    return n == 1 ? 265 : 183.46f / ((float)n - 0.56f) - 4.06f;
 }
 
 /* The loop at its longest: a false tone's, two periods of a bore half a
@@ -140,7 +145,8 @@ int module_init (thPlugin *plugin)
     args[IN_LIP] = plugin->regArg("lip", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_LIP],
                        "The lips' tension around the note: at -1 and +1 the "
-                       "partial below and above, a bend between");
+                       "partial below and above, a bend between; on the "
+                       "lowest partial, under 0 is 0");
     plugin->setArgRange(args[IN_LIP], -1, 1);
     args[IN_PEDAL] = plugin->regArg("pedal", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_PEDAL],
@@ -177,13 +183,13 @@ static int partialOf (float f, float pedal, int was)
     const float top = pedal * 1.02930224f;      /* 2^(0.5/12) */
     const float slack = 1.00579294f;            /* 2^(10/1200) */
 
-    if (was >= 1 && was <= LIP_MOST && f / (float)was <= top * slack &&
+    if (was >= 1 && f / (float)was <= top * slack &&
         (was == 1 || f / (float)(was - 1) > top / slack))
         return was;
 
     int n = (int)ceilf(f / top);
 
-    return n < 1 ? 1 : n > LIP_MOST ? LIP_MOST : n;
+    return n < 1 ? 1 : n;
 }
 
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
@@ -218,17 +224,19 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     }
     int partial = kept ? (int)(*inout_state)[S_PARTIAL] : 0;
     float cents = kept ? (*inout_state)[S_CENTS] : 0;
+    int from = kept ? (int)(*inout_state)[S_FROM] : 0;
+    float fade = kept ? (*inout_state)[S_FADE] : 0;
 
     float *state = inout_state->allocate(S_HEAD + size);
     float *line = state + S_HEAD;
-    const float dcPole = thsPole(LIP_DC, rate);
     const float slew = 1 - expf(-1 / (LIP_SLEW * rate));
+    const float fadeStep = 1 / (LIP_SLEW * rate);
 
-    /* The resonator's and the bell's coefficients, worked out again only
-       when what they depend on moves. */
+    /* The resonator's, the bell's and the blocker's coefficients, worked
+       out again only when what they depend on moves. */
     float lastF = -1, lastLip = -2, lastPedal = -1;
     int lastN = -1;
-    float bellPole = 0;
+    float bellPole = 0, dcPole = 0, dcLead = 0;
 
     for (unsigned int i = 0; i < windowlen; i++)
     {
@@ -248,7 +256,14 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float pedal = clamp(pd, LIP_PEDAL_LO, LIP_PEDAL_HI);
         const float f = clamp(hz, pedal * 0.70710678f, rate / 8);
 
+        const int was = partial;
+
         partial = partialOf(f, pedal, partial);
+        if (was >= 1 && partial != was)
+        {
+            from = was;
+            fade = 1;
+        }
 
         const int n = partial;
         const float lip = n == 1 && lp < 0 ? 0 : clamp(lp, -1, 1);
@@ -259,6 +274,14 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                                           : (float)(n - 1) / (float)n;
             const float fl = f * powf(toward, fabsf(lip));
             lips.set(fl, LIP_Q, LIP_GAIN, rate);
+            const float corner = fminf(LIP_DC * pedal, rate / 40);
+
+            if (pedal != lastPedal)
+                dcPole = thsPole(corner, rate);
+            /* The blocker leads the note by atan(corner / f), more for a
+               note low in its partial: the loop is made that much longer,
+               so the detuning is the partial's alone. */
+            dcLead = rate / f * atanf(corner / f) / (2 * (float)M_PI);
             bellPole = expf(-2 * (float)M_PI * LIP_BELL * f / (float)n / rate);
             lastF = f;
             lastLip = lip;
@@ -268,14 +291,26 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
         cents = thsFollow(cents, detune(n), slew);
 
-        float loop = (float)n * rate / f * exp2f(cents / 1200);
+        float loop = (float)n * rate / f * exp2f(cents / 1200) + dcLead;
 
         loop = loop < (float)size - 2 ? loop : (float)size - 2;
 
         const float white = dice.white();
         const float breath = clamp(p, 0, 1) * (1 + clamp(grain, 0, 1) * white);
         const float mouth = 0.3f * breath;
-        const float sound = thsReadLine(line, size, write, loop);
+        float sound = thsReadLine(line, size, write, loop);
+
+        /* A wave that is changing is not the same a period further back:
+           when the partial changes, the tap at the old one fades into the
+           new over LIP_SLEW, or the step clicks. */
+        if (fade > 0)
+        {
+            float old = (float)from * rate / f * exp2f(cents / 1200) + dcLead;
+
+            old = old < (float)size - 2 ? old : (float)size - 2;
+            sound += (thsReadLine(line, size, write, old) - sound) * fade;
+            fade = fade > fadeStep ? fade - fadeStep : 0;
+        }
 
         bell = thsLowpass(bell, sound, bellPole);
 
@@ -305,6 +340,8 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     state[S_NOISE] = (float)dice.state;
     state[S_PARTIAL] = (float)partial;
     state[S_CENTS] = cents;
+    state[S_FROM] = (float)from;
+    state[S_FADE] = fade;
     state[S_SIZE] = (float)size;
 
     return 0;
