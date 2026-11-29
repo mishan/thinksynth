@@ -26,7 +26,6 @@
 #include <fstream>
 #include <map>
 #include <set>
-#include <sstream>
 #include <utility>
 
 #include "thDspParser.h"
@@ -1184,19 +1183,6 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
 
         const string &name = in[s + 1].text;
 
-        if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
-                                                   "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                                   "0123456789_") != string::npos)
-            return fail(in[s + 1], "a library's name is letters, digits and `_', not " +
-                        quote(name));
-        string upper = name;
-
-        std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
-        if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL" ||
-            ((upper.compare(0, 3, "COM") == 0 || upper.compare(0, 3, "LPT") == 0) &&
-             upper.size() == 4 && isdigit((unsigned char)upper[3])))
-            return fail(in[s + 1], "a library's name is not a device's, as " +
-                        quote(name) + " is on Windows");
         if (!used.insert(name).second)
             return fail(in[s + 1], "library " + quote(name) + " is used twice");
 
@@ -1213,9 +1199,11 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
             return fail(in[s + 1], "templates/" + name + ".dspt does not read");
         }
 
-        for (size_t b = 0; b < lib.size() && lib[b].kind != thLexToken::END;
-             b = statementEnd(lib, b, lib.size()))
-            if (isWord(lib[b], "use"))
+        for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
+            if ((e = statementEnd(lib, b, lib.size())) == b || !isPunct(lib[e - 1], ";"))
+                return fail(in[s + 1], where(name, lib[b]) + ": a template in a library "
+                            "ends with `};'");
+            else if (isWord(lib[b], "use"))
                 return fail(in[s + 1], where(name, lib[b]) + ": a library cannot use "
                             "another yet");
             else if (!isWord(lib[b], "template"))
@@ -1244,6 +1232,24 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
 bool
 thTemplateLibrary (const string &name, string &text, string &why)
 {
+    string upper = name;
+
+    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                               "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                               "0123456789_") != string::npos)
+    {
+        why = "a library's name is letters, digits and `_', not " + quote(name);
+        return false;
+    }
+    if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL" ||
+        ((upper.compare(0, 3, "COM") == 0 || upper.compare(0, 3, "LPT") == 0) &&
+         upper.size() == 4 && isdigit((unsigned char)upper[3])))
+    {
+        why = "a library's name is not a device's, as " + quote(name) + " is on Windows";
+        return false;
+    }
+
     const string file = "templates/" + name + ".dspt";
     const unsigned char *data = NULL;
     size_t size = 0;
@@ -1261,24 +1267,36 @@ thTemplateLibrary (const string &name, string &text, string &why)
     std::error_code ec;
 
     /* A file in the user's dir is anyone's: no device, no pipe, nothing
-       the size of no patch. */
-    if (!path.empty() && (!std::filesystem::is_regular_file(path, ec) ||
-                          std::filesystem::file_size(path, ec) > (1u << 20)))
-    {
-        why = file + " is not a library: not a file, or over 1 MB";
-        return false;
-    }
+       the size of no patch, counted as it is read. */
     if (!path.empty())
     {
         std::ifstream in(path, std::ios::binary);
-        std::ostringstream all;
+        char block[65536];
+        string all;
 
-        all << in.rdbuf();
-        if (in)
+        if (!std::filesystem::is_regular_file(path, ec))
         {
-            text = all.str();
-            return true;
+            why = file + " is not a file";
+            return false;
         }
+        while (in.read(block, sizeof(block)) || in.gcount() > 0)
+        {
+            all.append(block, (size_t)in.gcount());
+            if (all.size() > (1u << 20))
+            {
+                why = file + " is over 1 MB, the size of no library";
+                return false;
+            }
+            if (in.eof())
+                break;
+        }
+        if (in.bad() || !in.eof())
+        {
+            why = file + " could not be read";
+            return false;
+        }
+        text = all;
+        return true;
     }
 
     const vector<string> names = libraryNames();

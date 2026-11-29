@@ -56,10 +56,12 @@ THINK_API bool thExpandTemplates (std::vector<thLexToken> &tokens,
                                   std::string &why, thLexToken &bad);
 
 /* What `use "NAME";' reads: templates/NAME.dspt, embedded in a plugin or
- * found as samples are (thUtil::findDataFile), so a host's registered text
- * comes first and the user's data dir last, and a user's file cannot
- * replace a shipped name. False, with `why' naming the nearest and the
- * libraries there are, if there is none. */
+ * found as samples are (thUtil::findDataFile): a host's registered text
+ * first, THINK_DSP_PATH and the working directory (a developer's
+ * overrides) before the shipped tree, the user's data dir last, so a file
+ * there cannot replace a shipped name. False, with `why', for a name that
+ * is not letters, digits and `_', a file over 1 MB, or none (naming the
+ * nearest and the libraries there are). */
 THINK_API bool thTemplateLibrary (const std::string &name, std::string &text,
                                   std::string &why);
 

@@ -1502,6 +1502,25 @@ io ionode;
                r != NodeEdit::OK ? why : controls(plugins, text));
     }
 
+    /* And when only a second template using the knob gives the label. */
+    {
+        const string two = "name \"e\";\n"
+            "template first {\n    @k = 1;\n    @k.widget = 1;\n    @k.min = 0;\n"
+            "    @k.max = 1;\n    node m math::mul { in0 = @k; };\n    port o = m->out;\n};\n"
+            "template second {\n    @k = 1;\n    @k.widget = 1;\n    @k.min = 0;\n"
+            "    @k.max = 1;\n    @k.label = \"K\";\n    node m math::mul { in0 = @k; };\n"
+            "    port o = m->out;\n};\n"
+            "@k.label = \"Patch\";\n"
+            "node a first { };\nnode b second { };\n"
+            "node ionode { channels = 1; out0 = a->o + b->o; play = 1; };\nio ionode;\n";
+
+        text = two;
+        r = NodeEdit::Text::setControlMeta(text, "k", 0, 1, "", "", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("k = 1 [0, 1] label ''") != string::npos,
+               "a label cleared stays cleared when another template using the knob gives one",
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
     /* No line a knob's could go before: it goes at the end, on a line of
        its own. */
     string oneLine = string("name \"e\";\n") + VOICE + LFO;
@@ -1779,6 +1798,7 @@ libraries (void)
     library("noread", "template q { @x; node m math::mul { in0 = @x; }; "
                       "port o = m->out; port p = 1 + ; };\n");
     library("edlib", string(VOICE) + LFO);
+    library("noend", "template q { node m math::mul { in0 = 1; }; port o = m->out; }\n");
     library("wlib", "template t {\n    @x;\n"
                     "    node m math::mul { in0 = @x; bogus = 1; bogus2 = 2; };\n"
                     "    port o = m->out;\n};\n");
@@ -1822,6 +1842,8 @@ static const LibraryRefusal libraryRefusals[] = {
     { "a template a library and the file define",
       "use \"tlib\";\ntemplate t2 { node m math::mul { in0 = 1; }; port o = m->out; };\n",
       "template `t2' is already defined, by templates/tlib.dspt 11:10", "", 2 },
+    { "a library's template with no `;' after it", "use \"noend\";\n;\n",
+      "a template in a library ends with `};'", "templates/noend.dspt 11:", 1 },
     { "a library's port that does not read, said at its use",
       "use \"noread\";\nnode u q { x = 1; };\n",
       "port `p' does not read", "in `u', a use of template `q' (templates/noread.dspt 11:", 2 },
@@ -1861,6 +1883,12 @@ libraryRefusalsSay (void)
                                       r.says + "' `" + r.also + "', got " +
                                       (all.empty() ? "nothing" : all));
     }
+
+    string text, why;
+
+    report(!thTemplateLibrary("../tlib", text, why) &&
+           why.find("letters, digits and `_'") != string::npos,
+           "a library's name is checked wherever one is read", why);
 }
 
 /* `text' with each `use "NAME";' line the library's text. */
@@ -1992,7 +2020,9 @@ libraryIsPasted (const string &plugins)
        none of: no edit, since none could be checked. */
     for (const string &text : { string("name \"e\";\nuse \"edlib\";\n") + (EDITED + 1) +
                                     "node bad math::mul { in0 = \"oops; };\n",
-                                string("name \"e\";\nuse \"nosuch\";\n") + (EDITED + 1) })
+                                string("name \"e\";\nuse \"badlex\";\n") + (EDITED + 1),
+                                string("name \"e\";\nuse \"nosuch\";\n") + (EDITED + 1),
+                                string("name \"e\";\nuse\t\"nosuch\";\n") + (EDITED + 1) })
     {
         int taken = 0;
 
@@ -2002,9 +2032,13 @@ libraryIsPasted (const string &plugins)
 
             taken += e.second(t, why) != NodeEdit::REFUSED || t != text;
         }
-        report(taken == 0, text.find("nosuch") != string::npos
+        report(taken == 0, text.find("\t") != string::npos
+                           ? "no edit of a patch whose library is not there, its `use' tabbed"
+                           : text.find("nosuch") != string::npos
                            ? "no edit of a patch whose library is not there"
-                           : "no edit of a patch using a library that does not lex",
+                           : text.find("badlex") != string::npos
+                           ? "no edit of a patch whose library does not lex"
+                           : "no edit of a patch using a library that does not lex itself",
                std::to_string(taken) + " taken");
     }
 }
@@ -2057,6 +2091,20 @@ librariesFound (const string &plugins)
     report(said.find("did you mean 'sf'") != string::npos &&
            said.find("libraries: sf, ul") != string::npos,
            "a library there is none of is answered with the nearest and the list", said);
+
+    /* Bounded in the read itself: a library of 1 MB is read, one a byte
+       over is not. */
+    {
+        string text, why;
+
+        write(shipped / "exact.dspt", string((1 << 20) - 1, '#') + "\n");
+        write(shipped / "over.dspt", string(1 << 20, '#') + "\n");
+        report(thTemplateLibrary("exact", text, why) && text.size() == (1u << 20),
+               "a library of 1 MB is read", why);
+        report(!thTemplateLibrary("over", text, why) &&
+               why.find("over 1 MB") != string::npos,
+               "a library over 1 MB is not", why);
+    }
 
     keep[0].empty() ? unsetenv("THINK_DSP_PATH") : setenv("THINK_DSP_PATH", keep[0].c_str(), 1);
     keep[1].empty() ? unsetenv("XDG_DATA_HOME") : setenv("XDG_DATA_HOME", keep[1].c_str(), 1);

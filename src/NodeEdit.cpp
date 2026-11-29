@@ -1309,24 +1309,35 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             work.erase(at, line.size() + 1);
     }
 
-    /* A label or a group the edit took out that the template gives is the
-       patch's empty one, or the template's would come back. */
+    /* A label or a group the edit took out that any template declaring the
+       knob gives is the patch's empty one, or that template's would come
+       back. */
+    vector<string> given;
+
     if (knob != NULL && !from.empty())
-        for (const string &line : knobLines(declared, from, *knob))
-            for (const char *field : { ".label", ".group" })
-            {
-                const string head = "@" + *knob + field;
+        for (const string &block : declared)
+        {
+            vector<thLexToken> t;
 
-                vector<string> lines;
-                bool nl;
-                size_t at;
-                string::size_type from, to;
+            if (thLexString(block, t) && t.size() > 1)
+                for (const string &line : knobLines(vector<string>(1, block), t[1].text, *knob))
+                    given.push_back(line);
+        }
+    for (const string &line : given)
+        for (const char *field : { ".label", ".group" })
+        {
+            const string head = "@" + *knob + field;
 
-                splitLines(work, lines, nl);
-                if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
-                    cleared->count(field) && !findDecl(lines, head, at, from, to))
-                    work.insert(patchLineAt(work), head + " = \"\";\n");
-            }
+            vector<string> lines;
+            bool nl;
+            size_t at;
+            string::size_type from, to;
+
+            splitLines(work, lines, nl);
+            if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
+                cleared->count(field) && !findDecl(lines, head, at, from, to))
+                work.insert(patchLineAt(work), head + " = \"\";\n");
+        }
 
     if (r != NodeEdit::OK)
         return r;
@@ -1373,11 +1384,9 @@ static bool unreadable (const string &source, string &why)
         const size_t c = line.find_first_not_of(" \t");
 
         uses = c != string::npos && line.compare(c, 3, "use") == 0 && c + 3 < line.size() &&
-               (line[c + 3] == ' ' || line[c + 3] == '"');
+               (line[c + 3] == ' ' || line[c + 3] == '\t' || line[c + 3] == '"');
     }
 
-    if (source.find("template") == string::npos && !uses)
-        return false;
     if (thLexString(source, t))
     {
         templateSpans(source, &open);
@@ -1400,6 +1409,8 @@ static bool unreadable (const string &source, string &why)
         if (!open)
             return false;
     }
+    else if (source.find("template") == string::npos && !uses)
+        return false;
     why = "the file does not read, and may hold a template an edit must not "
           "write into";
     return true;
