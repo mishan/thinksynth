@@ -44,7 +44,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <fstream>
+#include <sstream>
+
 #include "think.h"
+#include "thTemplates.h"
 #include "gthPatchfile.h"
 #include "DspCategories.h"
 
@@ -400,6 +404,32 @@ int main (int argc, char **argv)
 
         if (!quiet)
             printf("ok    %s (%s)\n", file, treeName.c_str());
+
+        if (!quiet)
+        {
+            /* Two uses of a template sharing a knob is usually meant, and a
+               surprise in a section of two players: said, not failed. */
+            std::ifstream in(file, std::ios::binary);
+            std::ostringstream text;
+            std::vector<thLexToken> tokens;
+            std::map<string, std::vector<string> > shared;
+            string why;
+            thLexToken bad;
+
+            text << in.rdbuf();
+            if (thLexString(text.str(), tokens) &&
+                thTemplateSharedKnobs(tokens, shared, why, bad))
+                for (const auto &k : shared)
+                {
+                    string uses;
+
+                    for (const string &u : k.second)
+                        uses += (uses.empty() ? "" : ", ") + u;
+                    printf("note  %s: `@%s' is one knob for uses %s; bind it in one "
+                           "(`%s = @%s2;') to split them\n", file, k.first.c_str(),
+                           uses.c_str(), k.first.c_str(), k.first.c_str());
+                }
+        }
     }
 
     printf("\n%d/%d loaded, %d failed\n", total - failed, total, failed);

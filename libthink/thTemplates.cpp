@@ -1,0 +1,1117 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+#include "config.h"
+
+#include <map>
+#include <set>
+#include <utility>
+
+#include "thNearest.h"
+#include "thTemplates.h"
+#include "thUnits.h"
+
+using std::string;
+using std::vector;
+
+typedef vector<thLexToken> Tokens;
+
+namespace {
+
+bool
+isPunct (const thLexToken &t, const char *p)
+{
+    return t.kind == thLexToken::PUNCT && t.text == p;
+}
+
+bool
+isWord (const thLexToken &t, const char *w)
+{
+    return t.kind == thLexToken::WORD && t.text == w;
+}
+
+bool
+isUnit (const thLexToken &t)
+{
+    return t.kind == thLexToken::WORD &&
+           (t.text == "ms" || thUnitWord(t.text) != NULL);
+}
+
+bool
+reserved (const string &w)
+{
+    return w == "template" || w == "port";
+}
+
+string
+quote (const string &s)
+{
+    return "`" + s + "'";
+}
+
+/* True if the word at `k' names a node being read: `x->port', `x[1]->port',
+   `x[1]' -- and not a port's name after `->', a field's after `.', a
+   control's after `@', or the arg a line sets, `in[] = ...'. */
+bool
+readsNode (const Tokens &t, size_t k, size_t from, size_t to)
+{
+    if (t[k].kind != thLexToken::WORD || k + 1 >= to)
+        return false;
+    if (k > from && (isPunct(t[k - 1], "->") || isPunct(t[k - 1], ".") ||
+                     isPunct(t[k - 1], "@") || isWord(t[k - 1], "node")))
+        return false;
+    if (isPunct(t[k + 1], "->"))
+        return true;
+    if (!isPunct(t[k + 1], "["))
+        return false;
+
+    const bool sets = k > from && (isPunct(t[k - 1], "{") || isPunct(t[k - 1], ";"));
+
+    return !sets;
+}
+
+/* One past the `;' that ends the statement starting at `from', braces
+   counted; the END's index if it never ends. */
+size_t
+statementEnd (const Tokens &t, size_t from, size_t to)
+{
+    int depth = 0;
+
+    for (size_t k = from; k < to; k++)
+    {
+        if (t[k].kind == thLexToken::END)
+            return k;
+        if (isPunct(t[k], "{"))
+            depth++;
+        else if (isPunct(t[k], "}"))
+            depth--;
+        else if (isPunct(t[k], ";") && depth <= 0)
+            return k + 1;
+    }
+
+    return to;
+}
+
+/* The `}' matching the `{' at `open'. */
+size_t
+closing (const Tokens &t, size_t open)
+{
+    int depth = 0;
+
+    for (size_t k = open; k < t.size(); k++)
+    {
+        if (t[k].kind == thLexToken::END)
+            return k;
+        if (isPunct(t[k], "{"))
+            depth++;
+        else if (isPunct(t[k], "}") && --depth == 0)
+            return k;
+    }
+
+    return t.size() - 1;
+}
+
+struct Range
+{
+    size_t b, e;
+};
+
+struct Param
+{
+    string name;
+    bool hasDefault;
+    Tokens value;                                 /* `@p = ... ;'            */
+    vector<std::pair<string, Tokens> > fields;    /* `@p.f = ... ;', in order */
+};
+
+struct Template
+{
+    string name, description, tags;
+    thLexToken at;
+    Tokens body;
+    std::map<string, vector<std::pair<string, Tokens> > > portFields;
+    std::map<string, thLexToken> fieldAt;
+    vector<string> portOrder;
+    vector<Param> params;
+    std::map<string, size_t> param;
+    vector<Range> nodes;                          /* each `node ... ;'        */
+    std::set<string> inner;
+    std::map<string, Range> ports;                /* each port's expression  */
+};
+
+struct Use
+{
+    string name;
+    const Template *t;
+    thLexToken at;
+    std::map<string, Tokens> binds;
+    string within;
+};
+
+class Expander
+{
+public:
+    Expander (const Tokens &in, string &why, thLexToken &bad)
+        : in_(in), why_(why), bad_(bad) { }
+
+    bool run (Tokens &out);
+
+    const std::map<string, Template> &templates (void) const { return templates_; }
+    const vector<string> &templateOrder (void) const { return templateOrder_; }
+
+    /* Each knob two or more uses share, and the uses. */
+    std::map<string, vector<string> > shared (void) const;
+
+    /* Each knob a use leaves unbound. */
+    vector<string> knobs (void) const
+    {
+        vector<string> out;
+
+        for (const auto &k : knobs_)
+            out.push_back(k.first);
+        return out;
+    }
+
+private:
+    const Tokens &in_;
+    string &why_;
+    thLexToken &bad_;
+
+    std::map<string, Template> templates_;
+    std::map<string, Use> uses_;
+    vector<string> templateOrder_, useOrder_;
+
+    /* The knobs uses leave to the patch, by name: each template that
+       declares one, and the use whose expansion it goes before when the
+       patch declares nothing of it. */
+    struct Knob
+    {
+        vector<const Template *> from;
+        string firstUse;
+    };
+    std::map<string, Knob> knobs_;
+    std::map<string, vector<Range> > patchControls_;
+
+    bool fail (const thLexToken &at, const string &what)
+    {
+        why_ = what;
+        bad_ = at;
+        return false;
+    }
+
+    bool readTemplate (size_t b, size_t e);
+    bool checkTemplate (const Template &t);
+    bool readUse (size_t b, const Template &t);
+
+    bool merged (const string &name, Tokens &out);
+
+    bool rename (const Template &t, Range r, const Use &u,
+                 vector<std::pair<string, string> > &stack, Tokens &out);
+    bool resolve (const Tokens &t, const string &within,
+                  vector<std::pair<string, string> > &stack, Tokens &out);
+    void wrap (const Tokens &t, Tokens &out);
+};
+
+bool
+Expander::readTemplate (size_t b, size_t e)
+{
+    if (b + 2 >= in_.size() || in_[b + 1].kind != thLexToken::WORD ||
+        !isPunct(in_[b + 2], "{"))
+        return fail(in_[b], "a template is `template NAME { ... };'");
+
+    const thLexToken &name = in_[b + 1];
+
+    if (templates_.count(name.text))
+        return fail(name, "template " + quote(name.text) + " is already defined");
+
+    Template t;
+    const size_t close = closing(in_, b + 2);
+
+    if (in_[close].kind == thLexToken::END)
+        return fail(name, "template " + quote(name.text) + " does not close: its "
+                    "`{' has no `}'");
+    if (close + 1 >= in_.size() || !isPunct(in_[close + 1], ";"))
+        return fail(in_[close], "a template ends with `};'");
+
+    t.name = name.text;
+    t.at = name;
+    t.body.assign(in_.begin() + b + 3, in_.begin() + close);
+
+    const Tokens &body = t.body;
+
+    for (size_t s = 0; s < body.size();)
+    {
+        const size_t end = statementEnd(body, s, body.size());
+        const thLexToken &head = body[s];
+
+        if (!isPunct(body[end - 1], ";"))
+            return fail(body[end - 1], "expected `;' after this, in template " +
+                        quote(t.name));
+
+        if (isPunct(head, "@") && s + 1 < end && body[s + 1].kind == thLexToken::WORD)
+        {
+            const string p = body[s + 1].text;
+            const bool field = s + 2 < end && isPunct(body[s + 2], ".");
+            const auto known = t.param.find(p);
+
+            if (field)
+            {
+                const string f = s + 3 < end && body[s + 3].kind == thLexToken::WORD
+                               ? body[s + 3].text : string("field");
+
+                if (!(s + 5 < end && body[s + 3].kind == thLexToken::WORD &&
+                      isPunct(body[s + 4], "=")))
+                    return fail(body[s + 1], "a parameter's field is `@" + p + "." + f +
+                                " = value;'");
+                if (known == t.param.end())
+                    return fail(body[s + 1], quote("@" + p + "." + f) +
+                                " comes before " + quote("@" + p));
+
+                t.params[known->second].fields.push_back(
+                    std::make_pair(body[s + 3].text,
+                                   Tokens(body.begin() + s, body.begin() + end)));
+            }
+            else
+            {
+                if (known != t.param.end())
+                    return fail(body[s + 1], quote("@" + p) + " is declared twice");
+
+                Param q;
+
+                q.name = p;
+                q.hasDefault = s + 2 < end && isPunct(body[s + 2], "=");
+                if (q.hasDefault)
+                {
+                    q.value.assign(body.begin() + s, body.begin() + end);
+                    if (end <= s + 4)
+                        return fail(body[s + 1], quote("@" + p) + " = nothing");
+                    for (size_t k = s + 3; k < end; k++)
+                        if (isPunct(body[k], "->") || isPunct(body[k], "@"))
+                            return fail(body[k], "a parameter's default is a number, "
+                                        "with its unit, or a string, as a control's "
+                                        "is: " + quote("@" + p) + " reads something");
+                }
+                else if (!(s + 2 < end && isPunct(body[s + 2], ";")))
+                    return fail(body[s + 1], "a parameter is `@" + p + ";' or `@" +
+                                p + " = default;'");
+
+                t.param[p] = t.params.size();
+                t.params.push_back(q);
+            }
+        }
+        else if (isWord(head, "node") && s + 2 < end)
+        {
+            const thLexToken &n = body[s + 1];
+            size_t k = s + 2;
+
+            if (isPunct(body[k], "["))
+                while (k < end && !isPunct(body[k], "]"))
+                    k++;
+            if (k < end && isPunct(body[k], "]"))
+                k++;
+            if (k >= end)
+                return fail(n, "a node is `node NAME type::plugin { ... };'");
+
+            if (isPunct(body[k], "{"))
+                return fail(n, "a node with no plugin has no place in a template: "
+                            "the io node is the patch's");
+            if (body[k].kind == thLexToken::WORD && k + 1 < end &&
+                !isPunct(body[k + 1], "::"))
+                return fail(n, "a template cannot use a template");
+            if (reserved(n.text))
+                return fail(n, quote(n.text) + " is a word of the language");
+            if (!t.inner.insert(n.text).second)
+                return fail(n, quote(n.text) + " is two nodes of template " +
+                            quote(t.name));
+
+            t.nodes.push_back(Range{ s, end });
+        }
+        else if ((isWord(head, "description") || isWord(head, "tags")) &&
+                 s + 2 < end && body[s + 1].kind == thLexToken::STRING &&
+                 isPunct(body[s + 2], ";"))
+            (head.text == "tags" ? t.tags : t.description) = body[s + 1].text;
+        else if (isWord(head, "port") && s + 5 < end &&
+                 body[s + 1].kind == thLexToken::WORD && isPunct(body[s + 2], ".") &&
+                 body[s + 3].kind == thLexToken::WORD && isPunct(body[s + 4], "="))
+        {
+            const string &f = body[s + 3].text;
+
+            if (f != "units" && f != "min" && f != "max" && f != "description")
+                return fail(body[s + 3], "a port's fields are units, min, max and "
+                            "description, not " + quote(f));
+
+            if (end <= s + 6)
+                return fail(body[s + 3], "port " + quote(body[s + 1].text) + "." + f +
+                            " = nothing");
+            t.portFields[body[s + 1].text].push_back(
+                std::make_pair(f, Tokens(body.begin() + s + 5, body.begin() + end - 1)));
+            if (!t.fieldAt.count(body[s + 1].text))
+                t.fieldAt[body[s + 1].text] = body[s + 1];
+        }
+        else if (isWord(head, "port") && s + 3 < end &&
+                 body[s + 1].kind == thLexToken::WORD && isPunct(body[s + 2], "="))
+        {
+            if (t.ports.count(body[s + 1].text))
+                return fail(body[s + 1], "template " + quote(t.name) +
+                            " has two ports " + quote(body[s + 1].text));
+            if (end - 1 == s + 3)
+                return fail(body[s + 1], "port " + quote(body[s + 1].text) +
+                            " reads nothing");
+
+            t.ports[body[s + 1].text] = Range{ s + 3, end - 1 };
+            t.portOrder.push_back(body[s + 1].text);
+        }
+        else
+            return fail(head, "a template holds parameters, nodes, ports and "
+                        "its description and tags");
+
+        s = end;
+    }
+
+    for (const auto &f : t.portFields)
+        if (!t.ports.count(f.first))
+            return fail(t.fieldAt.at(f.first), "template " + quote(t.name) + " gives fields to " +
+                        quote(f.first) + ", which is not one of its ports");
+
+    if (!checkTemplate(t))
+        return false;
+
+    templates_[t.name] = t;
+    templateOrder_.push_back(t.name);
+
+    return true;
+}
+
+/* " (its parameters: a, b)" -- a model cannot see the library file a
+   line points into, so the list is in the message. */
+string
+listOf (const char *what, const vector<string> &names)
+{
+    string out = string(" (its ") + what + ": ";
+
+    for (size_t i = 0; i < names.size(); i++)
+        out += (i ? ", " : "") + names[i];
+
+    return names.empty() ? string(" (it has no ") + what + ")" : out + ")";
+}
+
+/* Alone, before any use: what it reads is its parameters and its nodes,
+   and nothing it says depends on what it is bound to. */
+bool
+Expander::checkTemplate (const Template &t)
+{
+    const Tokens &body = t.body;
+    vector<Range> reads(t.nodes);
+
+    for (const auto &p : t.ports)
+        reads.push_back(p.second);
+
+    for (const Range &r : reads)
+        for (size_t k = r.b; k < r.e; k++)
+        {
+            if (isPunct(body[k], "@") && k + 1 < r.e &&
+                body[k + 1].kind == thLexToken::WORD)
+            {
+                const string &p = body[k + 1].text;
+
+                if (!t.param.count(p))
+                {
+                    vector<string> all;
+
+                    for (const Param &q : t.params)
+                        all.push_back(q.name);
+                    return fail(body[k + 1], quote("@" + p) + " is not a parameter "
+                                "of template " + quote(t.name) + thNearest(p, all) +
+                                listOf("parameters", all));
+                }
+                if (k + 2 < r.e && (isUnit(body[k + 2]) || isPunct(body[k + 2], "%")))
+                    return fail(body[k + 2], "a unit after " + quote("@" + p) +
+                                ": what it means would depend on what a use "
+                                "binds; put the unit in the binding");
+                k++;
+                continue;
+            }
+
+            if (readsNode(body, k, r.b, r.e) && !t.inner.count(body[k].text))
+            {
+                const vector<string> inner(t.inner.begin(), t.inner.end());
+
+                return fail(body[k], quote(body[k].text) + " is outside template " +
+                            quote(t.name) + ", which sees only its parameters and "
+                            "its own nodes" + thNearest(body[k].text, inner));
+            }
+        }
+
+    return true;
+}
+
+bool
+Expander::readUse (size_t b, const Template &t)
+{
+    Use u;
+    const size_t close = closing(in_, b + 3);
+
+    u.name = in_[b + 1].text;
+    u.t = &t;
+    u.at = in_[b + 1];
+    u.within = "in " + quote(u.name) + ", a use of template " + quote(t.name);
+
+    for (size_t s = b + 4; s < close;)
+    {
+        const size_t end = statementEnd(in_, s, close);
+
+        if (in_[s].kind != thLexToken::WORD || s + 1 >= end ||
+            !isPunct(in_[s + 1], "="))
+            return fail(in_[s], "a use's lines bind its template's parameters: "
+                        "`name = value;'");
+
+        const string &p = in_[s].text;
+
+        if (!t.param.count(p))
+        {
+            vector<string> all;
+
+            for (const Param &q : t.params)
+                all.push_back(q.name);
+            return fail(in_[s], "template " + quote(t.name) + " has no parameter " +
+                        quote(p) + thNearest(p, all) + listOf("parameters", all));
+        }
+        if (u.binds.count(p))
+            return fail(in_[s], quote(u.name) + " binds " + quote(p) + " twice");
+
+        const size_t last = end > s + 2 && isPunct(in_[end - 1], ";") ? end - 1 : end;
+        Tokens v(in_.begin() + s + 2, in_.begin() + last);
+
+        if (v.empty())
+            return fail(in_[s], quote(u.name) + " binds " + quote(p) + " to nothing");
+
+        for (size_t k = 0; k < v.size(); k++)
+        {
+            if (v[k].kind == thLexToken::STRING)
+                return fail(v[k], "a string cannot be bound to a parameter yet");
+            if (isPunct(v[k], "[") && k + 1 < v.size() && isPunct(v[k + 1], "]"))
+                return fail(v[k], "a `[]' in a binding has no index: a use is not "
+                            "an array");
+            v[k].within = u.within;
+        }
+
+        u.binds[p] = v;
+        s = end;
+    }
+
+    for (const Param &p : t.params)
+        if (!p.hasDefault && !u.binds.count(p.name))
+            return fail(u.at, quote(u.name) + " leaves " + quote(p.name) +
+                        " unbound, and template " + quote(t.name) +
+                        " gives it no default");
+
+    uses_[u.name] = u;
+    useOrder_.push_back(u.name);
+
+    return true;
+}
+
+/* In parentheses, so it binds as one factor wherever it stands; the
+   grammar builds `(a->b)' and `(5 ms)' as it builds `a->b' and `5 ms'. */
+void
+Expander::wrap (const Tokens &t, Tokens &out)
+{
+    thLexToken open = t.front(), shut = t.back();
+
+    open.kind = shut.kind = thLexToken::PUNCT;
+    open.text = "(";
+    shut.text = ")";
+    open.end = open.off;
+    shut.off = shut.end;
+    out.push_back(open);
+    out.insert(out.end(), t.begin(), t.end());
+    out.push_back(shut);
+}
+
+/* `t' with every `USE->port' written out. */
+bool
+Expander::resolve (const Tokens &t, const string &within,
+                   vector<std::pair<string, string> > &stack, Tokens &out)
+{
+    for (size_t k = 0; k < t.size(); k++)
+    {
+        const auto u = t[k].kind == thLexToken::WORD ? uses_.find(t[k].text)
+                                                     : uses_.end();
+
+        if (u == uses_.end() || !readsNode(t, k, 0, t.size()))
+        {
+            out.push_back(t[k]);
+            if (!within.empty() && out.back().within.empty())
+                out.back().within = within;
+            continue;
+        }
+
+        if (isPunct(t[k + 1], "["))
+            return fail(t[k], quote(t[k].text) + " is a use of a template, not "
+                        "an array");
+        if (k + 2 >= t.size() || t[k + 2].kind != thLexToken::WORD)
+            return fail(t[k + 1], "a port is read as `" + t[k].text + "->name'");
+
+        const string &port = t[k + 2].text;
+        const Template &tm = *u->second.t;
+        const auto p = tm.ports.find(port);
+
+        if (p == tm.ports.end())
+        {
+            return fail(t[k + 2], "template " + quote(tm.name) + " has no port " +
+                        quote(port) + thNearest(port, tm.portOrder) +
+                        listOf("ports", tm.portOrder));
+        }
+
+        const auto here = std::make_pair(u->first, port);
+
+        for (const auto &s : stack)
+            if (s == here)
+                return fail(t[k], "a chain of ports that comes back to itself "
+                            "through no node: " + quote(t[k].text + "->" + port));
+
+        Tokens expr;
+
+        stack.push_back(here);
+        if (!rename(tm, p->second, u->second, stack, expr))
+            return false;
+        stack.pop_back();
+
+        wrap(expr, out);
+        k += 2;
+    }
+
+    return true;
+}
+
+/* [r.b, r.e) of `t''s body written out for `u'. */
+bool
+Expander::rename (const Template &t, Range r, const Use &u,
+                  vector<std::pair<string, string> > &stack, Tokens &out)
+{
+    const Tokens &body = t.body;
+
+    for (size_t k = r.b; k < r.e; k++)
+    {
+        thLexToken tok = body[k];
+
+        tok.within = u.within;
+
+        if (isPunct(tok, "@") && k + 1 < r.e && body[k + 1].kind == thLexToken::WORD)
+        {
+            const auto b = u.binds.find(body[k + 1].text);
+
+            if (b != u.binds.end())
+            {
+                Tokens v;
+
+                if (!resolve(b->second, u.within, stack, v))
+                    return false;
+
+                wrap(v, out);
+                k++;
+                continue;
+            }
+        }
+
+        const bool declared = k > r.b && isWord(body[k - 1], "node");
+
+        if (tok.kind == thLexToken::WORD && t.inner.count(tok.text) &&
+            (declared || readsNode(body, k, r.b, r.e)))
+            tok.text = u.name + "." + tok.text;
+
+        out.push_back(tok);
+    }
+
+    return true;
+}
+
+/* A knob's one declaration: the patch's own lines and its templates',
+   field by field, the patch's word final. */
+bool
+Expander::merged (const string &name, Tokens &out)
+{
+    const Knob &k = knobs_.at(name);
+    const auto own = patchControls_.find(name);
+    std::map<string, Tokens> patch;
+    vector<string> patchOrder;
+    Tokens patchValue;
+
+    if (own != patchControls_.end())
+        for (const Range &r : own->second)
+        {
+            Tokens s(in_.begin() + r.b, in_.begin() + r.e);
+
+            if (s.size() > 2 && isPunct(s[2], ".") && s.size() > 3)
+            {
+                if (!patch.count(s[3].text))
+                    patchOrder.push_back(s[3].text);
+                patch[s[3].text] = s;
+            }
+            else
+                patchValue = s;
+        }
+
+    const auto same = [](const Tokens &a, const Tokens &b) {
+        if (a.size() != b.size())
+            return false;
+        for (size_t i = 0; i < a.size(); i++)
+            if (a[i].kind != b[i].kind || a[i].text != b[i].text)
+                return false;
+        return true;
+    };
+    const auto differ = [&](const string &what, const Template *a, const Template *b) {
+        return fail(uses_.at(k.firstUse).at, quote("@" + name) + " is declared "
+                    "differently by templates " + quote(a->name) + " and " +
+                    quote(b->name) + " (" + what + "); the patch's own " +
+                    quote("@" + name) + " lines would settle it");
+    };
+
+    /* The value. */
+    const Param *first = &k.from[0]->params[k.from[0]->param.at(name)];
+
+    if (!patchValue.empty())
+        out.insert(out.end(), patchValue.begin(), patchValue.end());
+    else
+    {
+        for (const Template *t : k.from)
+            if (!same(t->params[t->param.at(name)].value, first->value))
+                return differ("its default", k.from[0], t);
+        out.insert(out.end(), first->value.begin(), first->value.end());
+    }
+
+    /* Each field the templates give, in the first's order, then the
+       patch's own. */
+    std::set<string> done;
+
+    for (const Template *t : k.from)
+        for (const auto &f : t->params[t->param.at(name)].fields)
+        {
+            /* A parameter's description is the template's docs, not a
+               control field. */
+            if (f.first == "description" || !done.insert(f.first).second)
+                continue;
+
+            const auto mine = patch.find(f.first);
+
+            if (mine != patch.end())
+            {
+                out.insert(out.end(), mine->second.begin(), mine->second.end());
+                continue;
+            }
+
+            for (const Template *o : k.from)
+                for (const auto &g : o->params[o->param.at(name)].fields)
+                    if (g.first == f.first && !same(g.second, f.second))
+                        return differ("its ." + f.first, t, o);
+
+            out.insert(out.end(), f.second.begin(), f.second.end());
+        }
+
+    for (const string &f : patchOrder)
+        if (!done.count(f))
+            out.insert(out.end(), patch[f].begin(), patch[f].end());
+
+    return true;
+}
+
+bool
+Expander::run (Tokens &out)
+{
+    /* What each statement is, in order. */
+    enum Kind { OTHER, TEMPLATE, USE, CONTROL };
+    struct Statement { Kind kind; size_t b, e; string name; };
+    vector<Statement> order;
+    std::set<string> defined;
+    std::map<string, thLexToken> names;
+
+    for (size_t s = 0; s < in_.size() && in_[s].kind != thLexToken::END;
+         s = statementEnd(in_, s, in_.size()))
+        if (isWord(in_[s], "template") && s + 1 < in_.size())
+            defined.insert(in_[s + 1].text);
+
+    for (size_t s = 0; s < in_.size() && in_[s].kind != thLexToken::END;)
+    {
+        const size_t e = statementEnd(in_, s, in_.size());
+        Statement st{ OTHER, s, e, "" };
+
+        if (isWord(in_[s], "template"))
+        {
+            if (!readTemplate(s, e))
+                return false;
+            st.kind = TEMPLATE;
+        }
+        else if (isWord(in_[s], "node") && s + 2 < e &&
+                 in_[s + 1].kind == thLexToken::WORD)
+        {
+            const thLexToken &n = in_[s + 1];
+            size_t k = s + 2;
+
+            if (isPunct(in_[k], "["))
+            {
+                while (k < e && !isPunct(in_[k], "]"))
+                    k++;
+                k++;
+            }
+
+            const bool use = k < e && k + 1 < e && in_[k].kind == thLexToken::WORD &&
+                             isPunct(in_[k + 1], "{");
+
+            if (reserved(n.text))
+                return fail(n, quote(n.text) + " is a word of the language");
+            if (names.count(n.text))
+                return fail(n, quote(n.text) + " is already a node or a use");
+            names[n.text] = n;
+
+            if (use)
+            {
+                const string &tn = in_[k].text;
+
+                if (k != s + 2)
+                    return fail(n, "a use of a template is not an array");
+                if (!templates_.count(tn))
+                    return fail(in_[k], defined.count(tn)
+                                ? "template " + quote(tn) + " is used before it is "
+                                  "defined"
+                                : "no template called " + quote(tn) +
+                                  thNearest(tn, vector<string>(defined.begin(),
+                                                               defined.end())));
+                if (!readUse(s, templates_[tn]))
+                    return false;
+                st.kind = USE;
+                st.name = n.text;
+            }
+        }
+        else if (isPunct(in_[s], "@") && s + 1 < e &&
+                 in_[s + 1].kind == thLexToken::WORD)
+        {
+            st.kind = CONTROL;
+            st.name = in_[s + 1].text;
+            patchControls_[st.name].push_back(Range{ s, e });
+        }
+
+        /* `template' and `port' mean one thing each, everywhere. */
+        if (st.kind != TEMPLATE)
+            for (size_t k = s; k < e; k++)
+                if (in_[k].kind == thLexToken::WORD && reserved(in_[k].text))
+                    return fail(in_[k], quote(in_[k].text) + " is a word of the "
+                                "language: a template's, or its port's");
+
+        order.push_back(st);
+        s = e;
+    }
+
+    for (const Statement &st : order)
+        if (st.kind == OTHER && isWord(in_[st.b], "io") && st.b + 1 < st.e &&
+            uses_.count(in_[st.b + 1].text))
+            return fail(in_[st.b + 1], quote(in_[st.b + 1].text) + " is a use of a "
+                        "template, not the io node");
+
+    /* The knobs uses leave unbound, in use order. */
+    for (const Statement &st : order)
+    {
+        if (st.kind != USE)
+            continue;
+
+        const Use &u = uses_.at(st.name);
+
+        for (const Param &p : u.t->params)
+        {
+            if (!p.hasDefault || u.binds.count(p.name))
+                continue;
+
+            Knob &k = knobs_[p.name];
+
+            if (k.firstUse.empty())
+                k.firstUse = u.name;
+
+            bool have = false;
+
+            for (const Template *t : k.from)
+                have = have || t == u.t;
+            if (!have)
+            {
+                k.from.push_back(u.t);
+
+                Tokens probe;
+
+                if (k.from.size() > 1)
+                {
+                    Knob saved = k;
+
+                    k.firstUse = u.name;
+                    if (!merged(p.name, probe))
+                        return false;
+                    k = saved;
+                }
+            }
+        }
+    }
+
+    std::set<string> placed;
+    vector<std::pair<string, string> > stack;
+
+    /* Each binding and port written out once whether anything reads it or
+       not, so a missing port or a chain back to itself is refused where it
+       is written rather than only when first read. */
+    for (const string &name : useOrder_)
+    {
+        const Use &u = uses_.at(name);
+        Tokens scratch;
+
+        for (const auto &b : u.binds)
+            if (!resolve(b.second, u.within, stack, scratch))
+                return false;
+        for (const string &p : u.t->portOrder)
+        {
+            stack.push_back(std::make_pair(name, p));
+            if (!rename(*u.t, u.t->ports.at(p), u, stack, scratch))
+                return false;
+            stack.pop_back();
+        }
+    }
+
+    for (const Statement &st : order)
+    {
+        if (st.kind == TEMPLATE)
+            continue;
+
+        if (st.kind == CONTROL && knobs_.count(st.name))
+        {
+            if (placed.insert(st.name).second && !merged(st.name, out))
+                return false;
+            continue;
+        }
+
+        if (st.kind == USE)
+        {
+            const Use &u = uses_.at(st.name);
+
+            for (const auto &k : knobs_)
+                if (k.second.firstUse == u.name && !patchControls_.count(k.first) &&
+                    placed.insert(k.first).second && !merged(k.first, out))
+                    return false;
+
+            for (const Range &r : u.t->nodes)
+                if (!rename(*u.t, r, u, stack, out))
+                    return false;
+            continue;
+        }
+
+        if (!resolve(Tokens(in_.begin() + st.b, in_.begin() + st.e), "", stack, out))
+            return false;
+    }
+
+    out.push_back(in_.back());
+
+    return true;
+}
+
+std::map<string, vector<string> >
+Expander::shared (void) const
+{
+    std::map<string, vector<string> > out;
+
+    for (const string &name : useOrder_)
+    {
+        const Use &u = uses_.at(name);
+
+        for (const Param &p : u.t->params)
+            if (p.hasDefault && !u.binds.count(p.name))
+                out[p.name].push_back(name);
+    }
+
+    for (auto i = out.begin(); i != out.end();)
+        i = i->second.size() < 2 ? out.erase(i) : std::next(i);
+
+    return out;
+}
+
+string
+spell (const Tokens &t)
+{
+    string out;
+
+    /* A leading minus against its number: `-1', as written. */
+    for (size_t i = 0; i < t.size(); i++)
+        out += (i == 0 || (i == 1 && isPunct(t[0], "-")) ? "" : " ") +
+               (t[i].kind == thLexToken::STRING ? "\"" + t[i].text + "\"" : t[i].text);
+
+    return out;
+}
+
+/* A field's value as JSON: its string, or its text as written. */
+string
+json (const Tokens &t)
+{
+    string s = t.size() == 1 && t[0].kind == thLexToken::STRING ? t[0].text : spell(t);
+    string out = "\"";
+
+    for (char c : s)
+        out += c == '"' || c == '\\' ? string("\\") + c : string(1, c);
+
+    return out + "\"";
+}
+
+} /* namespace */
+
+bool
+thTemplateKnobs (const Tokens &tokens, vector<string> &out)
+{
+    Tokens expanded;
+    string why;
+    thLexToken bad;
+    Expander x(tokens, why, bad);
+
+    if (!x.run(expanded))
+        return false;
+
+    out = x.knobs();
+
+    return true;
+}
+
+bool
+thTemplateSharedKnobs (const Tokens &tokens,
+                       std::map<string, vector<string> > &out, string &why,
+                       thLexToken &bad)
+{
+    Tokens expanded;
+    Expander x(tokens, why, bad);
+
+    if (!x.run(expanded))
+        return false;
+
+    out = x.shared();
+
+    return true;
+}
+
+bool
+thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &bad)
+{
+    Tokens expanded;
+    Expander x(tokens, why, bad);
+
+    if (!x.run(expanded))
+        return false;
+
+    out = "{\n  \"templates\": [";
+
+    bool first = true;
+
+    for (const string &name : x.templateOrder())
+    {
+        const Template &t = x.templates().at(name);
+        Tokens d, g;
+
+        out += string(first ? "" : ",") + "\n    { \"name\": " + json(Tokens(1, t.at)) +
+               ", \"line\": " + std::to_string(t.at.line);
+        first = false;
+
+        thLexToken text;
+
+        text.kind = thLexToken::STRING;
+        text.text = t.description;
+        out += ", \"description\": " + json(Tokens(1, text));
+        text.text = t.tags;
+        out += ", \"tags\": " + json(Tokens(1, text));
+
+        out += ",\n      \"parameters\": [";
+        for (size_t i = 0; i < t.params.size(); i++)
+        {
+            const Param &p = t.params[i];
+
+            out += string(i ? "," : "") + "\n        { \"name\": \"" + p.name + "\"";
+            if (p.hasDefault)
+                out += ", \"default\": " +
+                       json(Tokens(p.value.begin() + 3, p.value.end() - 1));
+            for (const auto &f : p.fields)
+                out += ", \"" + f.first + "\": " +
+                       json(Tokens(f.second.begin() + 5, f.second.end() - 1));
+            out += " }";
+        }
+        out += " ],\n      \"ports\": [";
+
+        bool firstPort = true;
+
+        for (const string &portName : t.portOrder)
+        {
+            const Range &range = t.ports.at(portName);
+
+            out += string(firstPort ? "" : ",") + "\n        { \"name\": \"" +
+                   portName + "\", \"reads\": " +
+                   json(Tokens(t.body.begin() + range.b, t.body.begin() + range.e));
+            firstPort = false;
+
+            const auto f = t.portFields.find(portName);
+
+            if (f != t.portFields.end())
+                for (const auto &field : f->second)
+                    out += ", \"" + field.first + "\": " + json(field.second);
+            out += " }";
+        }
+        out += " ] }";
+    }
+
+    out += " ],\n  \"shared\": {";
+    first = true;
+    for (const auto &k : x.shared())
+    {
+        out += string(first ? "" : ",") + " \"" + k.first + "\": [";
+        for (size_t i = 0; i < k.second.size(); i++)
+            out += string(i ? ", " : "") + "\"" + k.second[i] + "\"";
+        out += "]";
+        first = false;
+    }
+    out += " }\n}\n";
+
+    return true;
+}
+
+bool
+thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
+{
+    bool any = false;
+
+    for (size_t k = 0; k < tokens.size(); k++)
+        any = any || isWord(tokens[k], "template");
+
+    /* With no template, `port' has no place at all. */
+    if (!any)
+    {
+        for (size_t k = 0; k < tokens.size(); k++)
+            if (isWord(tokens[k], "port"))
+            {
+                why = "`port' is a word of the language: a template's port's";
+                bad = tokens[k];
+                return false;
+            }
+        return true;
+    }
+
+    Tokens out;
+    Expander x(tokens, why, bad);
+
+    if (!x.run(out))
+        return false;
+
+    tokens.swap(out);
+
+    return true;
+}

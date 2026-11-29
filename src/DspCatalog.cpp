@@ -154,6 +154,20 @@ bool DspCatalog::readHeader (const string &text, Entry &out)
             continue;
         }
 
+        /* A template's nodes are its uses', not the patch's. */
+        if (t.text == "template")
+        {
+            int depth = 0;
+
+            for (i++; i < tokens.size() && tokens[i].kind != thLexToken::END; i++)
+                if (tokens[i].kind == thLexToken::PUNCT && tokens[i].text == "{")
+                    depth++;
+                else if (tokens[i].kind == thLexToken::PUNCT &&
+                         tokens[i].text == "}" && --depth == 0)
+                    break;
+            continue;
+        }
+
         if (t.text == "node" && i + 1 < tokens.size() &&
             tokens[i + 1].kind == thLexToken::WORD)
         {

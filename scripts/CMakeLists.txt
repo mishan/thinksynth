@@ -183,6 +183,8 @@ think_harness(dsplevel)
 think_harness(motioncheck)
 think_harness(videofilecheck)
 think_harness(envcheck)
+think_harness(templatecheck NODEMODEL PANEL DSPCATALOG)
+think_harness(dspexpand)
 think_harness(signalcheck)
 think_harness(namecheck)
 think_harness(widthcheck)
@@ -1488,6 +1490,18 @@ add_test(NAME hidloopcheck COMMAND hidloopcheck)
 add_test(NAME namecheck
          COMMAND namecheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME signalcheck COMMAND signalcheck)
+add_test(NAME templatecheck
+         COMMAND templatecheck -p "${PROJECT_BINARY_DIR}/plugins/")
+add_test(NAME templatecheck.fuzz COMMAND templatecheck --fuzz 300)
+add_test(NAME templatecheck.corpus
+         COMMAND "${CMAKE_COMMAND}"
+                 -DHARNESS=$<TARGET_FILE:templatecheck>
+                 -DEXTRA_ARGS=--corpus
+                 -DCORPUS=${PROJECT_SOURCE_DIR}/dsp
+                 -DPLUGIN_DIR=${PROJECT_BINARY_DIR}/plugins/
+                 -DDSP_PATH=${PROJECT_SOURCE_DIR}/dsp
+                 -DMODE=dsp
+                 -P "${_runner}")
 add_test(NAME envcheck
          COMMAND envcheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME widthcheck

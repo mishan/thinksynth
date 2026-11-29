@@ -14,6 +14,7 @@ flex_target(ThinkLexer
 set(THINK_SOURCES
     thArg.cpp
     thArrays.cpp
+    thTemplates.cpp
     thDspParser.cpp
     thExpr.cpp
     thHidBlock.cpp

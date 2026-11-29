@@ -1,0 +1,73 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+#ifndef TH_TEMPLATES_H
+#define TH_TEMPLATES_H 1
+
+#include <map>
+#include <string>
+#include <vector>
+
+#include "thExport.h"
+#include "thLexer.h"
+
+/* Templates, written out before the grammar sees them, as arrays are.
+ *
+ *   template voice {
+ *       @note;                      a parameter a use must bind
+ *       @attack = 5 ms;             one with a default: left unbound, a knob
+ *       @attack.label = "Attack";
+ *       node env env::adsr { a = @attack; trigger = @note; };
+ *       port play = env->play;      what a use shows outside
+ *   };
+ *   node v voice { note = ionode->trigger; };
+ *   node ionode { play = v->play; };
+ *
+ * A use's nodes are the template's, named `v.env', which no source token
+ * spells, with each `@p' the use's binding, in parentheses, or, left
+ * unbound, the patch's control `@p', its fields the
+ * template's and the patch's own lines merged, the patch's word final.
+ * `v->play' anywhere is the port's expression written out the same way.
+ * Every token written out for a use carries the use in `within'.
+ *
+ * Done to the token stream for the reason arrays are: units, expressions
+ * and folds then see ordinary nodes. False, with `why' and `bad' set, for
+ * a template or a use that is not well formed. */
+THINK_API bool thExpandTemplates (std::vector<thLexToken> &tokens,
+                                  std::string &why, thLexToken &bad);
+
+/* What a file's templates say of themselves, as JSON, for whoever finds
+ * and uses a template as it does a node: each one's description and tags,
+ * its parameters with defaults and fields, its ports with what each reads
+ * and its fields; and each knob two or more uses share, with the uses. */
+THINK_API bool thTemplateCatalog (const std::vector<thLexToken> &tokens,
+                                  std::string &out, std::string &why,
+                                  thLexToken &bad);
+
+/* Each knob two or more uses leave unbound, and so share, with the uses;
+ * false, with `why' and `bad', if the file does not expand. */
+/* The knobs a file's uses leave unbound, which are the patch's controls;
+ * false if the file does not expand. */
+THINK_API bool thTemplateKnobs (const std::vector<thLexToken> &tokens,
+                                std::vector<std::string> &out);
+
+THINK_API bool thTemplateSharedKnobs (const std::vector<thLexToken> &tokens,
+                                      std::map<std::string, std::vector<std::string> > &out,
+                                      std::string &why, thLexToken &bad);
+
+#endif /* TH_TEMPLATES_H */

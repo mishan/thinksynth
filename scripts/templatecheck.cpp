@@ -1,0 +1,1664 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+/*
+ * templatecheck -- templates in a .dsp: what a patch using one plays and
+ * shows, against the same patch written out by hand, and what is refused.
+ *
+ * Each twin is written by hand, not printed by the expander, so it says
+ * what a template means rather than what the code does: its inner nodes
+ * are `USE_X' where the expansion's are `USE.X', and a binding or a port
+ * that is more than one factor stands in parentheses. The pair must play
+ * the same to the bit and show the same controls and graph.
+ *
+ *   templatecheck --corpus -p PLUGINS file.dsp ...
+ *
+ * checks what no table lists, over every patch: each with every node
+ * renamed plays the same, since a template renames its nodes; and random
+ * connected sets of each one's nodes pulled out into a template -- what
+ * they read from outside made bindings, what is read of them ports --
+ * play the same with the same controls. An effect, which needs input to
+ * play, is not swept; nor a node of an array, nor a piece whose control
+ * carries a unit after it, which a template refuses.
+ *
+ *   templatecheck --fuzz N
+ *
+ * mutates every fixture's tokens N times -- up to three of them deleted,
+ * doubled, swapped with the next or replaced by another, or a statement's
+ * tail cut -- and reads each: the expander,
+ * the grammar, the catalog and two edits must each either take it or say
+ * why, and never fall over.
+ */
+
+#include "config.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <algorithm>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <random>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "ArgPanel.h"
+#include "DspCatalog.h"
+#include "NodeEdit.h"
+#include "dsptext.h"
+#include "think.h"
+#include "thDspParser.h"
+#include "thLexer.h"
+#include "thSynth.h"
+#include "thTemplates.h"
+#include "thUnits.h"
+
+using std::string;
+using std::vector;
+
+static int failed = 0;
+
+static void
+report (bool ok, const string &what, const string &got)
+{
+    printf("%s  %s%s%s\n", ok ? "ok  " : "FAIL", what.c_str(),
+           got.empty() ? "" : ": ", got.c_str());
+    failed += !ok;
+}
+
+/* A phrase played through `text': a note, a second over it, the first let
+   go. FNV-1a over every sample; false if it does not load. */
+static bool
+render (const string &plugins, const string &text, uint64_t &hash)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    if (synth.loadTreeText("templatecheck.dsp", text, 0, 100) == NULL)
+        return false;
+
+    const size_t samples = thOutputSamples(synth.audioChannelCount(),
+                                           synth.getWindowlen());
+
+    hash = 0xcbf29ce484222325ULL;
+
+    for (int w = 0; w < 12; w++)
+    {
+        if (w == 0)
+            synth.addNote(0, 60, 100);
+        else if (w == 2)
+            synth.addNote(0, 67, 90);
+        else if (w == 4)
+            synth.delNote(0, 60);
+
+        synth.process();
+
+        const unsigned char *p = (const unsigned char *)synth.getOutput();
+
+        for (size_t i = 0; i < samples * sizeof(float); i++)
+            hash = (hash ^ p[i]) * 0x100000001b3ULL;
+    }
+
+    return true;
+}
+
+/* One synth to parse with: parsing keeps nothing in it, and a synth loads
+   its plugins when it is made. */
+static std::map<string, thSynth *> parsers;
+
+static thSynth &
+parser (const string &plugins)
+{
+    thSynth *&s = parsers[plugins];
+
+    if (s == NULL)
+        s = new thSynth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    return *s;
+}
+
+/* Every control and every info string, each field of each, one line apiece
+   in name order. */
+static string
+controls (const string &plugins, const string &text)
+{
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+
+    if (tree == NULL)
+        return "(does not parse)";
+
+    std::ostringstream out;
+
+    for (const auto &c : tree->chanArgs())
+    {
+        thArg *a = c.second;
+
+        out << c.first << " =";
+        for (unsigned i = 0; i < a->len(); i++)
+            out << " " << a->values()[i];
+        out << " [" << a->min() << ", " << a->max() << "] label '" << a->label()
+            << "' units '" << a->units() << "' group '" << a->group() << "' widget "
+            << (int)a->widgetType() << " step " << a->step() << " typed "
+            << a->typedByFile() << " text '" << a->text() << "'";
+        for (const string &v : a->valueNames())
+            out << " '" << v << "'";
+        out << "\n";
+    }
+
+    delete tree;
+
+    return out.str();
+}
+
+/* The graph itself: each node and each of its args, a wire as where it
+   reads, so a binding or a port built into more nodes than its twin's,
+   or a wire turned into an expression, shows. Names lose `strip' and
+   have their dots written `_', as the twins spell them. */
+static string
+graph (const string &plugins, const string &text, const string &strip = "")
+{
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+
+    if (tree == NULL)
+        return "(does not parse)";
+
+    const auto name = [&](string n) {
+        if (!strip.empty() && n.compare(0, strip.size(), strip) == 0)
+            n = n.substr(strip.size());
+        std::replace(n.begin(), n.end(), '.', '_');
+        return n;
+    };
+    vector<string> lines;
+
+    for (const auto &n : tree->nodes())
+    {
+        string line = name(n.first) + ":";
+
+        for (const auto &a : n.second->args())
+        {
+            thArg *arg = a.second;
+
+            line += " " + a.first + "=";
+            if (arg->type() == thArg::ARG_POINTER)
+                line += name(arg->nodePtrName()) + "->" + arg->argPtrName();
+            else if (arg->type() == thArg::ARG_CHANNEL)
+                line += "@" + arg->argPtrName();
+            else if (arg->type() == thArg::ARG_TEXT)
+                line += "'" + arg->text() + "'";
+            else
+                for (unsigned i = 0; i < arg->len(); i++)
+                    line += (i ? "," : "") + std::to_string(arg->values()[i]);
+        }
+        lines.push_back(line);
+    }
+
+    delete tree;
+    std::sort(lines.begin(), lines.end());
+
+    string out;
+
+    for (const string &l : lines)
+        out += l + "\n";
+
+    return out;
+}
+
+/* The template, the use and the patch, and its twin by hand. */
+struct Twin
+{
+    const char *what, *templated, *byHand;
+};
+
+static const char *const VOICE = R"(
+template voice {
+    @note;
+    @trigger;
+    @attack = 5 ms;
+    @attack.widget = 1;
+    @attack.min = 1 ms;
+    @attack.max = 1000 ms;
+    @attack.label = "Attack";
+
+    node freq misc::midi2freq { note = @note; };
+    node osc osc::simple { freq = freq->out; waveform = 1; };
+    node env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                         trigger = @trigger; };
+    node amp math::mul { in0 = osc->out; in1 = env->out; };
+
+    port out = amp->out;
+    port loud = amp->out * 2;
+    port hz = freq->out;
+    port play = env->play;
+};
+)";
+
+static const Twin twins[] = {
+    { "one use: wires bound, a knob left to the patch",
+      R"(
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+node ionode { channels = 1; out0 = v->out; play = v->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+node ionode { channels = 1; out0 = v_amp->out; play = v_env->play; };
+io ionode;
+)" },
+
+    { "two uses: one knob for both, an expression and a number with its "
+      "unit bound",
+      R"(
+node a voice { note = ionode->note; trigger = ionode->trigger; };
+node b voice { note = ionode->note + 7; trigger = ionode->trigger;
+               attack = 20 ms; };
+node mix math::add { in0 = a->out; in1 = b->out; };
+node ionode { channels = 1; out0 = mix->out; play = a->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node a_freq misc::midi2freq { note = ionode->note; };
+node a_osc osc::simple { freq = a_freq->out; waveform = 1; };
+node a_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node a_amp math::mul { in0 = a_osc->out; in1 = a_env->out; };
+node b_freq misc::midi2freq { note = (ionode->note + 7); };
+node b_osc osc::simple { freq = b_freq->out; waveform = 1; };
+node b_env env::adsr { a = 20 ms; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node b_amp math::mul { in0 = b_osc->out; in1 = b_env->out; };
+node mix math::add { in0 = a_amp->out; in1 = b_amp->out; };
+node ionode { channels = 1; out0 = mix->out; play = a_env->play; };
+io ionode;
+)" },
+
+    { "the patch's word on a knob, merged field by field; a port in an "
+      "expression",
+      R"(
+@attack = 50 ms;
+@attack.label = "Atk";
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+node g math::mul { in0 = 0.5 * v->loud; in1 = 1; };
+node ionode { channels = 1; out0 = g->out; play = v->play; };
+io ionode;
+)",
+      R"(
+@attack = 50 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Atk";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+node g math::mul { in0 = 0.5 * (v_amp->out * 2); in1 = 1; };
+node ionode { channels = 1; out0 = g->out; play = v_env->play; };
+io ionode;
+)" },
+
+    { "a patch node named like a node inside a use",
+      R"(
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+node env math::mul { in0 = v->out; in1 = 0.5; };
+node ionode { channels = 1; out0 = env->out; play = v->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+node env math::mul { in0 = v_amp->out; in1 = 0.5; };
+node ionode { channels = 1; out0 = env->out; play = v_env->play; };
+io ionode;
+)" },
+
+    { "an array inside a template, a parameter in `( ) %', and a binding "
+      "that is another use's port",
+      R"(
+template pair {
+    @f;
+    @k = 7;
+    node w[2] osc::simple { freq = @f * ([] + 1); waveform = (@k) % 3; };
+    node s math::add { in0 = w[0]->out; in1 = w[1]->out; };
+    port o = s->out;
+};
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+node p pair { f = v->hz; k = 4; };
+node g math::mul { in0 = p->o; in1 = v->out; };
+node ionode { channels = 1; out0 = g->out; play = v->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+node p_w[2] osc::simple { freq = v_freq->out * ([] + 1); waveform = (4) % 3; };
+node p_s math::add { in0 = p_w[0]->out; in1 = p_w[1]->out; };
+node g math::mul { in0 = p_s->out; in1 = v_amp->out; };
+node ionode { channels = 1; out0 = g->out; play = v_env->play; };
+io ionode;
+)" },
+
+    { "names after `->' and arg names before `[' are not nodes, whatever "
+      "the template calls its nodes",
+      R"(
+template pair2 {
+    @f;
+    node in osc::simple { freq = @f; waveform = 1; };
+    node out[2] math::add { in[] = in->out; };
+    node m[2] math::mul { in0 = in->out[]; in1 = 1; };
+    port o = out[0]->in0;
+};
+node p pair2 { f = 220; };
+node ionode { channels = 1; out0 = p->o; play = 1; };
+io ionode;
+)",
+      R"(
+node p_in osc::simple { freq = (220); waveform = 1; };
+node p_out[2] math::add { in[] = p_in->out; };
+node p_m[2] math::mul { in0 = p_in->out[]; in1 = 1; };
+node ionode { channels = 1; out0 = (p_out[0]->in0); play = 1; };
+io ionode;
+)" },
+
+    { "a use named like an io line's name",
+      R"(
+node out voice { note = ionode->note; trigger = ionode->trigger; };
+node ionode { channels = 2; out[] = out->out; play = out->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node out_freq misc::midi2freq { note = ionode->note; };
+node out_osc osc::simple { freq = out_freq->out; waveform = 1; };
+node out_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                         trigger = ionode->trigger; };
+node out_amp math::mul { in0 = out_osc->out; in1 = out_env->out; };
+node ionode { channels = 2; out[] = (out_amp->out); play = (out_env->play); };
+io ionode;
+)" },
+};
+
+static void
+twinsAgree (const string &plugins)
+{
+    for (const Twin &t : twins)
+    {
+        const string templated = string("name \"t\";\n") + VOICE + t.templated;
+        const string byHand = string("name \"t\";\n") + t.byHand;
+        uint64_t a = 0, b = 0;
+        const bool playsA = render(plugins, templated, a);
+        const bool playsB = render(plugins, byHand, b);
+        const string ca = controls(plugins, templated);
+        const string cb = controls(plugins, byHand);
+        const string ga = graph(plugins, templated), gb = graph(plugins, byHand);
+
+        report(playsA && playsB && a == b && ca == cb && ga == gb, t.what,
+               !playsA ? "the templated patch does not load"
+               : !playsB ? "the twin does not load"
+               : a != b ? "they play differently"
+               : ca != cb ? "their controls differ:\n" + ca + "  against\n" + cb
+               : ga != gb ? "their graphs differ:\n" + ga + "  against\n" + gb
+               : "");
+    }
+}
+
+/* What is refused, and where it is said to be: the message and the line. */
+struct Refusal
+{
+    const char *what, *text, *says;
+    int line;
+};
+
+/* Each after VOICE; its line counted from its own first, 1. */
+static const Refusal refusals[] = {
+    { "a parameter with no default left unbound",
+      "node v voice { note = ionode->note; };\n",
+      "`v' leaves `trigger' unbound", 1 },
+    { "a binding to no parameter, with the template's list",
+      "node v voice { note = 1; trigger = 1; level = 1; };\n",
+      "template `voice' has no parameter `level' (its parameters: note, trigger, "
+      "attack)", 1 },
+    { "a misspelled parameter, with the nearest",
+      "node v voice { note = 1; triger = 1; };\n",
+      "has no parameter `triger'; did you mean 'trigger'?", 1 },
+    { "a misspelled port, with the nearest and the list",
+      "node v voice { note = 1; trigger = 1; };\n"
+      "node g math::mul { in0 = v->plya; };\n",
+      "has no port `plya'; did you mean 'play'? (its ports: out, loud, hz, play)", 2 },
+    { "a field of a port that is not one",
+      "template t { node m math::mul { in0 = 1; }; port o = m->out;\n"
+      "             port p.units = \"Hz\"; };\n",
+      "gives fields to `p', which is not one of its ports", 2 },
+    { "a port field there is not",
+      "template t { node m math::mul { in0 = 1; }; port o = m->out;\n"
+      "             port o.color = 1; };\n",
+      "a port's fields are units, min, max and description", 2 },
+    { "a port that does not exist",
+      "node v voice { note = 1; trigger = 1; };\n"
+      "node g math::mul { in0 = v->nope; };\n",
+      "template `voice' has no port `nope'", 2 },
+    { "a use named like a node",
+      "node v voice { note = 1; trigger = 1; };\n"
+      "node v math::mul { in0 = 1; };\n",
+      "`v' is already", 2 },
+    { "a use as an array",
+      "node v[2] voice { note = 1; trigger = 1; };\n",
+      "a use of a template is not an array", 1 },
+    { "`[]' in a binding",
+      "node v voice { note = ionode->in[]; trigger = 1; };\n",
+      "`[]'", 1 },
+    { "a string bound",
+      "node v voice { note = \"x\"; trigger = 1; };\n",
+      "a string", 1 },
+    { "a use before its template",
+      "node v later { x = 1; };\n"
+      "template later { @x; node m math::mul { in0 = @x; }; port o = m->out; };\n",
+      "before it is defined", 1 },
+    { "a template defined twice",
+      "template voice { @x; node m math::mul { in0 = @x; }; port o = m->out; };\n",
+      "already defined", 1 },
+    { "no template by that name",
+      "node v nothing { x = 1; };\n",
+      "no template called `nothing'", 1 },
+    { "an outside name in a template",
+      "template t { node m math::mul { in0 = ionode->note; }; port o = m->out; };\n",
+      "`ionode' is outside template `t'", 1 },
+    { "a control not its own in a template",
+      "template t { node m math::mul { in0 = @cutoff; }; port o = m->out; };\n",
+      "`@cutoff' is not a parameter of template `t'", 1 },
+    { "a node with no plugin in a template",
+      "template t { node io2 { channels = 1; }; };\n",
+      "a node with no plugin", 1 },
+    { "a template using a template",
+      "template t { node v voice { note = 1; trigger = 1; }; };\n",
+      "a template cannot use a template", 1 },
+    { "something else in a template",
+      "template t { name \"x\"; };\n",
+      "a template holds parameters, nodes, ports and its description and tags", 1 },
+    { "a unit after a parameter",
+      "template t { @a; node m math::mul { in0 = @a ms; }; port o = m->out; };\n",
+      "a unit after `@a'", 1 },
+    { "a chain of ports that comes back to itself",
+      "template t { @x; node m math::mul { in0 = 1; }; port o = @x * 2; };\n"
+      "node c t { x = c->o; };\n",
+      "comes back to itself", 2 },
+    { "two templates' knobs of one name that differ",
+      "template t { @attack = 9 ms; node m math::mul { in0 = @attack; };\n"
+      "             port o = m->out; };\n"
+      "node v voice { note = 1; trigger = 1; };\n"
+      "node w t { };\n",
+      "`@attack' is declared differently", 4 },
+    { "a parameter declared twice",
+      "template t { @x; @x; node m math::mul { in0 = @x; }; port o = m->out; };\n",
+      "`@x' is declared twice", 1 },
+    { "a node named `port'",
+      "node port math::mul { in0 = 1; };\n",
+      "`port' is a word of the language", 1 },
+    { "a port that reads nothing",
+      "template t { node m math::mul { in0 = 1; }; port o = ; };\n",
+      "port `o' reads nothing", 1 },
+    { "a template with no `;' after it",
+      "template t { node m math::mul { in0 = 1; }; port o = m->out; }\n"
+      "@gain = 0.5;\n",
+      "a template ends with `};'", 1 },
+    { "a template that does not close",
+      "template t { node m math::mul { in0 = 1; };\n",
+      "does not close", 1 },
+    { "`%' after a parameter",
+      "template t { @k; node m math::mul { in0 = @k % 3; }; port o = m->out; };\n",
+      "a unit after `@k'", 1 },
+    { "a default that is not a number",
+      "template t { @y = m->out; node m math::mul { in0 = @y; }; port o = m->out; };\n",
+      "a parameter's default is a number", 1 },
+    { "a use named as the io node",
+      "node v voice { note = 1; trigger = 1; };\nio v;\n",
+      "`v' is a use of a template, not the io node", 2 },
+    { "a misspelled template, with the nearest",
+      "node v vioce { note = 1; };\n",
+      "no template called `vioce'; did you mean 'voice'?", 1 },
+    { "a misspelled parameter inside a template, with the nearest",
+      "template t { @attack = 1; node m math::mul { in0 = @atack; }; port o = m->out; };\n",
+      "`@atack' is not a parameter of template `t'; did you mean 'attack'?", 1 },
+    { "a field that is not set",
+      "template t { @x = 1; @x.label; node m math::mul { in0 = @x; }; port o = m->out; };\n",
+      "a parameter's field is `@x.label = value;'", 1 },
+    { "an error in an expansion names the use",
+      "node v voice { note = 1; trigger = 1; attack = 5 + ; };\n",
+      "in `v', a use of template `voice'", 1 },
+};
+
+static void
+refusalsSay (void)
+{
+    for (const Refusal &r : refusals)
+    {
+        const string head = string("name \"t\";") + VOICE;
+        const int base = (int)std::count(head.begin(), head.end(), '\n');
+        const string text = head + r.text +
+                            "node ionode { channels = 1; out0 = 0; };\nio ionode;\n";
+        vector<thLexToken> tokens;
+        vector<std::pair<int, string>> said;
+
+        thLexString(text, tokens);
+
+        const bool parsed = thDspCheck(tokens, [&](int line, const string &msg) {
+            said.push_back(std::make_pair(line, msg));
+        });
+        bool found = false;
+        string all;
+
+        for (const auto &s : said)
+        {
+            found = found || (s.second.find(r.says) != string::npos && s.first == base + r.line);
+            all += "line " + std::to_string(s.first) + ": " + s.second + "; ";
+        }
+
+        report(!parsed && found, string("refused: ") + r.what,
+               found ? "" : "want line " + std::to_string(base + r.line) + " `" + r.says +
+                            "', got " + (all.empty() ? "nothing" : all));
+    }
+}
+
+typedef vector<thLexToken> Tokens;
+
+static bool
+punct (const thLexToken &t, const char *p)
+{
+    return t.kind == thLexToken::PUNCT && t.text == p;
+}
+
+/* Each top-level statement's [b, e). */
+static vector<std::pair<size_t, size_t> >
+statementsOf (const Tokens &t)
+{
+    vector<std::pair<size_t, size_t> > out;
+    int depth = 0;
+    size_t b = 0;
+
+    for (size_t k = 0; k < t.size() && t[k].kind != thLexToken::END; k++)
+    {
+        if (punct(t[k], "{"))
+            depth++;
+        else if (punct(t[k], "}"))
+            depth--;
+        else if (punct(t[k], ";") && depth == 0)
+        {
+            out.push_back(std::make_pair(b, k + 1));
+            b = k + 1;
+        }
+    }
+
+    return out;
+}
+
+/* A patch's top-level node names, arrays' too. */
+static std::set<string>
+nodeNames (const Tokens &t)
+{
+    std::set<string> names;
+
+    for (const auto &st : statementsOf(t))
+        if (t[st.first].kind == thLexToken::WORD && t[st.first].text == "node" &&
+            st.first + 1 < st.second)
+            names.insert(t[st.first + 1].text);
+
+    return names;
+}
+
+/* Every node renamed, its name written backwards, so the order names sort
+   in changes too. */
+static string
+renamed (const Tokens &t)
+{
+    const std::set<string> names = nodeNames(t);
+    Tokens out(t);
+
+    for (size_t k = 0; k < out.size(); k++)
+    {
+        if (out[k].kind != thLexToken::WORD || !names.count(out[k].text))
+            continue;
+
+        const bool named = k > 0 && out[k - 1].kind == thLexToken::WORD &&
+                           (out[k - 1].text == "node" || out[k - 1].text == "io");
+        const bool read = k + 1 < out.size() &&
+                          (punct(out[k + 1], "->") || punct(out[k + 1], "["));
+
+        if (named || read)
+            out[k].text = "r_" + string(out[k].text.rbegin(), out[k].text.rend());
+    }
+
+    return dspSpell(out, false);
+}
+
+/* `pick' pulled out of `t' into a template, used once as `xt'; empty if
+   the pieces cannot go into one. With `knobs', each control the pieces
+   read goes into the template with them, its declaration the knob's, and
+   the use leaves it unbound; else each is bound to the patch's. */
+static string
+extracted (const Tokens &t, const std::set<string> &pick, bool knobs)
+{
+    const auto sts = statementsOf(t);
+    vector<string> params;
+    std::map<string, string> bindOf;      /* binding text -> parameter      */
+    vector<std::pair<string, Tokens> > binds;
+    vector<std::pair<string, Tokens> > ports;
+    std::map<string, string> portOf;      /* `X->a' -> port                 */
+    Tokens body, rest;
+    bool placed = false;
+    string use = "xt";
+
+    while (nodeNames(t).count(use))
+        use += "x";
+
+    const auto bind = [&](const Tokens &v, const string &name) {
+        string key;
+
+        for (const thLexToken &x : v)
+            key += x.text + " ";
+        if (!bindOf.count(key))
+        {
+            bindOf[key] = name;
+            binds.push_back(std::make_pair(name, v));
+        }
+        return bindOf[key];
+    };
+
+    for (const auto &st : sts)
+    {
+        const bool mine = t[st.first].text == "node" && st.first + 1 < st.second &&
+                          pick.count(t[st.first + 1].text);
+
+        for (size_t k = st.first; k < st.second; k++)
+        {
+            const thLexToken &x = t[k];
+
+            if (mine)
+            {
+                if (punct(x, "@") && k + 1 < st.second &&
+                    t[k + 1].kind == thLexToken::WORD)
+                {
+                    const string c = t[k + 1].text;
+
+                    if (k + 2 < st.second && t[k + 2].kind == thLexToken::WORD &&
+                        (t[k + 2].text == "ms" || thUnitWord(t[k + 2].text)))
+                        return "";
+
+                    Tokens v(t.begin() + k, t.begin() + k + 2);
+                    const string p = bind(v, c);
+
+                    body.push_back(x);
+                    body.push_back(t[k + 1]);
+                    body.back().text = p;
+                    k++;
+                    continue;
+                }
+
+                /* A read of a node outside: a binding. */
+                size_t span = 0;
+
+                if (x.kind == thLexToken::WORD && k + 2 < st.second &&
+                    punct(t[k + 1], "->") && !pick.count(x.text))
+                    span = 3;
+                else if (x.kind == thLexToken::WORD && k + 5 < st.second &&
+                         punct(t[k + 1], "[") && punct(t[k + 4], "->"))
+                    span = 6;
+
+                if (span)
+                {
+                    Tokens v(t.begin() + k, t.begin() + k + span);
+                    thLexToken at = x, ref = x;
+                    const string p = bind(v, "read" + std::to_string(binds.size()) + "_x");
+
+                    at.kind = thLexToken::PUNCT;
+                    at.text = "@";
+                    ref.text = p;
+                    body.push_back(at);
+                    body.push_back(ref);
+                    k += span - 1;
+                    continue;
+                }
+
+                body.push_back(x);
+                continue;
+            }
+
+            /* A read of a picked node from outside: a port. */
+            if (x.kind == thLexToken::WORD && pick.count(x.text) && k + 2 < st.second &&
+                punct(t[k + 1], "->") && !(k > 0 && t[k - 1].text == "node"))
+            {
+                const string key = x.text + "->" + t[k + 2].text;
+
+                if (!portOf.count(key))
+                {
+                    portOf[key] = "p" + std::to_string(ports.size());
+                    ports.push_back(std::make_pair(portOf[key],
+                                                   Tokens(t.begin() + k, t.begin() + k + 3)));
+                }
+
+                thLexToken u = x, port = t[k + 2];
+
+                u.text = use;
+                port.text = portOf[key];
+                rest.push_back(u);
+                rest.push_back(t[k + 1]);
+                rest.push_back(port);
+                k += 2;
+                continue;
+            }
+
+            rest.push_back(x);
+        }
+
+        if (mine && !placed)
+        {
+            placed = true;
+            thLexToken mark;
+
+            mark.kind = thLexToken::WORD;
+            mark.text = "\x01use";
+            rest.push_back(mark);
+        }
+    }
+
+    /* A control's declaration, `@c = ...;' and `@c.f = ...;', as statements. */
+    std::map<string, vector<Tokens> > declared;
+
+    for (const auto &st : sts)
+        if (punct(t[st.first], "@") && st.first + 1 < st.second)
+            declared[t[st.first + 1].text].push_back(
+                Tokens(t.begin() + st.first, t.begin() + st.second));
+
+    std::set<string> moved;
+
+    if (knobs)
+        for (const auto &b : binds)
+            if (b.second.size() == 2 && punct(b.second[0], "@") &&
+                b.second[1].text == b.first && declared.count(b.first) &&
+                punct(declared[b.first][0][2], "="))
+                moved.insert(b.first);
+
+    string tpl = "template xt_t {\n";
+
+    for (const auto &b : binds)
+        if (moved.count(b.first))
+            for (const Tokens &d : declared[b.first])
+                tpl += dspSpell(d, false);
+        else
+            tpl += "@" + b.first + ";\n";
+    tpl += dspSpell(body, false);
+    for (const auto &p : ports)
+        tpl += "port " + p.first + " = " + dspSpell(p.second, false) + ";\n";
+    tpl += "};\n";
+
+    string u = "node " + use + " xt_t {\n";
+
+    for (const auto &b : binds)
+    {
+        if (moved.count(b.first))
+            continue;
+
+        string v = dspSpell(b.second, false);
+
+        v.pop_back();
+        u += b.first + " = " + v + ";\n";
+    }
+    u += "};\n";
+
+    /* The moved controls' own lines go with them. */
+    Tokens kept;
+
+    for (size_t k = 0; k < rest.size();)
+    {
+        size_t e = k;
+
+        while (e < rest.size() && !punct(rest[e], ";") && !(rest[e].text == "\x01use"))
+            e++;
+        if (e < rest.size() && punct(rest[e], ";"))
+            e++;
+        if (!(punct(rest[k], "@") && k + 1 < rest.size() && moved.count(rest[k + 1].text) &&
+              (k == 0 || punct(rest[k - 1], ";") || punct(rest[k - 1], "}"))))
+            kept.insert(kept.end(), rest.begin() + k, rest.begin() + std::max(e, k + 1));
+        k = std::max(e, k + 1);
+    }
+
+    string out = dspSpell(kept, false);
+    const size_t at = out.find("\x01use");
+
+    if (at == string::npos)
+        return "";
+
+    return tpl + out.substr(0, at) + u + out.substr(at + 4);
+}
+
+static bool
+readText (const char *file, string &out)
+{
+    std::ifstream in(file, std::ios::binary);
+    std::ostringstream text;
+
+    text << in.rdbuf();
+    out = text.str();
+
+    return in.good() || in.eof();
+}
+
+static bool
+isEffect (const string &plugins, const string &text)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    thSynthTree *tree = synth.parseTreeText("templatecheck.dsp", text);
+    const bool effect = tree == NULL || tree->takesInput();
+
+    delete tree;
+
+    return effect;
+}
+
+/* The corpus: renaming and extraction against each file as written. */
+static void
+corpus (const string &plugins, int argc, char **argv, int first)
+{
+    int files = 0, extractions = 0, skipped = 0;
+
+    for (int i = first; i < argc; i++)
+    {
+        string text;
+        Tokens tokens;
+        uint64_t want = 0, got = 0;
+
+        if (!readText(argv[i], text) || !thLexString(text, tokens) ||
+            isEffect(plugins, text) || !render(plugins, text, want))
+            continue;
+
+        files++;
+
+        const string spelled = dspSpell(tokens, false);
+        const string ownControls = controls(plugins, text);
+
+        if (!render(plugins, spelled, got) || got != want)
+        {
+            report(false, string(argv[i]) + ": written back out", "plays differently");
+            continue;
+        }
+
+        const string r = renamed(tokens);
+
+        if (!render(plugins, r, got) || got != want)
+            report(false, string(argv[i]) + ": every node renamed", "plays differently");
+        else if (controls(plugins, r) != ownControls)
+            report(false, string(argv[i]) + ": every node renamed",
+                   "shows differently:\n" + controls(plugins, r) + "  against\n" +
+                   ownControls);
+
+        /* Candidates: plugin nodes outside arrays, with no `[' of their own. */
+        const auto sts = statementsOf(tokens);
+        vector<string> nodes;
+        std::map<string, std::set<string> > near;
+
+        for (const auto &st : sts)
+        {
+            if (tokens[st.first].text != "node" || st.first + 3 >= st.second ||
+                punct(tokens[st.first + 2], "[") || punct(tokens[st.first + 2], "{"))
+                continue;
+
+            bool bracket = false;
+
+            for (size_t k = st.first; k < st.second; k++)
+                bracket = bracket || punct(tokens[k], "[");
+            if (!bracket)
+                nodes.push_back(tokens[st.first + 1].text);
+        }
+
+        for (const auto &st : sts)
+            if (tokens[st.first].text == "node" && st.first + 1 < st.second)
+                for (size_t k = st.first; k + 1 < st.second; k++)
+                    if (tokens[k].kind == thLexToken::WORD && punct(tokens[k + 1], "->"))
+                    {
+                        near[tokens[st.first + 1].text].insert(tokens[k].text);
+                        near[tokens[k].text].insert(tokens[st.first + 1].text);
+                    }
+
+        if (nodes.empty())
+            continue;
+
+        std::mt19937 dice((uint32_t)std::hash<string>()(argv[i]));
+
+        for (int n = 0; n < 4; n++)
+        {
+            std::set<string> pick;
+            const size_t size = 1 + dice() % 4;
+
+            pick.insert(nodes[dice() % nodes.size()]);
+            for (int tries = 0; pick.size() < size && tries < 20; tries++)
+            {
+                vector<string> grow;
+
+                for (const string &p : pick)
+                    for (const string &q : near[p])
+                        if (!pick.count(q) &&
+                            std::find(nodes.begin(), nodes.end(), q) != nodes.end())
+                            grow.push_back(q);
+                if (grow.empty())
+                    break;
+                pick.insert(grow[dice() % grow.size()]);
+            }
+
+            const string x = extracted(tokens, pick, n % 2 == 1);
+
+            if (x.empty())
+            {
+                skipped++;
+                continue;
+            }
+
+            extractions++;
+
+            string names;
+
+            for (const string &p : pick)
+                names += " " + p;
+
+            if (!render(plugins, x, got) || got != want ||
+                controls(plugins, x) != ownControls ||
+                graph(plugins, x, "xt.") != graph(plugins, text))
+                report(false, string(argv[i]) + ": pulled into a template:" + names,
+                       "plays or shows differently\n" + x);
+        }
+    }
+
+    report(files > 0 && extractions > 0, "the corpus",
+           std::to_string(files) + " patches renamed, " + std::to_string(extractions) +
+           " extractions, " + std::to_string(skipped) + " skipped");
+}
+
+static const char *const LFO = R"(
+template lfo {
+    @depth = 0.5;
+    @depth.widget = 1;
+    @depth.min = 0;
+    @depth.max = 1;
+    @depth.label = "Depth";
+    @rate = 5;
+    @rate.widget = 1;
+    @rate.min = 0.1;
+    @rate.max = 20;
+    @rate.label = "Rate";
+    node w osc::simple { freq = @rate; amp = @depth; waveform = 0; };
+    node d math::mul { in0 = w->out; in1 = 1; };
+    port o = d->out;
+};
+)";
+
+static const char *const EDITED = R"(
+@attack = 50 ms;
+@attack.label = "Atk";
+@gain = 0.5;
+@gain.widget = 1;
+@gain.min = 0;
+@gain.max = 1;
+@gain.label = "Gain";
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+node m lfo { };
+node g math::mul { in0 = v->out; in1 = @gain; };
+node h math::add { in0 = g->out; in1 = m->o; };
+node env math::mul { in0 = h->out; in1 = 1; };
+node ionode { channels = 1; out0 = env->out; play = v->play; };
+io ionode;
+)";
+
+/* The lines of graph() for the nodes inside uses. */
+static string
+inner (const string &g)
+{
+    std::istringstream in(g);
+    string line, out;
+
+    while (std::getline(in, line))
+        if (line.compare(0, 2, "v_") == 0 || line.compare(0, 2, "m_") == 0)
+            out += line + "\n";
+
+    return out;
+}
+
+/* Every edit the editor makes, at everything a patch with templates has
+   a name for and some things it has not: either refused with no byte
+   changed, or the templates as they were, byte for byte, the patch still
+   loading, and no use's nodes changed but by an edit of the use. */
+/* EDITED with VOICE and LFO written out by hand, laid out as a patch is,
+   so the editor reads it as it reads any. */
+static const char *const EDITED_TWIN = R"(name "e";
+@attack = 50 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Atk";
+@gain = 0.5;
+@gain.widget = 1;
+@gain.min = 0;
+@gain.max = 1;
+@gain.label = "Gain";
+@depth = 0.5;
+@depth.widget = 1;
+@depth.min = 0;
+@depth.max = 1;
+@depth.label = "Depth";
+@rate = 5;
+@rate.widget = 1;
+@rate.min = 0.1;
+@rate.max = 20;
+@rate.label = "Rate";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+node m_w osc::simple { freq = @rate; amp = @depth; waveform = 0; };
+node m_d math::mul { in0 = m_w->out; in1 = 1; };
+node g math::mul { in0 = v_amp->out; in1 = @gain; };
+node h math::add { in0 = g->out; in1 = m_d->out; };
+node env math::mul { in0 = h->out; in1 = 1; };
+node ionode { channels = 1; out0 = env->out; play = v_env->play; };
+io ionode;
+)";
+
+static void
+editsStayOut (const string &plugins, const string &layout, const string &base,
+              const vector<string> &blocks)
+{
+    const string before = graph(plugins, base);
+    const string twin = EDITED_TWIN;
+
+    report(graph(plugins, twin) == before, layout + "the editor's twin is the patch",
+           graph(plugins, twin) + "  against\n" + before);
+    const vector<string> nodes = { "g", "h", "v", "m", "ionode", "v.env", "env",
+                                   "freq", "d", "zz" };
+    const vector<string> args = { "in0", "in1", "note", "trigger", "a", "out0",
+                                  "depth", "attack" };
+    const vector<string> knobs = { "attack", "gain", "depth", "note", "trigger", "zz" };
+    typedef std::function<NodeEdit::Result (string &, string &)> Edit;
+    vector<std::pair<string, Edit> > edits;
+    int refused = 0, written = 0;
+
+    for (const string &n : nodes)
+    {
+        for (const string &a : args)
+        {
+            const string at = n + "." + a;
+
+            edits.push_back({ "setValue " + at, [=](string &s, string &w) {
+                return NodeEdit::Text::setValue(s, n, a, 0.25, w); } });
+            edits.push_back({ "connect " + at + " to g->out", [=](string &s, string &w) {
+                return NodeEdit::Text::connect(s, n, a, "g", "out", w); } });
+            edits.push_back({ "connect " + at + " to v->out", [=](string &s, string &w) {
+                return NodeEdit::Text::connect(s, n, a, "v", "out", w); } });
+            edits.push_back({ "connect " + at + " to v.amp->out", [=](string &s, string &w) {
+                return NodeEdit::Text::connect(s, n, a, "v.amp", "out", w); } });
+            edits.push_back({ "connectControl " + at, [=](string &s, string &w) {
+                return NodeEdit::Text::connectControl(s, n, a, "gain", w); } });
+            edits.push_back({ "disconnect " + at, [=](string &s, string &w) {
+                return NodeEdit::Text::disconnect(s, n, a, 0, w); } });
+            edits.push_back({ "setExpression " + at, [=](string &s, string &w) {
+                return NodeEdit::Text::setExpression(s, n, a, "1 + 2", w); } });
+        }
+
+        edits.push_back({ "removeNode " + n, [=](string &s, string &w) {
+            int removed = 0;
+            return NodeEdit::Text::removeNode(s, n, removed, w); } });
+        for (const string &to : { "zz", "env", "w" })
+            edits.push_back({ "renameNode " + n + " to " + to, [=](string &s, string &w) {
+                return NodeEdit::Text::renameNode(s, n, to, w); } });
+        edits.push_back({ "addNode " + n, [=](string &s, string &w) {
+            return NodeEdit::Text::addNode(s, n, "math::mul", w); } });
+    }
+
+    for (const string &k : knobs)
+    {
+        edits.push_back({ "setChanArg " + k, [=](string &s, string &w) {
+            return NodeEdit::Text::setChanArg(s, k, 0.3, w); } });
+        edits.push_back({ "setControlMeta " + k, [=](string &s, string &w) {
+            return NodeEdit::Text::setControlMeta(s, k, 0, 2, "Lab", "", w); } });
+        edits.push_back({ "removeControl " + k, [=](string &s, string &w) {
+            int removed = 0;
+            return NodeEdit::Text::removeControl(s, k, removed, w); } });
+        edits.push_back({ "renameControl " + k, [=](string &s, string &w) {
+            return NodeEdit::Text::renameControl(s, k, "zz2", w); } });
+        edits.push_back({ "addControl " + k, [=](string &s, string &w) {
+            return NodeEdit::Text::addControl(s, k, 0.5, 0, 1, "K", "", w); } });
+    }
+    edits.push_back({ "setInfo name", [](string &s, string &w) {
+        return NodeEdit::Text::setInfo(s, "name", "x", w); } });
+
+    for (const auto &e : edits)
+    {
+        string text = base, why;
+
+        const NodeEdit::Result r = e.second(text, why);
+
+        /* The same edit on the twin, for what the templates do not touch:
+           the patch's own nodes and controls, from its own nodes. */
+        const bool own = e.first.find(" v") == string::npos &&
+                         e.first.find(" m") == string::npos &&
+                         e.first.find("attack") == string::npos &&
+                         e.first.find("depth") == string::npos &&
+                         e.first.find("rate") == string::npos &&
+                         e.first.find("v->") == string::npos &&
+                         e.first.find("v.amp") == string::npos &&
+                         e.first.find("to w") == string::npos &&
+                         e.first.find("to env") == string::npos &&
+                         e.first.find("addNode freq") == string::npos &&
+                         e.first.find("addNode d") == string::npos &&
+                         e.first.find("addNode env") == string::npos;
+
+        if (own)
+        {
+            string other = twin, whyOther;
+            const NodeEdit::Result o = e.second(other, whyOther);
+
+            if ((o == NodeEdit::OK) != (r == NodeEdit::OK) ||
+                (r == NodeEdit::OK && graph(plugins, other) != graph(plugins, text)))
+                report(false, layout + "edit: " + e.first,
+                       r != NodeEdit::OK ? "refused, where the twin writes it: " + why
+                       : o != NodeEdit::OK ? "written, where the twin refuses it"
+                       : "written otherwise than on the twin");
+        }
+
+        if (r != NodeEdit::OK)
+        {
+            refused++;
+            if (text != base)
+                report(false, layout + "edit: " + e.first, "refused, and changed the file");
+            continue;
+        }
+
+        written++;
+
+        bool templates = true;
+
+        for (const string &b : blocks)
+            templates = templates && text.find(b) != string::npos;
+        string after = graph(plugins, text);
+
+        /* A rename renames what bindings read, so it is undone here before
+           the uses' nodes are compared. */
+        for (const string &n : nodes)
+            for (const string &to : { "zz", "env", "w" })
+                if (e.first == "renameNode " + n + " to " + to)
+                {
+                    string was = n;
+
+                    std::replace(was.begin(), was.end(), '.', '_');
+                    for (size_t at = 0;
+                         (at = after.find("=" + to + "->", at)) != string::npos;
+                         at += was.size())
+                        after.replace(at + 1, to.size(), was);
+                }
+        const bool ofUse = e.first.find(" v.") != string::npos ||
+                           e.first.find(" v ") != string::npos ||
+                           e.first.find(" m.") != string::npos ||
+                           e.first.find(" m ") != string::npos ||
+                           e.first.compare(0, 13, "removeNode v") == 0 ||
+                           e.first.compare(0, 13, "removeNode m") == 0;
+
+        /* Without its io node no patch loads, templates or not. */
+        const bool io = e.first == "removeNode ionode";
+        const bool loads = after.compare(0, 4, "(doe") != 0;
+
+        if (!templates || (!io && !loads) ||
+            (!io && !ofUse && inner(after) != inner(before)))
+            report(false, layout + "edit: " + e.first,
+                   !templates ? "wrote into a template"
+                   : after.compare(0, 4, "(doe") == 0 ? "the patch no longer loads"
+                   : "changed a use's nodes:\n" + inner(after) + "  against\n" + inner(before));
+    }
+
+    report(written > 0 && refused > 0, layout + "every edit stays out of the templates",
+           std::to_string(written) + " written, " + std::to_string(refused) + " refused");
+}
+
+static void
+editsStayOut (const string &plugins)
+{
+    const string top = string("name \"e\";\n") + VOICE + LFO + EDITED;
+    const string edited = EDITED, lfo = LFO;
+    const size_t mid = edited.find("node m lfo");
+    const string middle = string("name \"e\";\n") + VOICE + edited.substr(0, mid) +
+                          "# the lfo, here\n" + lfo.substr(1) + edited.substr(mid);
+    string crlf;
+
+    for (char c : top)
+        crlf += c == '\n' ? string("\r\n") : string(1, c);
+
+    string voiceCrlf, lfoCrlf;
+
+    for (char c : string(VOICE))
+        voiceCrlf += c == '\n' ? string("\r\n") : string(1, c);
+    for (char c : string(LFO))
+        lfoCrlf += c == '\n' ? string("\r\n") : string(1, c);
+
+    editsStayOut(plugins, "", top, { VOICE, LFO });
+    editsStayOut(plugins, "a template mid-file: ", middle, { VOICE, lfo.substr(1) });
+    editsStayOut(plugins, "CRLF: ", crlf, { voiceCrlf, lfoCrlf });
+
+    /* A slider on a template's knob the patch has no line for: the patch
+       gets one, before its first node, the template keeps its own, and the
+       control its fields. */
+    string text = top, why;
+    NodeEdit::Result r = NodeEdit::Text::setChanArg(text, "depth", 0.3, why);
+    const string shown = controls(plugins, text);
+    const size_t line = text.find("@depth = 0.3;\n");
+
+    report(r == NodeEdit::OK && text.find(LFO) != string::npos &&
+           shown.find("depth = 0.3 [0, 1] label 'Depth'") != string::npos &&
+           line != string::npos && line < text.find("node v voice") &&
+           line > text.find(LFO),
+           "a template's knob moved is written to the patch, before its nodes",
+           r != NodeEdit::OK ? why : text);
+
+    /* A label changed: only the label is the patch's. */
+    text = top;
+    r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "Wobble", "", why);
+    report(r == NodeEdit::OK && text.find("@depth.label = \"Wobble\";") != string::npos &&
+           text.find("@depth = 0.5;\n@") == string::npos &&
+           std::count(text.begin(), text.end(), '@') ==
+               std::count(top.begin(), top.end(), '@') + 1,
+           "a template's knob relabeled writes the label alone", r != NodeEdit::OK ? why : text);
+
+    /* A name a knob has is not another control's to take. */
+    for (const auto &e : vector<std::pair<string, std::function<NodeEdit::Result (string &, string &)> > >{
+             { "renamed onto a knob's name", [](string &s, string &w) {
+                 return NodeEdit::Text::renameControl(s, "gain", "attack", w); } },
+             { "added with a knob's name", [](string &s, string &w) {
+                 return NodeEdit::Text::addControl(s, "depth", 0.5, 0, 1, "D", "", w); } } })
+    {
+        text = top;
+        r = e.second(text, why);
+        report(r == NodeEdit::REFUSED && text == top, "a control " + e.first + " is refused",
+               r == NodeEdit::OK ? "written" : "");
+    }
+
+    /* A template's parameter every use binds is no knob: the patch's own
+       control of its name is the patch's to rename. */
+    const string bound = string("name \"e\";\n") + LFO + R"(
+@depth = 0.25;
+@depth.widget = 1;
+@depth.min = 0;
+@depth.max = 1;
+node m lfo { depth = @depth; rate = 2; };
+node ionode { channels = 1; out0 = m->o; play = 1; };
+io ionode;
+)";
+    text = bound;
+    r = NodeEdit::Text::renameControl(text, "depth", "amount", why);
+    report(r == NodeEdit::OK && text.find("depth = @amount") != string::npos,
+           "a control named like a parameter every use binds is the patch's", why);
+
+    /* A patch with no name: its header goes above its templates. */
+    text = string(VOICE).substr(1) + EDITED;
+    r = NodeEdit::Text::setInfo(text, "name", "x", why);
+    report(r == NodeEdit::OK && text.find("name \"x\";") < text.find("template voice"),
+           "a header added goes above the templates", r != NodeEdit::OK ? why : text);
+}
+
+/* Docs change nothing a patch plays or shows, and the catalog says them. */
+static void
+docsSay (const string &plugins)
+{
+    const string documented = R"(name "t";
+template voice {
+    description "A plain voice: a sawtooth under an envelope.";
+    tags "voice, plain";
+    @note;
+    @note.description = "The key, as MIDI";
+    @trigger;
+    @attack = 5 ms;
+    @attack.widget = 1;
+    @attack.min = 1 ms;
+    @attack.max = 1000 ms;
+    @attack.label = "Attack";
+    @attack.description = "How long the envelope takes to rise";
+    node freq misc::midi2freq { note = @note; };
+    node osc osc::simple { freq = freq->out; waveform = 1; };
+    node env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                         trigger = @trigger; };
+    node amp math::mul { in0 = osc->out; in1 = env->out; };
+    port out = amp->out;
+    port out.min = -1;
+    port out.max = 1;
+    port out.description = "The voice";
+    port hz = freq->out;
+    port hz.units = "Hz";
+    port play = env->play;
+};
+node a voice { note = ionode->note; trigger = ionode->trigger; };
+node b voice { note = ionode->note + 12; trigger = ionode->trigger; };
+node mix math::add { in0 = a->out; in1 = b->out; };
+node ionode { channels = 1; out0 = mix->out; play = a->play; };
+io ionode;
+)";
+    string plain = documented;
+
+    for (const char *docs : { "    description \"A plain voice: a sawtooth under an envelope.\";\n",
+                              "    tags \"voice, plain\";\n",
+                              "    @note.description = \"The key, as MIDI\";\n",
+                              "    @attack.description = \"How long the envelope takes to rise\";\n",
+                              "    port out.min = -1;\n", "    port out.max = 1;\n",
+                              "    port out.description = \"The voice\";\n",
+                              "    port hz.units = \"Hz\";\n" })
+    {
+        const size_t at = plain.find(docs);
+
+        if (at != string::npos)
+            plain.erase(at, strlen(docs));
+    }
+
+    uint64_t a = 0, b = 0;
+    const bool same = render(plugins, documented, a) && render(plugins, plain, b) &&
+                      a == b && controls(plugins, documented) == controls(plugins, plain) &&
+                      graph(plugins, documented) == graph(plugins, plain) &&
+                      plain != documented;
+
+    report(same, "a template's docs change nothing it plays or shows", "");
+
+    vector<thLexToken> tokens;
+    string json, why;
+    thLexToken bad;
+
+    thLexString(documented, tokens);
+
+    const bool read = thTemplateCatalog(tokens, json, why, bad);
+    bool says = read;
+
+    for (const char *want : { "\"description\": \"A plain voice: a sawtooth under an envelope.\"",
+                              "\"tags\": \"voice, plain\"",
+                              "{ \"name\": \"note\", \"description\": \"The key, as MIDI\" }",
+                              "\"name\": \"attack\", \"default\": \"5 ms\"",
+                              "\"label\": \"Attack\"",
+                              "\"name\": \"hz\", \"reads\": \"freq -> out\", \"units\": \"Hz\"",
+                              "\"min\": \"-1\", \"max\": \"1\", \"description\": \"The voice\"",
+                              "\"shared\": { \"attack\": [\"a\", \"b\"] }" })
+        says = says && json.find(want) != string::npos;
+
+    report(says, "the catalog says a template's docs and its shared knobs",
+           read ? (says ? "" : json) : why);
+}
+
+/* What the panel and the chooser draw of a patch with templates: a knob
+   fed by a node inside a use headed by the node and the use; the header
+   the patch's, not a template's, and a template's node named like the io
+   node no sign of an effect. */
+static void
+namesShown (const string &plugins)
+{
+    const string base = string("name \"e\";\n") + VOICE + LFO + EDITED;
+    ArgPanel panel;
+    thPanel drawn;
+
+    /* The panel reads thSynth::instance(), the first synth made. */
+    parser(plugins).loadTreeText("templatecheck.dsp", base, 0, 100);
+    panel.setChannel(0);
+    panel.build(drawn);
+
+    const thPanelRow *depth = drawn.find("depth");
+
+    report(depth != NULL && depth->group == "w (m)",
+           "a knob a use's node feeds is headed by the node and the use",
+           depth == NULL ? "no row" : "headed '" + depth->group + "'");
+
+    /* An expression's node, `g.in0#1', is no use's. */
+    const string sums = R"(name "s";
+@a = 1;
+@a.widget = 1;
+@a.min = 0;
+@a.max = 2;
+@b = 1;
+@b.widget = 1;
+@b.min = 0;
+@b.max = 2;
+node g math::mul { in0 = @a * @b; in1 = 1; };
+node ionode { channels = 1; out0 = g->out; play = 1; };
+io ionode;
+)";
+    thPanel summed;
+
+    parser(plugins).loadTreeText("templatecheck.dsp", sums, 0, 100);
+    panel.build(summed);
+
+    const thPanelRow *a = summed.find("a");
+
+    report(a != NULL && a->group.find('#') != string::npos &&
+           a->group.find(" (") == string::npos,
+           "a knob an expression feeds is headed by the expression's node",
+           a == NULL ? "no row" : "headed '" + a->group + "'");
+
+    const string text = R"(name "outer";
+template t {
+    description "inner";
+    @x;
+    node ionode math::mul { in0 = @x; };
+    port o = ionode->out;
+};
+description "the patch's";
+node u t { x = 1; };
+node ionode { channels = 1; out0 = u->o; };
+io ionode;
+)";
+    DspCatalog cat;
+    const bool took = cat.take("t.dsp", text);
+    const DspCatalog::Entry *e = cat.find("t.dsp");
+
+    report(took && e != NULL && e->desc == "the patch's" && !e->isEffect,
+           "the chooser reads the patch's header, not a template's",
+           e == NULL ? "not read" : "description '" + e->desc + "', effect " +
+                                    std::to_string(e->isEffect));
+}
+
+/* A warning from a template's own line is said once for each use, naming
+   it: two uses are two places a misspelling plays as 0. */
+static void
+warningsSay (const string &plugins)
+{
+    const string text = R"(name "t";
+template t { @x; node m math::mul { in0 = @x; bogus = 1; }; port o = m->out; };
+node a t { x = 1; };
+node b t { x = 2; };
+node ionode { channels = 1; out0 = a->o; play = 1; };
+io ionode;
+)";
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    thSynthTree *tree = synth.parseTreeText("templatecheck.dsp", text);
+    int a = 0, b = 0;
+    string all;
+
+    for (const string &w : tree ? tree->warnings() : vector<string>())
+    {
+        a += w.find("bogus") != string::npos && w.find("in `a'") != string::npos;
+        b += w.find("bogus") != string::npos && w.find("in `b'") != string::npos;
+        all += w + "; ";
+    }
+    delete tree;
+
+    report(a == 1 && b == 1, "a warning in a template, once for each use, naming it",
+           a == 1 && b == 1 ? "" : all);
+}
+
+/* Every fixture's text, for the fuzz. */
+static vector<string>
+fixtures (void)
+{
+    vector<string> out;
+
+    for (const Twin &t : twins)
+        out.push_back(string("name \"t\";\n") + VOICE + t.templated);
+    for (const Refusal &r : refusals)
+        out.push_back(string("name \"t\";") + VOICE + r.text +
+                      "node ionode { channels = 1; out0 = 0; };\nio ionode;\n");
+    out.push_back(string("name \"e\";\n") + VOICE + LFO + EDITED);
+
+    return out;
+}
+
+static void
+fuzz (int n)
+{
+    std::mt19937 dice(17);
+    int read = 0, refused = 0, silent = 0;
+    string example;
+
+    for (const string &text : fixtures())
+    {
+        Tokens base;
+
+        thLexString(text, base);
+
+        for (int i = 0; i < n; i++)
+        {
+            Tokens t(base);
+
+            for (int m = 1 + dice() % 3; m > 0 && t.size() > 2; m--)
+            {
+                const size_t k = dice() % (t.size() - 1), j = dice() % (base.size() - 1);
+                size_t e = k;
+
+                switch (dice() % 5)
+                {
+                case 0: t.erase(t.begin() + k); break;
+                case 1: t.insert(t.begin() + k, t[k]); break;
+                case 2: if (k + 2 < t.size()) std::swap(t[k], t[k + 1]); break;
+                case 3: t[k] = base[j]; break;
+                case 4:
+                    /* A statement's tail, up to its `;'. */
+                    while (e + 1 < t.size() && !punct(t[e], ";"))
+                        e++;
+                    t.erase(t.begin() + k, t.begin() + e);
+                    break;
+                }
+            }
+
+            vector<string> said;
+            const bool ok = thDspCheck(t, [&](int, const string &msg) {
+                said.push_back(msg);
+            });
+
+            ok ? read++ : refused++;
+            if (!ok && said.empty())
+            {
+                silent++;
+                if (example.empty())
+                    example = dspSpell(t, false);
+            }
+
+            string json, why, spelled = dspSpell(t, false);
+            thLexToken bad;
+            std::map<string, vector<string> > shared;
+            vector<string> knobs;
+            int removed = 0;
+
+            thTemplateCatalog(t, json, why, bad);
+            thTemplateSharedKnobs(t, shared, why, bad);
+            thTemplateKnobs(t, knobs);
+            NodeEdit::Text::setValue(spelled, "g", "in0", 0.5, why);
+            NodeEdit::Text::removeNode(spelled, "v", removed, why);
+        }
+    }
+
+    report(silent == 0 && read > 0 && refused > 0, "mutated fixtures are read or refused "
+           "with a reason, and nothing falls over",
+           std::to_string(read) + " read, " + std::to_string(refused) + " refused" +
+           (silent ? ", " + std::to_string(silent) + " refused silently, as:\n" + example : ""));
+}
+
+int
+main (int argc, char *argv[])
+{
+    string plugins = PLUGIN_PATH;
+    bool sweep = false;
+    int first = argc, mutations = 0;
+
+    for (int i = 1; i < argc; i++)
+        if (!strcmp(argv[i], "-p") && i + 1 < argc)
+            plugins = argv[++i];
+        else if (!strcmp(argv[i], "--corpus"))
+            sweep = true;
+        else if (!strcmp(argv[i], "--fuzz") && i + 1 < argc)
+            mutations = atoi(argv[++i]);
+        else
+        {
+            first = i;
+            break;
+        }
+
+    if (plugins.back() != '/')
+        plugins += '/';
+
+    if (sweep)
+        corpus(plugins, argc, argv, first);
+    else if (mutations > 0)
+        fuzz(mutations);
+    else
+    {
+        twinsAgree(plugins);
+        refusalsSay();
+        warningsSay(plugins);
+        docsSay(plugins);
+        namesShown(plugins);
+        editsStayOut(plugins);
+    }
+
+    /* Its plugins clean up with it. */
+    for (auto &p : parsers)
+        delete p.second;
+
+    return failed;
+}

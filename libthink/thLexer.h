@@ -75,6 +75,8 @@ struct thLexToken
     int         col;    /* 1-based, in bytes from the start of `line'    */
     size_t      off;    /* where the token starts in the source          */
     size_t      end;    /* one past where it stops                       */
+    std::string within; /* set by templates: the use it was written out
+                           for, so an error in it can say which         */
 };
 
 /* Lexes `text' into `out', which is cleared first and always ends with an

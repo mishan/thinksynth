@@ -27,11 +27,14 @@
 #include <sys/stat.h>   /* stat, chmod -- writeText preserves the mode */
 #include <unistd.h>     /* access -- and refuses a read-only target */
 
+#include <algorithm>
 #include <fstream>
 #include <vector>
 
 #include "think.h"
 #include "thLexer.h"
+#include "thDspParser.h"
+#include "thTemplates.h"
 #include "thUnits.h"
 #include "NodeEdit.h"
 
@@ -940,6 +943,308 @@ static string joinLines (const vector<string> &lines, bool endsWithNewline)
     return all;
 }
 
+/* ---- templates ---------------------------------------------------------
+ *
+ * A template's block belongs to the template: an edit made from a patch
+ * never writes into one. Each edit below, in a file with templates, runs on
+ * the file with each block swapped for comment lines no scan matches -- so
+ * a patch node named like a template's, or a control like its parameter,
+ * finds only the patch's -- and the blocks are put back after. An edit that
+ * lost one or wrote it twice, or that leaves a file that read no longer
+ * reading, is refused and changes nothing.
+ */
+
+/* True if `source' reads, templates written out and the grammar's; else
+   what it said first. */
+static bool reads (const string &source, string &why)
+{
+    vector<thLexToken> t;
+
+    if (!thLexString(source, t))
+        return false;
+
+    string said;
+    const bool ok = thDspCheck(t, [&](int line, const string &msg) {
+        if (said.empty())
+            said = "line " + to_string(line) + ": " + msg;
+    });
+
+    why = said;
+
+    return ok;
+}
+
+/* Each top-level `template ... };' as [off, end). */
+static vector<pair<size_t, size_t> > templateSpans (const string &source)
+{
+    vector<pair<size_t, size_t> > spans;
+    vector<thLexToken> t;
+
+    if (source.find("template") == string::npos || !thLexString(source, t))
+        return spans;
+
+    int depth = 0;
+    bool start = true;
+
+    for (size_t k = 0; k < t.size() && t[k].kind != thLexToken::END; k++)
+    {
+        const bool punct = t[k].kind == thLexToken::PUNCT;
+
+        if (depth == 0 && start && t[k].kind == thLexToken::WORD &&
+            t[k].text == "template")
+        {
+            size_t e = k;
+            int d = 0;
+
+            for (; e < t.size() && t[e].kind != thLexToken::END; e++)
+                if (t[e].kind == thLexToken::PUNCT && t[e].text == "{")
+                    d++;
+                else if (t[e].kind == thLexToken::PUNCT && t[e].text == "}" &&
+                         --d == 0)
+                    break;
+            if (e + 1 < t.size() && t[e + 1].kind == thLexToken::PUNCT &&
+                t[e + 1].text == ";")
+                e++;
+            if (e >= t.size() || t[e].kind == thLexToken::END)
+                break;
+
+            spans.push_back(make_pair(t[k].off, t[e].end));
+            k = e;
+            start = true;
+            continue;
+        }
+
+        if (punct && t[k].text == "{")
+            depth++;
+        else if (punct && t[k].text == "}")
+            depth--;
+        start = depth == 0 && punct && t[k].text == ";";
+    }
+
+    return spans;
+}
+
+static string templateMark (size_t i, const string &block)
+{
+    string mark;
+    size_t line = 0;
+
+    mark = "#\x01" + to_string(i) + "." + to_string(line) + "\x01";
+    for (char c : block)
+        if (c == '\n')
+            mark += "\n#\x01" + to_string(i) + "." + to_string(++line) + "\x01";
+
+    return mark;
+}
+
+static bool hideTemplates (string &source, vector<string> &blocks, string &why)
+{
+    const vector<pair<size_t, size_t> > spans = templateSpans(source);
+
+    for (size_t i = 0; i < spans.size(); i++)
+    {
+        const size_t off = spans[i].first, end = spans[i].second;
+        size_t b = off, e = end;
+
+        while (b > 0 && (source[b - 1] == ' ' || source[b - 1] == '\t'))
+            b--;
+        while (e < source.size() &&
+               (source[e] == ' ' || source[e] == '\t' || source[e] == '\r'))
+            e++;
+
+        if ((b > 0 && source[b - 1] != '\n') ||
+            (e < source.size() && source[e] != '\n' && source[e] != '#'))
+        {
+            why = "a template shares its lines with other statements; the "
+                  "editor wants it on lines of its own";
+            return false;
+        }
+        blocks.push_back(source.substr(off, end - off));
+    }
+
+    for (size_t i = spans.size(); i-- > 0;)
+        source.replace(spans[i].first, spans[i].second - spans[i].first,
+                       templateMark(i, blocks[i]));
+
+    return true;
+}
+
+static bool showTemplates (string &source, const vector<string> &blocks)
+{
+    for (size_t i = 0; i < blocks.size(); i++)
+    {
+        const string mark = templateMark(i, blocks[i]);
+        const size_t at = source.find(mark);
+
+        if (at == string::npos || source.find(mark, at + 1) != string::npos)
+            return false;
+        source.replace(at, mark.size(), blocks[i]);
+    }
+
+    return true;
+}
+
+/* Each `@name ...;' statement the first template declaring `name' has,
+   its default and its fields as written; none if no template does. */
+static vector<string> knobLines (const vector<string> &blocks, const string &name)
+{
+    for (const string &block : blocks)
+    {
+        vector<thLexToken> t;
+        vector<string> lines;
+        bool value = false;
+
+        if (!thLexString(block, t))
+            continue;
+
+        for (size_t k = 0; k + 2 < t.size(); k++)
+            if (t[k].kind == thLexToken::PUNCT && t[k].text == "@" &&
+                t[k + 1].text == name && t[k + 2].kind == thLexToken::PUNCT &&
+                (t[k + 2].text == "=" || t[k + 2].text == ".") &&
+                (k == 0 || (t[k - 1].kind == thLexToken::PUNCT &&
+                            (t[k - 1].text == ";" || t[k - 1].text == "{"))))
+                for (size_t e = k + 2; e < t.size(); e++)
+                    if (t[e].kind == thLexToken::PUNCT && t[e].text == ";")
+                    {
+                        const string line = block.substr(t[k].off, t[e].end - t[k].off);
+
+                        /* A description is the template's docs, not a field
+                           a control takes. */
+                        if (line.find(".description") == string::npos)
+                            lines.push_back(line);
+                        value = value || t[k + 2].text == "=";
+                        break;
+                    }
+
+        if (value)
+            return lines;
+    }
+
+    return vector<string>();
+}
+
+/* Where a patch-level line goes in `work': before its first node, else
+   its `io' line, else at its end. */
+static size_t patchLineAt (const string &work)
+{
+    size_t at = 0;
+
+    for (size_t next; at < work.size(); at = next + 1)
+    {
+        next = work.find('\n', at);
+        if (next == string::npos)
+            next = work.size();
+
+        size_t c = at;
+
+        while (c < next && (work[c] == ' ' || work[c] == '\t'))
+            c++;
+        if (work.compare(c, 5, "node ") == 0 || work.compare(c, 3, "io ") == 0)
+            return at;
+    }
+
+    return work.size();
+}
+
+/* True if `name' is a knob a use leaves unbound: a control of the patch
+   whose declaration is a template's. */
+static bool knobOfTemplate (const string &source, const string &name)
+{
+    vector<thLexToken> t;
+    vector<string> knobs;
+
+    return !templateSpans(source).empty() && thLexString(source, t) &&
+           thTemplateKnobs(t, knobs) &&
+           std::find(knobs.begin(), knobs.end(), name) != knobs.end();
+}
+
+/* `edit' on `source' with its templates hidden. With `knob', a control the
+   patch has no line for but a template declares gets the template's
+   declaration copied in first, so the patch's own word has a line to go
+   on: a slider moved on a template's knob writes the patch, never the
+   template. */
+template <class Edit>
+static NodeEdit::Result inScope (string &source, string &why, Edit edit,
+                                 const string *knob = NULL)
+{
+    string work = source;
+    vector<string> blocks;
+
+    if (!hideTemplates(work, blocks, why))
+        return NodeEdit::REFUSED;
+
+    NodeEdit::Result r = edit(work);
+    vector<string> copied;
+
+    if (r == NodeEdit::NO_NODE && knob != NULL)
+    {
+        copied = knobLines(blocks, *knob);
+
+        string decl;
+
+        for (const string &line : copied)
+            decl += line + "\n";
+        if (!decl.empty())
+        {
+            work.insert(patchLineAt(work), decl);
+            r = edit(work);
+        }
+    }
+
+    /* The patch keeps of a knob's copied lines only what the edit changed:
+       a field it did not touch stays the template's. */
+    for (const string &line : copied)
+    {
+        const size_t at = work.find(line + "\n");
+
+        if (at != string::npos && (at == 0 || work[at - 1] == '\n'))
+            work.erase(at, line.size() + 1);
+    }
+
+    if (r != NodeEdit::OK)
+        return r;
+
+    string was;
+
+    if (!showTemplates(work, blocks))
+    {
+        why = "that edit would write into a template, which is edited where "
+              "it is defined";
+        return NodeEdit::REFUSED;
+    }
+
+    if (reads(source, was) && !reads(work, why))
+    {
+        why = "that edit would leave the patch not reading: " + why;
+        return NodeEdit::REFUSED;
+    }
+
+    source = work;
+
+    return NodeEdit::OK;
+}
+
+/* At the top of each edit of `source': in a file with templates, the edit
+   again in their scope. The masked file has none, so the edit's second
+   call runs as it always did. */
+#define IN_TEMPLATE_SCOPE(call) \
+    if (!templateSpans(source).empty()) \
+        return inScope(source, why, [&](string &source) { return call; })
+
+#define IN_TEMPLATE_SCOPE_KNOB(name, call) \
+    if (!templateSpans(source).empty()) \
+        return inScope(source, why, [&](string &source) { return call; }, &(name))
+
+#define IN_TEMPLATE_SCOPE_READ(call, refused) \
+    if (!templateSpans(source).empty()) \
+    { \
+        string masked = source, unused; \
+        vector<string> blocks; \
+        if (!hideTemplates(masked, blocks, unused)) \
+            return refused; \
+        return [&](const string &source) { return call; }(masked); \
+    }
+
 static bool readText (const string &filename, string &all)
 {
     ifstream in(filename.c_str(), ios::binary);
@@ -1155,6 +1460,7 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
                                      const string &arg, double value,
                                      const string &saved, string &why)
 {
+    IN_TEMPLATE_SCOPE(setValue(source, node, arg, value, saved, why));
     vector<string> was, lines;
     bool wasNewline = true, endsWithNewline = true;
     size_t wasOpen = 0, wasClose = 0, open = 0, close = 0;
@@ -1195,6 +1501,7 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
                                      const string &arg, double value,
                                      string &why)
 {
+    IN_TEMPLATE_SCOPE(setValue(source, node, arg, value, why));
     why.clear();
 
     if (node.empty() || arg.empty())
@@ -1407,6 +1714,7 @@ NodeEdit::Result NodeEdit::Text::connect (string &source, const string &node,
                                     const string &arg, const string &srcNode,
                                     const string &srcPort, string &why)
 {
+    IN_TEMPLATE_SCOPE(connect(source, node, arg, srcNode, srcPort, why));
     why.clear();
 
     /* No self-reference check here.
@@ -1433,6 +1741,7 @@ NodeEdit::Result NodeEdit::Text::connectControl (string &source, const string &n
                                            const string &arg,
                                            const string &control, string &why)
 {
+    IN_TEMPLATE_SCOPE(connectControl(source, node, arg, control, why));
     why.clear();
 
     if (control.empty())
@@ -1448,6 +1757,7 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
                                        const string &arg, double value,
                                        string &why)
 {
+    IN_TEMPLATE_SCOPE(disconnect(source, node, arg, value, why));
     why.clear();
 
     if (node.empty() || arg.empty())
@@ -1532,6 +1842,7 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
 bool NodeEdit::Text::shared (const string &source, const string &node,
                              const string &arg)
 {
+    IN_TEMPLATE_SCOPE_READ(shared(source, node, arg), false);
     vector<string> lines;
     bool endsWithNewline = false;
     size_t open = 0, close = 0;
@@ -1548,6 +1859,7 @@ bool NodeEdit::Text::shared (const string &source, const string &node,
 NodeEdit::Result NodeEdit::Text::find (const string &source,
                                        const string &node, const string &arg)
 {
+    IN_TEMPLATE_SCOPE_READ(find(source, node, arg), NodeEdit::REFUSED);
     vector<string> lines;
     bool endsWithNewline = true;
 
@@ -1658,6 +1970,7 @@ static bool findChanArg (const vector<string> &lines, const string &name,
 NodeEdit::Result NodeEdit::Text::setChanArg (string &source, const string &name,
                                        double value, string &why)
 {
+    IN_TEMPLATE_SCOPE_KNOB(name, setChanArg(source, name, value, why));
     why.clear();
 
     vector<string> lines;
@@ -1708,6 +2021,7 @@ NodeEdit::Result NodeEdit::Text::setChanArg (string &source, const string &name,
                                        double value, const string &saved,
                                        string &why)
 {
+    IN_TEMPLATE_SCOPE_KNOB(name, setChanArg(source, name, value, saved, why));
     vector<string> was, lines;
     bool wasNewline = true, endsWithNewline = true;
     size_t wasLine = 0, line = 0;
@@ -1795,6 +2109,7 @@ NodeEdit::Result NodeEdit::Text::addNode (string &source, const string &node,
                                     const vector<pair<string, double> > &initial,
                                     string &why)
 {
+    IN_TEMPLATE_SCOPE(addNode(source, node, plugin, initial, why));
     why.clear();
 
     if (!validName(node))
@@ -1866,6 +2181,7 @@ NodeEdit::Result NodeEdit::Text::addNode (string &source, const string &node,
 NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
                                        int &removed, string &why)
 {
+    IN_TEMPLATE_SCOPE(removeNode(source, node, removed, why));
     why.clear();
     removed = 0;
 
@@ -1993,6 +2309,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
 NodeEdit::Result NodeEdit::Text::setInfo (string &source, const string &field,
                                           const string &value, string &why)
 {
+    IN_TEMPLATE_SCOPE(setInfo(source, field, value, why));
     static const char *const ORDER[] = {
         "name", "author", "description", "category"
     };
@@ -2039,8 +2356,14 @@ NodeEdit::Result NodeEdit::Text::setInfo (string &source, const string &field,
             if (isspace((unsigned char)source[i]))
                 i++;
             else if (source[i] == '#')
+            {
+                /* A template's block, hidden, is no leading comment: the
+                   header goes above it. */
+                if (top == string::npos && i + 1 < n && source[i + 1] == '\x01')
+                    top = i;
                 while (i < n && source[i] != '\n')
                     i++;
+            }
             else
                 break;
         }
@@ -2281,6 +2604,12 @@ NodeEdit::Result NodeEdit::Text::addControl (string &source, const string &name,
                                        const string &label,
                                        const string &group, string &why)
 {
+    if (knobOfTemplate(source, name))
+    {
+        why = "`@" + name + "' is a template's knob already";
+        return REFUSED;
+    }
+    IN_TEMPLATE_SCOPE(addControl(source, name, value, min, max, label, group, why));
     why.clear();
 
     if (!validName(name))
@@ -2579,6 +2908,7 @@ NodeEdit::Result NodeEdit::Text::setControlMeta (string &source, const string &n
                                            const string &label,
                                            const string &group, string &why)
 {
+    IN_TEMPLATE_SCOPE_KNOB(name, setControlMeta(source, name, min, max, label, group, why));
     why.clear();
 
     if (!validLabel(label))
@@ -2706,6 +3036,12 @@ NodeEdit::Result NodeEdit::Text::setControlMeta (string &source, const string &n
 NodeEdit::Result NodeEdit::Text::removeControl (string &source, const string &name,
                                           int &removed, string &why)
 {
+    if (knobOfTemplate(source, name))
+    {
+        why = "`@" + name + "' is a template's knob; take it out where the template is defined";
+        return REFUSED;
+    }
+    IN_TEMPLATE_SCOPE(removeControl(source, name, removed, why));
     why.clear();
     removed = 0;
 
@@ -3048,6 +3384,7 @@ static void respell (string &source, const vector<thLexToken> &t,
 NodeEdit::Result NodeEdit::Text::renameNode (string &source, const string &node,
                                              const string &to, string &why)
 {
+    IN_TEMPLATE_SCOPE(renameNode(source, node, to, why));
     why.clear();
 
     if (node.find('[') != string::npos)
@@ -3137,6 +3474,13 @@ NodeEdit::Result NodeEdit::Text::renameControl (string &source,
                                                 const string &name,
                                                 const string &to, string &why)
 {
+    if (knobOfTemplate(source, name) || knobOfTemplate(source, to))
+    {
+        why = "`@" + (knobOfTemplate(source, name) ? name : to) +
+              "' is a template's knob; rename it where the template is defined";
+        return REFUSED;
+    }
+    IN_TEMPLATE_SCOPE(renameControl(source, name, to, why));
     why.clear();
 
     vector<thLexToken> t;
@@ -3278,6 +3622,7 @@ static NodeEdit::Result findExpression (const string &source,
 bool NodeEdit::Text::expression (const string &source, const string &node,
                                  const string &arg, string &text)
 {
+    IN_TEMPLATE_SCOPE_READ(expression(source, node, arg, text), false);
     vector<string> lines;
     bool endsWithNewline = true;
     size_t line = 0, last = 0;
@@ -3300,6 +3645,7 @@ NodeEdit::Result NodeEdit::Text::setExpression (string &source,
                                                 const string &text,
                                                 string &why)
 {
+    IN_TEMPLATE_SCOPE(setExpression(source, node, arg, text, why));
     why.clear();
 
     const string want = trim(text);

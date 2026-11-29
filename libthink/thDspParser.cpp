@@ -35,6 +35,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <tuple>
 
 #include <string>
 #include <vector>
@@ -44,6 +45,8 @@
 #include "thDspParser.h"
 #include "thUnits.h"
 #include "thArrays.h"
+#include "thTemplates.h"
+#include "thNearest.h"
 
 namespace {
 
@@ -107,60 +110,6 @@ ioName (const std::string &n)
             if (n == name)
                 return &k;
     return NULL;
-}
-
-size_t
-editDistance (const std::string &a, const std::string &b)
-{
-    std::vector<size_t> row(b.size() + 1);
-
-    for (size_t j = 0; j <= b.size(); j++)
-        row[j] = j;
-    for (size_t i = 1; i <= a.size(); i++)
-    {
-        size_t diag = row[0];
-
-        row[0] = i;
-        for (size_t j = 1; j <= b.size(); j++)
-        {
-            const size_t up = row[j];
-
-            row[j] = std::min(std::min(row[j] + 1, row[j - 1] + 1),
-                              diag + (a[i - 1] != b[j - 1]));
-            diag = up;
-        }
-    }
-    return row[b.size()];
-}
-
-/* "; did you mean 'x'?" for the nearest of `names': within two edits --
-   and nearer than the name is long, which every short name would otherwise
-   be to every other -- or else one that begins the other, as `freq' does
-   `frequency'. Nothing if none is. */
-std::string
-nearest (const std::string &name, const std::vector<std::string> &names)
-{
-    std::string best, begins;
-    size_t at = 3;
-
-    for (const std::string &n : names)
-    {
-        const size_t d = editDistance(name, n);
-        const std::string &shorter = n.size() < name.size() ? n : name;
-        const std::string &longer = n.size() < name.size() ? name : n;
-
-        if (d < at && d < name.size())
-        {
-            best = n;
-            at = d;
-        }
-        else if (begins.empty() && shorter.size() >= 3 &&
-                 longer.compare(0, shorter.size(), shorter) == 0)
-            begins = n;
-    }
-    if (best.empty())
-        best = begins;
-    return best.empty() ? "" : "; did you mean '" + best + "'?";
 }
 
 /* "osc/simple" as a .dsp writes it, "osc::simple". */
@@ -328,8 +277,11 @@ private:
         return true;
     }
 
-    void error (const Tok &at, const std::string &msg) const
+    void error (const Tok &at, const std::string &said) const
     {
+        const std::string msg = at.src->within.empty() ? said
+                              : said + "; " + at.src->within;
+
         if (error_)
             error_(at.src->line, msg);
         else
@@ -447,7 +399,7 @@ Parser::checkNames (void)
 {
     const thNode *io = tree_->IONode();
     std::set<std::pair<std::string, std::string> > written, read;
-    std::set<std::pair<size_t, int> > said;
+    std::set<std::tuple<size_t, std::string, int> > said;
 
     for (const Written &w : written_)
         written.insert(std::make_pair(w.node, w.arg));
@@ -484,11 +436,12 @@ Parser::checkNames (void)
        elements and an indexed name's indices are copies of one place. */
     enum { UNREAD, UNSET, UNKNOWN };
     const auto warn = [&](const Tok &at, int kind, const std::string &msg) {
-        if (!said.insert(std::make_pair(at.src->off, kind)).second)
+        if (!said.insert(std::make_tuple(at.src->off, at.src->within, kind)).second)
             return;
 
         tree_->addWarning("line " + std::to_string(at.src->line) + ", col " +
-                          std::to_string(at.src->col) + ": warning: " + msg);
+                          std::to_string(at.src->col) + ": warning: " + msg +
+                          (at.src->within.empty() ? "" : "; " + at.src->within));
     };
     const auto who = [&](const std::string &node) {
         const auto p = plugins_.find(node);
@@ -502,7 +455,7 @@ Parser::checkNames (void)
         if (names(w.node, all) && !known(w.node, w.arg, all) &&
             !read.count(std::make_pair(w.node, w.arg)))
             warn(w.at, UNREAD, who(w.node) + " has no arg '" + w.arg +
-                 "', and nothing reads it" + nearest(w.arg, all));
+                 "', and nothing reads it" + thNearest(w.arg, all));
 
     for (const Ref &r : refs_)
     {
@@ -518,7 +471,7 @@ Parser::checkNames (void)
                  "', so it reads as 0");
         else if (!known(node, arg, all))
             warn(r.arg, UNKNOWN, who(node) + " has no arg '" + arg +
-                 "', so it reads as 0" + nearest(arg, all));
+                 "', so it reads as 0" + thNearest(arg, all));
     }
 }
 
@@ -749,7 +702,7 @@ Parser::nodeStatement (void)
                 n = spelled(n);
             error(plugAt, "could not load plugin '" + plugName +
                   "' required by node '" + name + "'" +
-                  nearest(spelled(plugName), all));
+                  thNearest(spelled(plugName), all));
             return false;
         }
     }
@@ -1436,10 +1389,10 @@ parseLexed (thSynth *synth, std::vector<thLexToken> &tokens, bool lexed,
     std::string why;
     thLexToken bad;
 
-    if (!thExpandArrays(tokens, why, bad))
+    if (!thExpandTemplates(tokens, why, bad) || !thExpandArrays(tokens, why, bad))
     {
-        fprintf(stderr, "line %d, col %d: error: %s\n", bad.line, bad.col,
-                why.c_str());
+        fprintf(stderr, "line %d, col %d: error: %s%s%s\n", bad.line, bad.col,
+                why.c_str(), bad.within.empty() ? "" : "; ", bad.within.c_str());
         return 1;
     }
 
@@ -1477,9 +1430,9 @@ bool thDspCheck (const std::vector<thLexToken> &tokens,
     std::string why;
     thLexToken bad;
 
-    if (!thExpandArrays(expanded, why, bad))
+    if (!thExpandTemplates(expanded, why, bad) || !thExpandArrays(expanded, why, bad))
     {
-        error(bad.line, why);
+        error(bad.line, bad.within.empty() ? why : why + "; " + bad.within);
         return false;
     }
 
