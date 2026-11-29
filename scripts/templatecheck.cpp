@@ -50,8 +50,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
@@ -71,6 +76,7 @@
 #include "thSynth.h"
 #include "thTemplates.h"
 #include "thUnits.h"
+#include "thUtil.h"
 
 using std::string;
 using std::vector;
@@ -1189,23 +1195,21 @@ node ionode { channels = 1; out0 = env->out; play = v_env->play; };
 io ionode;
 )";
 
-static void
-editsStayOut (const string &plugins, const string &layout, const string &base,
-              const vector<string> &blocks)
-{
-    const string before = graph(plugins, base);
-    const string twin = EDITED_TWIN;
+typedef std::function<NodeEdit::Result (string &, string &)> Edit;
 
-    report(graph(plugins, twin) == before, layout + "the editor's twin is the patch",
-           graph(plugins, twin) + "  against\n" + before);
-    const vector<string> nodes = { "g", "h", "v", "m", "ionode", "v.env", "env",
-                                   "freq", "d", "zz" };
+static const vector<string> editNodes = { "g", "h", "v", "m", "ionode", "v.env", "env",
+                                          "freq", "d", "zz" };
+
+/* Every edit the editor makes, at each of EDITED's names and some it has
+   not. */
+static vector<std::pair<string, Edit> >
+everyEdit (void)
+{
+    const vector<string> &nodes = editNodes;
     const vector<string> args = { "in0", "in1", "note", "trigger", "a", "out0",
                                   "depth", "attack" };
     const vector<string> knobs = { "attack", "gain", "depth", "note", "trigger", "zz" };
-    typedef std::function<NodeEdit::Result (string &, string &)> Edit;
     vector<std::pair<string, Edit> > edits;
-    int refused = 0, written = 0;
 
     for (const string &n : nodes)
     {
@@ -1256,7 +1260,22 @@ editsStayOut (const string &plugins, const string &layout, const string &base,
     edits.push_back({ "setInfo name", [](string &s, string &w) {
         return NodeEdit::Text::setInfo(s, "name", "x", w); } });
 
-    for (const auto &e : edits)
+    return edits;
+}
+
+static void
+editsStayOut (const string &plugins, const string &layout, const string &base,
+              const vector<string> &blocks)
+{
+    const string before = graph(plugins, base);
+    const string twin = EDITED_TWIN;
+
+    report(graph(plugins, twin) == before, layout + "the editor's twin is the patch",
+           graph(plugins, twin) + "  against\n" + before);
+    const vector<string> &nodes = editNodes;
+    int refused = 0, written = 0;
+
+    for (const auto &e : everyEdit())
     {
         string text = base, why;
 
@@ -1731,6 +1750,322 @@ io ionode;
            a == 1 && b == 1 ? "" : all);
 }
 
+
+/* Libraries, registered as a host registers a graph's text, under the
+   name `use' finds them by. */
+static vector<thUtil::GraphHold> held;
+
+/* Each starts with ten lines of comment, so a line of its own said as a
+   patch's is past the end of any patch here. */
+static void
+library (const string &name, const string &text)
+{
+    held.push_back(thUtil::addGraphText("templates/" + name + ".dspt",
+                                        "#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n" + text));
+}
+
+static void
+libraries (void)
+{
+    library("tlib", "template t2 {\n    @x = 1;\n    node m math::mul { in0 = @x; };\n"
+                    "    port o = m->out;\n};\n");
+    library("tlib2", "template t2 {\n    node m math::mul { in0 = 2; };\n"
+                     "    port o = m->out;\n};\n");
+    library("uses", "use \"tlib\";\n");
+    library("notonly", "node x math::mul { in0 = 1; };\n");
+    library("badlex", "template q {\n    description \"no end\n};\n");
+    library("broken", "template b {\n    node m math::mul { in0 = zz->out; };\n"
+                      "    port o = m->out;\n};\n");
+    library("noread", "template q { @x; node m math::mul { in0 = @x; }; "
+                      "port o = m->out; port p = 1 + ; };\n");
+    library("edlib", string(VOICE) + LFO);
+    library("wlib", "template t {\n    @x;\n"
+                    "    node m math::mul { in0 = @x; bogus = 1; bogus2 = 2; };\n"
+                    "    port o = m->out;\n};\n");
+}
+
+/* What is refused of a library and where: each after `name "t";', its
+   line the patch's, counted from its own first, 1; `also' what else the
+   message says, the library's own line and column where the fault is in
+   it. */
+struct LibraryRefusal
+{
+    const char *what, *text, *says, *also;
+    int line;
+};
+
+static const LibraryRefusal libraryRefusals[] = {
+    { "a library named by a word", "use tlib;\n",
+      "a library is used as `use \"name\";'", "", 1 },
+    { "a library named by a path", "use \"../tlib\";\n",
+      "a library's name is letters, digits and `_'", "", 1 },
+    { "a library there is none of", "use \"nolib\";\n",
+      "no template library `nolib'", "", 1 },
+    { "a library used twice", "use \"tlib\";\nuse \"tlib\";\n",
+      "library `tlib' is used twice", "", 2 },
+    { "a library used after a node", "node a math::mul { in0 = 1; };\nuse \"tlib\";\n",
+      "`use' comes before the file's templates and nodes", "", 2 },
+    { "a library used after a template",
+      "template x { node m math::mul { in0 = 1; }; port o = m->out; };\nuse \"tlib\";\n",
+      "`use' comes before the file's templates and nodes", "", 2 },
+    { "a library that uses a library", "use \"uses\";\n",
+      "a library cannot use another yet", "templates/uses.dspt 11:1", 1 },
+    { "a library holding a node", "use \"notonly\";\n",
+      "a library holds templates only", "templates/notonly.dspt 11:1", 1 },
+    { "a library that does not lex", "use \"badlex\";\n",
+      "templates/badlex.dspt 12:", "", 1 },
+    { "a library's template that does not check", "use \"broken\";\n",
+      "`zz'", "templates/broken.dspt 12:", 1 },
+    { "a template two libraries define", "use \"tlib\";\nuse \"tlib2\";\n",
+      "template `t2' is already defined, by templates/tlib.dspt 11:10",
+      "templates/tlib2.dspt 11:10", 2 },
+    { "a template a library and the file define",
+      "use \"tlib\";\ntemplate t2 { node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `t2' is already defined, by templates/tlib.dspt 11:10", "", 2 },
+    { "a library's port that does not read, said at its use",
+      "use \"noread\";\nnode u q { x = 1; };\n",
+      "port `p' does not read", "in `u', a use of template `q' (templates/noread.dspt 11:", 2 },
+};
+
+/* And every line said is one of the patch's: a library's are in the
+   message, never a line a host would point into the patch with. */
+static void
+libraryRefusalsSay (void)
+{
+    for (const LibraryRefusal &r : libraryRefusals)
+    {
+        const string text = string("name \"t\";\n") + r.text +
+                            "node ionode { channels = 1; out0 = 0; };\nio ionode;\n";
+        const int lines = (int)std::count(text.begin(), text.end(), '\n');
+        vector<thLexToken> tokens;
+        vector<std::pair<int, string>> said;
+
+        thLexString(text, tokens);
+
+        const bool parsed = thDspCheck(tokens, [&](int line, const string &msg) {
+            said.push_back(std::make_pair(line, msg));
+        });
+        bool found = false, inside = true;
+        string all;
+
+        for (const auto &s : said)
+        {
+            found = found || (s.second.find(r.says) != string::npos &&
+                              s.second.find(r.also) != string::npos && s.first == 1 + r.line);
+            inside = inside && s.first >= 1 && s.first <= lines;
+            all += "line " + std::to_string(s.first) + ": " + s.second + "; ";
+        }
+
+        report(!parsed && found && inside, string("refused: ") + r.what,
+               found && inside ? "" : "want line " + std::to_string(1 + r.line) + " `" +
+                                      r.says + "' `" + r.also + "', got " +
+                                      (all.empty() ? "nothing" : all));
+    }
+}
+
+/* `text' with each `use "NAME";' line the library's text. */
+static string
+pasted (const string &text, const string &name, const string &lib)
+{
+    string out = text;
+    const string line = "use \"" + name + "\";\n";
+    const size_t at = out.find(line);
+
+    if (at != string::npos)
+        out.replace(at, line.size(), lib);
+    return out;
+}
+
+/* `text''s warnings, with where each is said, its line and column and a
+   library's place, left out unless `placed'. */
+static string
+warnings (const string &plugins, const string &text, bool placed = false)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    thSynthTree *tree = synth.parseTreeText("templatecheck.dsp", text);
+    string all;
+
+    for (const string &w : tree ? tree->warnings() : vector<string>())
+    {
+        string v = w;
+        size_t at;
+
+        while (!placed && (at = v.find(" (templates/")) != string::npos)
+            v.erase(at, v.find(')', at) + 1 - at);
+        for (const char *what : { "line ", "col " })
+            for (size_t k = 0; !placed && (k = v.find(what, k)) != string::npos; k++)
+                while (k + strlen(what) < v.size() && isdigit((unsigned char)v[k + strlen(what)]))
+                    v.erase(k + strlen(what), 1);
+        all += v + "\n";
+    }
+    delete tree;
+
+    return all;
+}
+
+static string
+catalog (const string &text)
+{
+    vector<thLexToken> t;
+    string json, why;
+    thLexToken bad;
+
+    thLexString(text, t);
+    if (!thTemplateCatalog(t, json, why, bad))
+        return "refused: " + why;
+    for (size_t k = 0; (k = json.find("\"line\": ", k)) != string::npos; k += 8)
+        while (k + 8 < json.size() && isdigit((unsigned char)json[k + 8]))
+            json.erase(k + 8, 1);
+    return json;
+}
+
+/* A patch using a library is the patch with the library pasted in: the
+   same graph, controls, warnings and catalog, and every edit taken or
+   refused alike and writing the same bytes. */
+static void
+libraryIsPasted (const string &plugins)
+{
+    struct Fixture { const char *lib; string text; };
+    const vector<Fixture> fixtures = {
+        { "edlib", string("name \"e\";\nuse \"edlib\";\n") + (EDITED + 1) },
+        { "wlib", "name \"w\";\nuse \"wlib\";\nnode a t { x = 1; };\nnode b t { x = 2; };\n"
+                  "node ionode { channels = 1; out0 = a->o; play = 1; };\nio ionode;\n" },
+    };
+
+    for (const Fixture &f : fixtures)
+    {
+        string lib;
+
+        thUtil::findGraphText(string("templates/") + f.lib + ".dspt", lib);
+
+        const string twin = pasted(f.text, f.lib, lib);
+        const string what = string(" (") + f.lib + ")";
+
+        report(twin != f.text, "the twin is pasted" + what, "");
+        report(graph(plugins, f.text) == graph(plugins, twin) &&
+               graph(plugins, f.text).compare(0, 4, "(doe") != 0,
+               "a patch using a library plays as the library pasted in" + what,
+               graph(plugins, f.text) + "  against\n" + graph(plugins, twin));
+        report(controls(plugins, f.text) == controls(plugins, twin),
+               "a patch using a library has the pasted controls" + what,
+               controls(plugins, f.text) + "  against\n" + controls(plugins, twin));
+        report(warnings(plugins, f.text) == warnings(plugins, twin),
+               "a patch using a library warns as the pasted one" + what,
+               warnings(plugins, f.text) + "  against\n" + warnings(plugins, twin));
+        report(catalog(f.text) == catalog(twin),
+               "a patch using a library has the pasted catalog" + what,
+               catalog(f.text) + "  against\n" + catalog(twin));
+
+        int written = 0;
+
+        for (const auto &e : everyEdit())
+        {
+            string a = f.text, b = twin, whyA, whyB;
+            const NodeEdit::Result ra = e.second(a, whyA), rb = e.second(b, whyB);
+
+            written += ra == NodeEdit::OK;
+            if (ra != rb || (ra == NodeEdit::OK ? pasted(a, f.lib, lib) != b : a != f.text))
+                report(false, "edit with a library" + what + ": " + e.first,
+                       ra != rb ? "result " + std::to_string(ra) + " (" + whyA +
+                                  "), the pasted twin's " + std::to_string(rb) + " (" + whyB + ")"
+                       : ra == NodeEdit::OK ? "wrote\n" + pasted(a, f.lib, lib) +
+                                              "where the pasted twin wrote\n" + b
+                       : "refused, and changed the file");
+        }
+        report(written > 0, "edits with a library are made as on the pasted twin" + what,
+               std::to_string(written) + " written");
+    }
+
+    const string said = warnings(plugins, fixtures[1].text, true);
+    const int lines = (int)std::count(fixtures[1].text.begin(), fixtures[1].text.end(), '\n');
+    bool inside = true;
+
+    for (size_t k = 0; (k = said.find("line ", k)) != string::npos; k++)
+        inside = inside && atoi(said.c_str() + k + 5) >= 1 && atoi(said.c_str() + k + 5) <= lines;
+
+    report(said.find("bogus2") != string::npos && inside &&
+           said.find("in `a', a use of template `t' (templates/wlib.dspt 13:") != string::npos,
+           "two warnings of one library line, both said, at the patch's line and the "
+           "library's", said);
+
+    /* A file using a library that does not lex, or a library there is
+       none of: no edit, since none could be checked. */
+    for (const string &text : { string("name \"e\";\nuse \"edlib\";\n") + (EDITED + 1) +
+                                    "node bad math::mul { in0 = \"oops; };\n",
+                                string("name \"e\";\nuse \"nosuch\";\n") + (EDITED + 1) })
+    {
+        int taken = 0;
+
+        for (const auto &e : everyEdit())
+        {
+            string t = text, why;
+
+            taken += e.second(t, why) != NodeEdit::REFUSED || t != text;
+        }
+        report(taken == 0, text.find("nosuch") != string::npos
+                           ? "no edit of a patch whose library is not there"
+                           : "no edit of a patch using a library that does not lex",
+               std::to_string(taken) + " taken");
+    }
+}
+
+/* Found as samples are: a shipped library first, the user's data dir's
+   last, so a user's file of a shipped name is never read. XDG_DATA_HOME
+   says where the user's is on Linux only. */
+static void
+librariesFound (const string &plugins)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+    namespace fs = std::filesystem;
+    const fs::path top = fs::temp_directory_path() /
+                         ("templatecheck-" + std::to_string(getpid()));
+    const fs::path shipped = top / "dsp" / "templates";
+    const fs::path user = top / "user" / "thinksynth" / "dsp" / "templates";
+    const auto write = [](const fs::path &p, const string &text) {
+        std::ofstream(p) << text;
+    };
+    const char *was[2] = { getenv("THINK_DSP_PATH"), getenv("XDG_DATA_HOME") };
+    const string keep[2] = { was[0] ? was[0] : "", was[1] ? was[1] : "" };
+    const string sf = "template sf { @k = %; node m math::mul { in0 = @k; }; "
+                      "port o = m->out; };\n";
+
+    fs::create_directories(shipped);
+    fs::create_directories(user);
+    write(shipped / "sf.dspt", string(sf).replace(sf.find('%'), 1, "1"));
+    write(user / "sf.dspt", string(sf).replace(sf.find('%'), 1, "2"));
+    write(user / "ul.dspt", "template ul { @j = 3; node m math::mul { in0 = @j; }; "
+                            "port o = m->out; };\n");
+    setenv("THINK_DSP_PATH", (top / "dsp").c_str(), 1);
+    setenv("XDG_DATA_HOME", (top / "user").c_str(), 1);
+
+    const auto patch = [](const string &lib, const string &t) {
+        return "name \"f\";\nuse \"" + lib + "\";\nnode a " + t + " { };\n"
+               "node ionode { channels = 1; out0 = a->o; play = 1; };\nio ionode;\n";
+    };
+    const string shippedOne = controls(plugins, patch("sf", "sf"));
+    const string userOne = controls(plugins, patch("ul", "ul"));
+    vector<thLexToken> t;
+    string said;
+
+    thLexString(patch("sff", "sf"), t);
+    thDspCheck(t, [&](int, const string &m) { said += m; });
+
+    report(shippedOne.find("k = 1") != string::npos && shippedOne.find("k = 2") == string::npos,
+           "a shipped library is read before the user's of its name", shippedOne);
+    report(userOne.find("j = 3") != string::npos, "a library only the user has is found",
+           userOne);
+    report(said.find("did you mean 'sf'") != string::npos &&
+           said.find("libraries: sf, ul") != string::npos,
+           "a library there is none of is answered with the nearest and the list", said);
+
+    keep[0].empty() ? unsetenv("THINK_DSP_PATH") : setenv("THINK_DSP_PATH", keep[0].c_str(), 1);
+    keep[1].empty() ? unsetenv("XDG_DATA_HOME") : setenv("XDG_DATA_HOME", keep[1].c_str(), 1);
+    fs::remove_all(top);
+#else
+    (void)plugins;
+#endif
+}
+
 /* Every fixture's text, for the fuzz. */
 static vector<string>
 fixtures (void)
@@ -1745,6 +2080,7 @@ fixtures (void)
             out.push_back(string("name \"t\";") + VOICE + r.text +
                           "node ionode { channels = 1; out0 = 0; };\nio ionode;\n");
     out.push_back(string("name \"e\";\n") + VOICE + LFO + EDITED);
+    out.push_back(string("name \"e\";\nuse \"edlib\";\n") + (EDITED + 1));
 
     return out;
 }
@@ -1756,6 +2092,66 @@ fuzz (int n)
     int read = 0, refused = 0, silent = 0;
     string example;
 
+    const auto mutated = [&](const Tokens &base) {
+        Tokens t(base);
+
+        for (int m = 1 + dice() % 3; m > 0 && t.size() > 2; m--)
+        {
+            const size_t k = dice() % (t.size() - 1), j = dice() % (base.size() - 1);
+            size_t e = k;
+
+            switch (dice() % 5)
+            {
+            case 0: t.erase(t.begin() + k); break;
+            case 1: t.insert(t.begin() + k, t[k]); break;
+            case 2: if (k + 2 < t.size()) std::swap(t[k], t[k + 1]); break;
+            case 3: t[k] = base[j]; break;
+            case 4:
+                /* A statement's tail, up to its `;'. */
+                while (e + 1 < t.size() && !punct(t[e], ";"))
+                    e++;
+                t.erase(t.begin() + k, t.begin() + e);
+                break;
+            }
+        }
+        return t;
+    };
+
+    /* A library mutated under a patch using it: a peer in a room can
+       hand one to every instrument. */
+    {
+        const string patch = string("name \"e\";\nuse \"fz\";\n") + (EDITED + 1);
+        Tokens base, t;
+
+        thLexString(string(VOICE) + LFO, base);
+        thLexString(patch, t);
+        for (int i = 0; i < n; i++)
+        {
+            const thUtil::GraphHold h =
+                thUtil::addGraphText("templates/fz.dspt", dspSpell(mutated(base), false));
+            vector<string> said;
+            const int lines = (int)std::count(patch.begin(), patch.end(), '\n');
+            const bool ok = thDspCheck(t, [&](int line, const string &msg) {
+                said.push_back(msg);
+                if (line < 1 || line > lines)
+                {
+                    silent++;
+                    if (example.empty())
+                        example = "line " + std::to_string(line) + " said of a patch of " +
+                                  std::to_string(lines) + ": " + msg;
+                }
+            });
+
+            ok ? read++ : refused++;
+            if (!ok && said.empty())
+            {
+                silent++;
+                if (example.empty())
+                    example = "under " + patch;
+            }
+        }
+    }
+
     for (const string &text : fixtures())
     {
         Tokens base;
@@ -1764,27 +2160,7 @@ fuzz (int n)
 
         for (int i = 0; i < n; i++)
         {
-            Tokens t(base);
-
-            for (int m = 1 + dice() % 3; m > 0 && t.size() > 2; m--)
-            {
-                const size_t k = dice() % (t.size() - 1), j = dice() % (base.size() - 1);
-                size_t e = k;
-
-                switch (dice() % 5)
-                {
-                case 0: t.erase(t.begin() + k); break;
-                case 1: t.insert(t.begin() + k, t[k]); break;
-                case 2: if (k + 2 < t.size()) std::swap(t[k], t[k + 1]); break;
-                case 3: t[k] = base[j]; break;
-                case 4:
-                    /* A statement's tail, up to its `;'. */
-                    while (e + 1 < t.size() && !punct(t[e], ";"))
-                        e++;
-                    t.erase(t.begin() + k, t.begin() + e);
-                    break;
-                }
-            }
+            Tokens t = mutated(base);
 
             vector<string> said;
             const bool ok = thDspCheck(t, [&](int, const string &msg) {
@@ -1848,6 +2224,8 @@ main (int argc, char *argv[])
     if (plugins.back() != '/')
         plugins += '/';
 
+    libraries();
+
     if (sweep)
         corpus(plugins, argc, argv, first);
     else if (mutations > 0)
@@ -1856,6 +2234,9 @@ main (int argc, char *argv[])
     {
         twinsAgree(plugins);
         refusalsSay();
+        libraryRefusalsSay();
+        libraryIsPasted(plugins);
+        librariesFound(plugins);
         warningsSay(plugins);
         docsSay(plugins);
         namesShown(plugins);

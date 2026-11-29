@@ -18,10 +18,15 @@
 
 #include "config.h"
 
+#include <ctype.h>
 #include <stdio.h>
 
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
+#include <sstream>
 #include <utility>
 
 #include "thDspParser.h"
@@ -29,6 +34,7 @@
 #include "thNearest.h"
 #include "thTemplates.h"
 #include "thUnits.h"
+#include "thUtil.h"
 
 using std::string;
 using std::vector;
@@ -66,6 +72,14 @@ string
 quote (const string &s)
 {
     return "`" + s + "'";
+}
+
+/* A library's token carries its own place, "templates/NAME.dspt L:C", in
+   `within' until it is written out for a use; a use's says "in `u', ...". */
+bool
+fromLibrary (const thLexToken &t)
+{
+    return t.within.compare(0, 10, "templates/") == 0;
 }
 
 /* True if `t' reads as one expression by .dsp's own rules; else what the
@@ -280,6 +294,25 @@ private:
                     "more than once; put the arithmetic in a node");
     }
 
+    /* `t', of a template's body, as written out for `u': a library's
+       token takes the use's place, and its own goes in `within'. */
+    static thLexToken asWrittenFor (thLexToken t, const Use &u)
+    {
+        if (fromLibrary(t))
+        {
+            const string from = t.within;
+
+            t.line = u.at.line;
+            t.col = u.at.col;
+            t.off = u.at.off;
+            t.end = u.at.end;
+            t.within = u.within + " (" + from + ")";
+        }
+        else
+            t.within = u.within;
+        return t;
+    }
+
     bool readTemplate (size_t b, size_t e);
     bool checkTemplate (const Template &t);
     bool readUse (size_t b, const Template &t);
@@ -303,7 +336,13 @@ Expander::readTemplate (size_t b, size_t e)
     const thLexToken &name = in_[b + 1];
 
     if (templates_.count(name.text))
-        return fail(name, "template " + quote(name.text) + " is already defined");
+    {
+        const thLexToken &first = templates_.at(name.text).at;
+
+        return fail(name, "template " + quote(name.text) + " is already defined, " +
+                    (fromLibrary(first) ? "by " + first.within
+                                        : "at line " + std::to_string(first.line)));
+    }
 
     Template t;
     const size_t close = closing(in_, b + 2);
@@ -690,9 +729,7 @@ Expander::rename (const Template &t, Range r, const Use &u,
 
     for (size_t k = r.b; k < r.e; k++)
     {
-        thLexToken tok = body[k];
-
-        tok.within = u.within;
+        thLexToken tok = asWrittenFor(body[k], u);
 
         if (isPunct(tok, "@") && k + 1 < r.e && body[k + 1].kind == thLexToken::WORD)
         {
@@ -985,10 +1022,8 @@ Expander::run (Tokens &out)
             stack.pop_back();
             if (!anExpression(scratch, why))
             {
-                fail(u.t->body[u.t->ports.at(p).b], "port " + quote(p) + " does not "
-                     "read: " + why);
-                bad_.within = u.within;
-                return false;
+                return fail(asWrittenFor(u.t->body[u.t->ports.at(p).b], u), "port " +
+                            quote(p) + " does not read: " + why);
             }
         }
     }
@@ -1085,15 +1120,202 @@ json (const Tokens &t)
     return out + "\"";
 }
 
+/* Each library a user or the shipped tree has, by name. */
+vector<string>
+libraryNames (void)
+{
+    namespace fs = std::filesystem;
+    vector<string> names;
+    std::error_code ec;
+
+    for (const string &dir : { thUtil::findDataDir("dsp", "THINK_DSP_PATH", DSP_PATH),
+                               thUtil::userDataDir().empty() ? string()
+                               : (fs::path(thUtil::userDataDir()) / "dsp").string() })
+    {
+        if (dir.empty() || !fs::is_directory(fs::path(dir) / "templates", ec))
+            continue;
+        for (fs::directory_iterator f(fs::path(dir) / "templates", ec), end;
+             !ec && f != end; f.increment(ec))
+            if (f->path().extension() == ".dspt")
+                names.push_back(f->path().stem().string());
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+
+    return names;
+}
+
+string
+where (const string &name, const thLexToken &t)
+{
+    return "templates/" + name + ".dspt " + std::to_string(t.line) + ":" +
+           std::to_string(t.col);
+}
+
+/* `in' with each `use "NAME";' its library's templates, each token at the
+   `use' and its own place in `within', so every line said is the patch's. */
+bool
+withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
+{
+    std::set<string> used;
+    bool late = false;
+    const auto fail = [&](const thLexToken &at, const string &what) {
+        why = what;
+        bad = at;
+        return false;
+    };
+
+    for (size_t s = 0; s < in.size() && in[s].kind != thLexToken::END;)
+    {
+        const size_t e = statementEnd(in, s, in.size());
+
+        if (!isWord(in[s], "use"))
+        {
+            late = late || isWord(in[s], "template") || isWord(in[s], "node");
+            out.insert(out.end(), in.begin() + s, in.begin() + e);
+            s = e;
+            continue;
+        }
+
+        if (e != s + 3 || in[s + 1].kind != thLexToken::STRING || !isPunct(in[s + 2], ";"))
+            return fail(in[s], "a library is used as `use \"name\";'");
+        if (late)
+            return fail(in[s], "`use' comes before the file's templates and nodes");
+
+        const string &name = in[s + 1].text;
+
+        if (name.empty() || name.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                                   "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                                   "0123456789_") != string::npos)
+            return fail(in[s + 1], "a library's name is letters, digits and `_', not " +
+                        quote(name));
+        string upper = name;
+
+        std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+        if (upper == "CON" || upper == "PRN" || upper == "AUX" || upper == "NUL" ||
+            ((upper.compare(0, 3, "COM") == 0 || upper.compare(0, 3, "LPT") == 0) &&
+             upper.size() == 4 && isdigit((unsigned char)upper[3])))
+            return fail(in[s + 1], "a library's name is not a device's, as " +
+                        quote(name) + " is on Windows");
+        if (!used.insert(name).second)
+            return fail(in[s + 1], "library " + quote(name) + " is used twice");
+
+        string text, said;
+        Tokens lib;
+
+        if (!thTemplateLibrary(name, text, said))
+            return fail(in[s + 1], said);
+        if (!thLexString(text, lib))
+        {
+            for (const thLexToken &t : lib)
+                if (t.kind == thLexToken::ERROR)
+                    return fail(in[s + 1], where(name, t) + ": " + t.text);
+            return fail(in[s + 1], "templates/" + name + ".dspt does not read");
+        }
+
+        for (size_t b = 0; b < lib.size() && lib[b].kind != thLexToken::END;
+             b = statementEnd(lib, b, lib.size()))
+            if (isWord(lib[b], "use"))
+                return fail(in[s + 1], where(name, lib[b]) + ": a library cannot use "
+                            "another yet");
+            else if (!isWord(lib[b], "template"))
+                return fail(in[s + 1], where(name, lib[b]) + ": a library holds "
+                            "templates only, not " + quote(lib[b].text));
+
+        for (thLexToken t : lib)
+            if (t.kind != thLexToken::END)
+            {
+                t.within = where(name, t);
+                t.line = in[s].line;
+                t.col = in[s].col;
+                t.off = in[s].off;
+                t.end = in[s].end;
+                out.push_back(t);
+            }
+        s = e;
+    }
+    out.push_back(in.empty() ? thLexToken() : in.back());
+
+    return true;
+}
+
 } /* namespace */
+
+bool
+thTemplateLibrary (const string &name, string &text, string &why)
+{
+    const string file = "templates/" + name + ".dspt";
+    const unsigned char *data = NULL;
+    size_t size = 0;
+
+    if (thUtil::findEmbeddedFile(file, data, size))
+    {
+        text.assign((const char *)data, size);
+        return true;
+    }
+
+    const string path = thUtil::findDataFile(file, "dsp", "THINK_DSP_PATH", DSP_PATH);
+
+    if (!path.empty() && thUtil::findGraphText(path, text))
+        return true;
+    std::error_code ec;
+
+    /* A file in the user's dir is anyone's: no device, no pipe, nothing
+       the size of no patch. */
+    if (!path.empty() && (!std::filesystem::is_regular_file(path, ec) ||
+                          std::filesystem::file_size(path, ec) > (1u << 20)))
+    {
+        why = file + " is not a library: not a file, or over 1 MB";
+        return false;
+    }
+    if (!path.empty())
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::ostringstream all;
+
+        all << in.rdbuf();
+        if (in)
+        {
+            text = all.str();
+            return true;
+        }
+    }
+
+    const vector<string> names = libraryNames();
+    string list;
+
+    for (size_t i = 0; i < names.size(); i++)
+        list += (i ? ", " : "") + names[i];
+    why = "no template library " + quote(name) + thNearest(name, names) +
+          (names.empty() ? "; there are no libraries" : "; libraries: " + list);
+    return false;
+}
+
+vector<string>
+thTemplateUses (const Tokens &tokens)
+{
+    vector<string> out;
+
+    for (size_t s = 0; s < tokens.size() && tokens[s].kind != thLexToken::END;
+         s = statementEnd(tokens, s, tokens.size()))
+        if (isWord(tokens[s], "use") && s + 1 < tokens.size() &&
+            tokens[s + 1].kind == thLexToken::STRING)
+            out.push_back(tokens[s + 1].text);
+
+    return out;
+}
 
 bool
 thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
 {
-    Tokens expanded;
+    Tokens expanded, in;
     string why;
     thLexToken bad;
-    Expander x(tokens, why, bad);
+
+    if (!withLibraries(tokens, in, why, bad))
+        return false;
+
+    Expander x(in, why, bad);
 
     if (!x.run(expanded))
         return false;
@@ -1108,8 +1330,12 @@ thTemplateSharedKnobs (const Tokens &tokens,
                        std::map<string, vector<string> > &out, string &why,
                        thLexToken &bad)
 {
-    Tokens expanded;
-    Expander x(tokens, why, bad);
+    Tokens expanded, in;
+
+    if (!withLibraries(tokens, in, why, bad))
+        return false;
+
+    Expander x(in, why, bad);
 
     if (!x.run(expanded))
         return false;
@@ -1122,8 +1348,12 @@ thTemplateSharedKnobs (const Tokens &tokens,
 bool
 thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &bad)
 {
-    Tokens expanded;
-    Expander x(tokens, why, bad);
+    Tokens expanded, in;
+
+    if (!withLibraries(tokens, in, why, bad))
+        return false;
+
+    Expander x(in, why, bad);
 
     if (!x.run(expanded))
         return false;
@@ -1204,6 +1434,17 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 bool
 thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 {
+    /* Most files use no library: those are not copied. */
+    if (std::any_of(tokens.begin(), tokens.end(),
+                    [](const thLexToken &t) { return isWord(t, "use"); }))
+    {
+        Tokens in;
+
+        if (!withLibraries(tokens, in, why, bad))
+            return false;
+        tokens.swap(in);
+    }
+
     bool any = false;
 
     for (size_t k = 0; k < tokens.size(); k++)
