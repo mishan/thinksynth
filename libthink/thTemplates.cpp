@@ -698,6 +698,14 @@ Expander::rename (const Template &t, Range r, const Use &u,
                     return false;
 
                 wrap(v, out);
+                /* Checked as it grows: a port reading wide ports passes any
+                   memory before it is whole. */
+                if (!stack.empty() && out.size() > 20000)
+                    return fail(tok, quote(stack.back().first + "->" +
+                                           stack.back().second) + " written out "
+                                "is more than 20000 tokens: ports read through "
+                                "ports, each more than once; put the arithmetic "
+                                "in a node");
                 k++;
                 continue;
             }

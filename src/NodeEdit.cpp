@@ -976,7 +976,8 @@ static bool reads (const string &source, string &why)
 }
 
 /* Each top-level `template ... };' as [off, end). */
-static vector<pair<size_t, size_t> > templateSpans (const string &source)
+static vector<pair<size_t, size_t> > templateSpans (const string &source,
+                                                    bool *open = NULL)
 {
     vector<pair<size_t, size_t> > spans;
     vector<thLexToken> t;
@@ -1007,7 +1008,11 @@ static vector<pair<size_t, size_t> > templateSpans (const string &source)
                 t[e + 1].text == ";")
                 e++;
             if (e >= t.size() || t[e].kind == thLexToken::END)
+            {
+                if (open != NULL)
+                    *open = true;
                 break;
+            }
 
             spans.push_back(make_pair(t[k].off, t[e].end));
             k = e;
@@ -1175,6 +1180,10 @@ static bool knobOfTemplate (const string &source, const string &name)
     return !knobTemplate(source, name).empty();
 }
 
+static bool findDecl (const vector<string> &lines, const string &want,
+                      size_t &line, string::size_type &rhsFrom,
+                      string::size_type &rhsTo);
+
 /* `edit' on `source' with its templates hidden. With `knob', a control the
    patch has no line for but a template declares gets the template's
    declaration copied in first, so the patch's own word has a line to go
@@ -1235,8 +1244,14 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             {
                 const string head = "@" + *knob + field;
 
+                vector<string> lines;
+                bool nl;
+                size_t at;
+                string::size_type from, to;
+
+                splitLines(work, lines, nl);
                 if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
-                    cleared->count(field) && work.find(head) == string::npos)
+                    cleared->count(field) && !findDecl(lines, head, at, from, to))
                     work.insert(patchLineAt(work), head + " = \"\";\n");
             }
 
@@ -1266,14 +1281,22 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 /* At the top of each edit of `source': in a file with templates, the edit
    again in their scope. The masked file has none, so the edit's second
    call runs as it always did. */
-/* A file that mentions a template and does not lex has none the masking
-   can find: refused rather than edited bare. */
+/* A file that mentions a template and does not lex, or whose template
+   does not close, has none the masking can find: refused rather than
+   edited bare. */
 static bool unreadable (const string &source, string &why)
 {
     vector<thLexToken> t;
+    bool open = false;
 
-    if (source.find("template") == string::npos || thLexString(source, t))
+    if (source.find("template") == string::npos)
         return false;
+    if (thLexString(source, t))
+    {
+        templateSpans(source, &open);
+        if (!open)
+            return false;
+    }
     why = "the file does not read, and may hold a template an edit must not "
           "write into";
     return true;
