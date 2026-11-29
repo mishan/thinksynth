@@ -56,6 +56,11 @@ named for its file -- `ID` is `juno` for `juno.dsp`:
   finds the compiled-in copy before it looks on disk
   (`thUtil::addEmbeddedFile`). A sample that is missing, absolute, or
   reached through `..` stops the build.
+- **Template libraries.** Each library the graph names with `use` is
+  compiled in, read from `templates/` beside the `.dsp` and then from
+  `dsp/templates/`, never an installed copy; its samples are compiled in
+  with the graph's, and its knobs are parameters in the order the graph
+  expands them. A library in neither place stops the build.
 - **Instruments only.** An effect graph -- one that takes input, like
   those in `dsp/fx/` -- is refused at build time.
 - **Output.** Subnormal samples in a decaying tail are flushed to zero on
@@ -183,14 +188,16 @@ above):
 | Test | Checks |
 |---|---|
 | `plugincheck.ID` | the plugin's parameters against the engine's own parse of the `.dsp` -- order, labels, ranges, defaults, the level last; a small CLAP host plays a phrase through the built plugin in uneven block sizes -- notes on two channels, a change to the first control that is a
-continuous one, all notes off and all sound off, at frames inside windows and blocks -- and requires it to be `thSynth` rendering the `.dsp` one window later, bit for bit, at 48 and 44.1 kHz, the engine reading the graph's samples off disk and the plugin its compiled-in copies; the reported latency; a chord gone after the host stops and starts; and a project's round trip, state saved from one instance and loaded into a fresh one |
+continuous one, all notes off and all sound off, at frames inside windows and blocks -- and requires it to be `thSynth` rendering the `.dsp` one window later, bit for bit, at 48 and 44.1 kHz, the engine reading the graph's samples and libraries off disk and the plugin, with nothing on disk to find, its compiled-in copies; every control the loaded graph shows a parameter; the reported latency; a chord gone after the host stops and starts; and a project's round trip, state saved from one instance and loaded into a fresh one |
 | `plugin.clap-validator.ID` | [clap-validator](https://github.com/free-audio/clap-validator) on the CLAP, less its `scan-time` test, which times the machine rather than the plugin |
 | `plugin.pluginval.ID` | [pluginval](https://github.com/Tracktion/pluginval) on the VST3, at strictness 10, opening and automating the editor |
 
-`controlsgen.effect`, `.missing` and `.outside` hold the generator to its
-refusals, on `dsp/fx/echo.dsp` and two graphs in `plugin/testdata/`;
-`plugin/testdata/nested.dsp`, which CI builds as a plugin, keeps one sample
-in a folder and one named in capitals.
+`controlsgen.effect`, `.missing`, `.outside` and `.nolib` hold the
+generator to its refusals, on `dsp/fx/echo.dsp` and three graphs in
+`plugin/testdata/`; `plugin/testdata/nested.dsp`, which CI builds as a
+plugin, keeps one sample in a folder and one named in capitals, and
+`plugin/testdata/templated.dsp` takes its voice, a knob and a sample from
+a library beside it.
 
 And, when juno is among them -- the editor is the same code whatever the
 graph -- on juno's:

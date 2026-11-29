@@ -25,6 +25,7 @@
 
 #include "think.h"
 #include "thLexer.h"
+#include "thTemplates.h"
 #include "thUnits.h"
 
 #include "Controls.h"
@@ -42,11 +43,15 @@ std::vector<Control> readControls (const std::string &name,
     const thArgMap args = synth.getChanArgs(0);
 
     /* The order the .dsp first names each control in -- its declarations,
-       which come before any node reads one. The map is sorted by name. */
+       which come before any node reads one, a template's and a library's
+       among them where they are written out. The map is sorted by name. */
     std::vector<thLexToken> tokens;
     std::vector<std::string> order;
+    std::string why;
+    thLexToken bad;
 
     thLexString(text, tokens);
+    thExpandTemplates(tokens, why, bad);
 
     for (size_t i = 0; i + 1 < tokens.size(); i++)
     {

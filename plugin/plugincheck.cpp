@@ -51,6 +51,7 @@
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -71,6 +72,7 @@
 
 #include "think.h"
 
+#include "thLexer.h"
 #include "thUnits.h"
 
 #include "Controls.h"
@@ -319,10 +321,43 @@ static void setOutOfProcess (const clap_plugin_t *plugin,
     params->flush(plugin, &in, &out);
 }
 
+/* The plugin with THINK_DSP_PATH unset, for as long as this lives: what
+   it loads and plays is what it carries, its samples and its template
+   libraries, not the copies the engine is pointed at. The working
+   directory, an install and the user's data dir are still searched;
+   none of them holds a fixture's. */
+struct Alone
+{
+    std::string was;
+    bool had;
+
+    Alone (void)
+    {
+        const char *v = getenv("THINK_DSP_PATH");
+
+        had = v != NULL;
+        if (had)
+            was = v;
+#ifndef _WIN32
+        unsetenv("THINK_DSP_PATH");
+#endif
+    }
+
+    ~Alone (void)
+    {
+#ifndef _WIN32
+        if (had)
+            setenv("THINK_DSP_PATH", was.c_str(), 1);
+#endif
+    }
+};
+
 static bool viaPlugin (const clap_plugin_factory_t *factory, const char *id,
                        double rate, Rendered &out,
                        const Start &start = Start())
 {
+    Alone alone;
+
     const clap_plugin_t *plugin = factory->create_plugin(factory, &host, id);
 
     if (plugin == NULL || !plugin->init(plugin))
@@ -652,12 +687,36 @@ int main (int argc, char **argv)
     if (desc == NULL)
         return failed;
 
+    /* Its description is the patch's own line, not a template's. */
+    {
+        std::vector<thLexToken> t;
+        std::string own;
+        int depth = 0;
+
+        thLexString(gText, t);
+        for (size_t i = 0; i + 1 < t.size() && own.empty(); i++)
+        {
+            depth += t[i].kind == thLexToken::PUNCT && t[i].text == "{";
+            depth -= t[i].kind == thLexToken::PUNCT && t[i].text == "}";
+            if (depth == 0 && t[i].kind == thLexToken::WORD && t[i].text == "description" &&
+                t[i + 1].kind == thLexToken::STRING)
+                own = t[i + 1].text;
+        }
+        check(own == (desc->description ? desc->description : ""),
+              "its description is the patch's: " +
+              std::string(desc->description ? desc->description : "(none)"));
+    }
+
     /* ---- the parameters, against what the engine reads off the graph ---- */
     {
-        const clap_plugin_t *plugin =
-            factory->create_plugin(factory, &host, desc->id);
+        const clap_plugin_t *plugin = NULL;
 
-        plugin->init(plugin);
+        {
+            Alone alone;
+
+            plugin = factory->create_plugin(factory, &host, desc->id);
+            plugin->init(plugin);
+        }
 
         const clap_plugin_params_t *params = (const clap_plugin_params_t *)
             plugin->get_extension(plugin, CLAP_EXT_PARAMS);
@@ -693,6 +752,37 @@ int main (int argc, char **argv)
                     " controls and the level, in its order, labels, "
                     "ranges and defaults" + (first.empty() ? "" :
                     ": " + first + " first"));
+
+        /* Every control the graph shows is a parameter, whoever declares
+           it: the patch, or a template or a library it uses. Read off the
+           loaded graph, not the order the table was built from; what a
+           graph of nothing shows is every channel's, not this one's. */
+        {
+            thSynth synth("", kWindow, kReadRate), bare("", kWindow, kReadRate);
+            std::string missing;
+
+            bare.loadTreeText("bare.dsp", "node ionode { channels = 1; out0 = 0; "
+                              "play = 1; };\nio ionode;\n", 0, TH_DEFAULT_CHAN_AMP);
+
+            const thArgMap everyChannel = bare.getChanArgs(0);
+
+            if (synth.loadTreeText(gName, gText, 0, TH_DEFAULT_CHAN_AMP) != NULL)
+                for (const auto &a : synth.getChanArgs(0))
+                {
+                    bool listed = false;
+
+                    if (a.second == NULL || a.second->widgetType() == thArg::HIDE ||
+                        a.second->type() != thArg::ARG_VALUE || a.second->len() != 1 ||
+                        everyChannel.count(a.first))
+                        continue;
+                    for (const Control &c : gControls)
+                        listed = listed || c.name == a.first;
+                    if (!listed)
+                        missing += " " + a.first;
+                }
+            check(missing.empty(), "every control the graph shows is a parameter" +
+                                   (missing.empty() ? "" : ", but not:" + missing));
+        }
 
         clap_param_info_t level;
 
