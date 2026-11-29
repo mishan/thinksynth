@@ -408,6 +408,29 @@ node ionode { channels = 1; out0 = (p_out[0]->in0); play = 1; };
 io ionode;
 )" },
 
+    { "a patch's read of a knob is no declaration of it",
+      R"(
+node v voice { note = ionode->note; trigger = ionode->trigger; };
+@attack;
+node ionode { channels = 1; out0 = v->out; play = v->play; };
+io ionode;
+)",
+      R"(
+@attack = 5 ms;
+@attack.widget = 1;
+@attack.min = 1 ms;
+@attack.max = 1000 ms;
+@attack.label = "Attack";
+node v_freq misc::midi2freq { note = ionode->note; };
+node v_osc osc::simple { freq = v_freq->out; waveform = 1; };
+node v_env env::adsr { a = @attack; d = 200 ms; s = 0.5; r = 100 ms; p = 1;
+                       trigger = ionode->trigger; };
+node v_amp math::mul { in0 = v_osc->out; in1 = v_env->out; };
+@attack;
+node ionode { channels = 1; out0 = (v_amp->out); play = (v_env->play); };
+io ionode;
+)" },
+
     { "a use named like an io line's name",
       R"(
 node out voice { note = ionode->note; trigger = ionode->trigger; };
@@ -574,6 +597,25 @@ static const Refusal refusals[] = {
     { "a field that is not set",
       "template t { @x = 1; @x.label; node m math::mul { in0 = @x; }; port o = m->out; };\n",
       "a parameter's field is `@x.label = value;'", 1 },
+    { "a binding with no `;'",
+      "node v voice { note = 1; trigger = 1 };\n",
+      "expected `;' after this binding", 1 },
+    { "a use with no `;' after it",
+      "node v voice { note = 1; trigger = 1; }\n",
+      "a use ends with `};'", 1 },
+    { "a binding nothing reads that does not read",
+      "template t { @x; @y = 1; node m math::mul { in0 = @x; }; port o = m->out; };\n"
+      "node u t { x = 1; y = 1 + ; };\n",
+      "`y' is bound to what does not read", 2 },
+    { "a port nothing reads that does not read",
+      "template t { @x; node m math::mul { in0 = @x; }; port o = m->out; port p = 1 + ; };\n"
+      "node u t { x = 1; };\n",
+      "port `p' does not read", 1 },
+    { "ports read through ports, each twice, past any graph's size",
+      "template t { @a; @b; node m math::mul { in0 = 1; }; port o = @a + @b; };\n"
+      "node u0 t { a = 1; b = 1; };\n"
+      "node u1 t { a = u0->o; b = u0->o; };\nnode u2 t { a = u1->o; b = u1->o; };\nnode u3 t { a = u2->o; b = u2->o; };\nnode u4 t { a = u3->o; b = u3->o; };\nnode u5 t { a = u4->o; b = u4->o; };\nnode u6 t { a = u5->o; b = u5->o; };\nnode u7 t { a = u6->o; b = u6->o; };\nnode u8 t { a = u7->o; b = u7->o; };\nnode u9 t { a = u8->o; b = u8->o; };\nnode u10 t { a = u9->o; b = u9->o; };\nnode u11 t { a = u10->o; b = u10->o; };\nnode u12 t { a = u11->o; b = u11->o; };\nnode u13 t { a = u12->o; b = u12->o; };\nnode u14 t { a = u13->o; b = u13->o; };\nnode u15 t { a = u14->o; b = u14->o; };\nnode u16 t { a = u15->o; b = u15->o; };\nnode u17 t { a = u16->o; b = u16->o; };\nnode u18 t { a = u17->o; b = u17->o; };\nnode u19 t { a = u18->o; b = u18->o; };\nnode u20 t { a = u19->o; b = u19->o; };\nnode u21 t { a = u20->o; b = u20->o; };\nnode u22 t { a = u21->o; b = u21->o; };\nnode u23 t { a = u22->o; b = u22->o; };\n",
+      "more than 20000 tokens", 14 },
     { "an error in an expansion names the use",
       "node v voice { note = 1; trigger = 1; attack = 5 + ; };\n",
       "in `v', a use of template `voice'", 1 },
@@ -687,7 +729,7 @@ renamed (const Tokens &t)
    read goes into the template with them, its declaration the knob's, and
    the use leaves it unbound; else each is bound to the patch's. */
 static string
-extracted (const Tokens &t, const std::set<string> &pick, bool knobs)
+extracted (const Tokens &t, const std::set<string> &pick, bool knobs, string &use)
 {
     const auto sts = statementsOf(t);
     vector<string> params;
@@ -697,10 +739,16 @@ extracted (const Tokens &t, const std::set<string> &pick, bool knobs)
     std::map<string, string> portOf;      /* `X->a' -> port                 */
     Tokens body, rest;
     bool placed = false;
-    string use = "xt";
+    std::set<string> taken;
 
+    use = "xt";
     while (nodeNames(t).count(use))
         use += "x";
+
+    /* A read's parameter is named apart from every control the patch has. */
+    for (size_t k = 0; k + 1 < t.size(); k++)
+        if (punct(t[k], "@") && t[k + 1].kind == thLexToken::WORD)
+            taken.insert(t[k + 1].text);
 
     const auto bind = [&](const Tokens &v, const string &name) {
         string key;
@@ -759,7 +807,13 @@ extracted (const Tokens &t, const std::set<string> &pick, bool knobs)
                 {
                     Tokens v(t.begin() + k, t.begin() + k + span);
                     thLexToken at = x, ref = x;
-                    const string p = bind(v, "read" + std::to_string(binds.size()) + "_x");
+                    string name = "read" + std::to_string(binds.size());
+
+                    while (taken.count(name))
+                        name += "_x";
+                    taken.insert(name);
+
+                    const string p = bind(v, name);
 
                     at.kind = thLexToken::PUNCT;
                     at.text = "@";
@@ -918,8 +972,12 @@ corpus (const string &plugins, int argc, char **argv, int first)
         Tokens tokens;
         uint64_t want = 0, got = 0;
 
-        if (!readText(argv[i], text) || !thLexString(text, tokens) ||
-            isEffect(plugins, text) || !render(plugins, text, want))
+        if (!readText(argv[i], text) || text.empty() || !thLexString(text, tokens))
+        {
+            report(false, argv[i], "does not read");
+            continue;
+        }
+        if (isEffect(plugins, text) || !render(plugins, text, want))
             continue;
 
         files++;
@@ -995,7 +1053,8 @@ corpus (const string &plugins, int argc, char **argv, int first)
                 pick.insert(grow[dice() % grow.size()]);
             }
 
-            const string x = extracted(tokens, pick, n % 2 == 1);
+            string use;
+            const string x = extracted(tokens, pick, n % 2 == 1, use);
 
             if (x.empty())
             {
@@ -1012,7 +1071,7 @@ corpus (const string &plugins, int argc, char **argv, int first)
 
             if (!render(plugins, x, got) || got != want ||
                 controls(plugins, x) != ownControls ||
-                graph(plugins, x, "xt.") != graph(plugins, text))
+                graph(plugins, x, use + ".") != graph(plugins, text))
                 report(false, string(argv[i]) + ": pulled into a template:" + names,
                        "plays or shows differently\n" + x);
         }
@@ -1345,10 +1404,47 @@ io ionode;
            "a control named like a parameter every use binds is the patch's", why);
 
     /* A patch with no name: its header goes above its templates. */
-    text = string(VOICE).substr(1) + EDITED;
+    text = string(VOICE).substr(1) + LFO + EDITED;
     r = NodeEdit::Text::setInfo(text, "name", "x", why);
-    report(r == NodeEdit::OK && text.find("name \"x\";") < text.find("template voice"),
+    report(r == NodeEdit::OK && text.find("name \"x\";") < text.find("template voice") &&
+           graph(plugins, text).compare(0, 4, "(doe") != 0,
            "a header added goes above the templates", r != NodeEdit::OK ? why : text);
+
+    /* A file that mentions a template and does not lex: no edit. */
+    text = top + "\"unclosed\n";
+    r = NodeEdit::Text::setValue(text, "g", "in1", 0.25, why);
+    report(r == NodeEdit::REFUSED && text == top + "\"unclosed\n",
+           "a file with a template that does not lex is not edited", why);
+
+    /* A knob's declaration is copied from the template its uses leave it
+       to, not from another that declares one too. */
+    const string twoDecls = string("name \"e\";\n") +
+        "template unused {\n    @depth = 0.9;\n    node q math::mul { in0 = @depth; };\n"
+        "    port o = q->out;\n};\n" + VOICE + LFO + EDITED;
+    text = twoDecls;
+    r = NodeEdit::Text::setControlMeta(text, "depth", 0, 0.8, "Depth", "", why);
+    report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.5 [0, 0.8]") != string::npos,
+           "a knob's declaration comes from the template its use takes it from",
+           r != NodeEdit::OK ? why : controls(plugins, text));
+
+    /* Lines laid out with tabs, and no last newline. */
+    string tabbed = top;
+
+    for (size_t at; (at = tabbed.find("node ")) != string::npos;)
+        tabbed.replace(at, 5, "node\t");
+    for (size_t at; (at = tabbed.find("io ionode")) != string::npos;)
+        tabbed.replace(at, 9, "io\tionode");
+    tabbed.pop_back();
+    text = tabbed;
+    r = NodeEdit::Text::setChanArg(text, "depth", 0.3, why);
+    report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.3") != string::npos,
+           "a knob moved in a file laid out with tabs", r != NodeEdit::OK ? why : text);
+
+    /* A template's label taken off is the patch's empty label. */
+    text = top;
+    r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "", "", why);
+    report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.5 [0, 1] label ''") != string::npos,
+           "a template's label cleared stays cleared", r != NodeEdit::OK ? why : controls(plugins, text));
 }
 
 /* Docs change nothing a patch plays or shows, and the catalog says them. */
@@ -1432,6 +1528,33 @@ io ionode;
 
     report(says, "the catalog says a template's docs and its shared knobs",
            read ? (says ? "" : json) : why);
+
+    /* A tab in a description is JSON's `\t', not a raw one. */
+    string tabbed = documented;
+
+    tabbed.replace(tabbed.find("A plain voice:"), 14, "A plain\tvoice:");
+    thLexString(tabbed, tokens);
+    report(thTemplateCatalog(tokens, json, why, bad) &&
+           json.find("A plain\\u0009voice:") != string::npos && json.find('\t') == string::npos,
+           "the catalog's JSON escapes a control character", "");
+
+    /* `port' as a controller's device name, the hardware's, in a file with
+       no template. */
+    thLexString("node ionode { channels = 1; out0 = 0; };\nio ionode;\n"
+                "controller port { };\n", tokens);
+
+    string said;
+
+    report(thDspCheck(tokens, [&](int, const string &m) { said += m; }) ||
+           said.find("word of the language") == string::npos,
+           "`port' may name a controller", said);
+
+    /* And in a file with one. */
+    thLexString(documented + "controller port { };\n", tokens);
+    said.clear();
+    report(thDspCheck(tokens, [&](int, const string &m) { said += m; }) ||
+           said.find("word of the language") == string::npos,
+           "`port' may name a controller beside a template", said);
 }
 
 /* What the panel and the chooser draw of a patch with templates: a knob
@@ -1502,6 +1625,26 @@ io ionode;
            "the chooser reads the patch's header, not a template's",
            e == NULL ? "not read" : "description '" + e->desc + "', effect " +
                                     std::to_string(e->isEffect));
+
+    /* A template's own `ionode->note', read by a node it names `ionode', is
+       not the patch's io node read. */
+    const string pitchless = R"(name "drum";
+template t {
+    node ionode math::mul { in0 = 1; };
+    node m math::mul { in0 = ionode->note; };
+    port o = m->out;
+};
+node u t { };
+node ionode { channels = 1; out0 = u->o; };
+io ionode;
+)";
+    DspCatalog drums;
+    const bool tookDrum = drums.take("d.dsp", pitchless);
+    const DspCatalog::Entry *d = drums.find("d.dsp");
+
+    report(tookDrum && d != NULL && !d->readsNote,
+           "the chooser reads the patch's use of the note, not a template's",
+           d == NULL ? "not read" : "reads the note " + std::to_string(d->readsNote));
 }
 
 /* A warning from a template's own line is said once for each use, naming
@@ -1541,9 +1684,11 @@ fixtures (void)
 
     for (const Twin &t : twins)
         out.push_back(string("name \"t\";\n") + VOICE + t.templated);
+    /* All but the chain of ports, which is slow to refuse by design. */
     for (const Refusal &r : refusals)
-        out.push_back(string("name \"t\";") + VOICE + r.text +
-                      "node ionode { channels = 1; out0 = 0; };\nio ionode;\n");
+        if (strstr(r.says, "tokens") == NULL)
+            out.push_back(string("name \"t\";") + VOICE + r.text +
+                          "node ionode { channels = 1; out0 = 0; };\nio ionode;\n");
     out.push_back(string("name \"e\";\n") + VOICE + LFO + EDITED);
 
     return out;
@@ -1602,19 +1747,25 @@ fuzz (int n)
             string json, why, spelled = dspSpell(t, false);
             thLexToken bad;
             std::map<string, vector<string> > shared;
-            vector<string> knobs;
+            std::map<string, string> knobs;
             int removed = 0;
 
-            thTemplateCatalog(t, json, why, bad);
+            if (!thTemplateCatalog(t, json, why, bad) && why.empty())
+                silent++;
             thTemplateSharedKnobs(t, shared, why, bad);
             thTemplateKnobs(t, knobs);
-            NodeEdit::Text::setValue(spelled, "g", "in0", 0.5, why);
-            NodeEdit::Text::removeNode(spelled, "v", removed, why);
+
+            string a = spelled, b = spelled;
+
+            if (NodeEdit::Text::setValue(a, "g", "in0", 0.5, why) != NodeEdit::OK && a != spelled)
+                silent++;
+            if (NodeEdit::Text::removeNode(b, "v", removed, why) != NodeEdit::OK && b != spelled)
+                silent++;
         }
     }
 
     report(silent == 0 && read > 0 && refused > 0, "mutated fixtures are read or refused "
-           "with a reason, and nothing falls over",
+           "with a reason, an edit refused changes nothing, and nothing falls over",
            std::to_string(read) + " read, " + std::to_string(refused) + " refused" +
            (silent ? ", " + std::to_string(silent) + " refused silently, as:\n" + example : ""));
 }

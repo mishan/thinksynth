@@ -20,24 +20,25 @@
 #define TH_NEAREST_H 1
 
 #include <algorithm>
+#include <cstddef>
 #include <string>
 #include <vector>
 
-inline size_t
+inline std::size_t
 thEditDistance (const std::string &a, const std::string &b)
 {
-    std::vector<size_t> row(b.size() + 1);
+    std::vector<std::size_t> row(b.size() + 1);
 
-    for (size_t j = 0; j <= b.size(); j++)
+    for (std::size_t j = 0; j <= b.size(); j++)
         row[j] = j;
-    for (size_t i = 1; i <= a.size(); i++)
+    for (std::size_t i = 1; i <= a.size(); i++)
     {
-        size_t diag = row[0];
+        std::size_t diag = row[0];
 
         row[0] = i;
-        for (size_t j = 1; j <= b.size(); j++)
+        for (std::size_t j = 1; j <= b.size(); j++)
         {
-            const size_t up = row[j];
+            const std::size_t up = row[j];
 
             row[j] = std::min(std::min(row[j] + 1, row[j - 1] + 1),
                               diag + (a[i - 1] != b[j - 1]));
@@ -55,11 +56,11 @@ inline std::string
 thNearest (const std::string &name, const std::vector<std::string> &names)
 {
     std::string best, begins;
-    size_t at = 3;
+    std::size_t at = 3;
 
     for (const std::string &n : names)
     {
-        const size_t d = thEditDistance(name, n);
+        const std::size_t d = thEditDistance(name, n);
         const std::string &shorter = n.size() < name.size() ? n : name;
         const std::string &longer = n.size() < name.size() ? name : n;
 

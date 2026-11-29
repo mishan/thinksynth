@@ -18,10 +18,14 @@
 
 #include "config.h"
 
+#include <stdio.h>
+
 #include <map>
 #include <set>
 #include <utility>
 
+#include "thDspParser.h"
+#include "thExpr.h"
 #include "thNearest.h"
 #include "thTemplates.h"
 #include "thUnits.h"
@@ -62,6 +66,52 @@ string
 quote (const string &s)
 {
     return "`" + s + "'";
+}
+
+/* True if `t' reads as one expression by .dsp's own rules; else what the
+   grammar said, in `why'. */
+bool
+anExpression (const Tokens &t, string &why)
+{
+    /* `w[1]' is one name to the grammar, as the array pass will make it;
+       any other bracket that pass reads, and refuses, itself. */
+    Tokens e;
+
+    for (size_t k = 0; k < t.size(); k++)
+        if (t[k].kind == thLexToken::WORD && k + 3 < t.size() &&
+            isPunct(t[k + 1], "[") && t[k + 2].kind == thLexToken::NUMBER &&
+            isPunct(t[k + 3], "]"))
+        {
+            e.push_back(t[k]);
+            e.back().text += "[" + t[k + 2].text + "]";
+            k += 3;
+        }
+        else if (isPunct(t[k], "[") || isPunct(t[k], "]"))
+            return true;
+        else
+            e.push_back(t[k]);
+
+    thLexToken end = t.empty() ? thLexToken() : t.back();
+    size_t pos = 0;
+    thDspValue v;
+
+    end.kind = thLexToken::END;
+    end.text.clear();
+    end.off = end.end;
+    e.push_back(end);
+    why.clear();
+
+    const bool ok = thDspExpression(e, pos, [&](int, const string &msg) {
+        if (why.empty())
+            why = msg;
+    }, [](int, const string &) { return true; }, v);
+
+    if (ok)
+        thExprFree(v.expr);
+    if (ok && pos + 1 != e.size())
+        why = "more after an expression: `" + e[pos].text + "'";
+
+    return ok && pos + 1 == e.size();
 }
 
 /* True if the word at `k' names a node being read: `x->port', `x[1]->port',
@@ -177,13 +227,14 @@ public:
     /* Each knob two or more uses share, and the uses. */
     std::map<string, vector<string> > shared (void) const;
 
-    /* Each knob a use leaves unbound. */
-    vector<string> knobs (void) const
+    /* Each knob a use leaves unbound, and the template its declaration is
+       first taken from. */
+    std::map<string, string> knobs (void) const
     {
-        vector<string> out;
+        std::map<string, string> out;
 
         for (const auto &k : knobs_)
-            out.push_back(k.first);
+            out[k.first] = k.second.from[0]->name;
         return out;
     }
 
@@ -471,9 +522,16 @@ Expander::readUse (size_t b, const Template &t)
     u.at = in_[b + 1];
     u.within = "in " + quote(u.name) + ", a use of template " + quote(t.name);
 
+    if (in_[close].kind == thLexToken::END || close + 1 >= in_.size() ||
+        !isPunct(in_[close + 1], ";"))
+        return fail(in_[close], "a use ends with `};'");
+
     for (size_t s = b + 4; s < close;)
     {
         const size_t end = statementEnd(in_, s, close);
+
+        if (!isPunct(in_[end - 1], ";"))
+            return fail(in_[end - 1], "expected `;' after this binding");
 
         if (in_[s].kind != thLexToken::WORD || s + 1 >= end ||
             !isPunct(in_[s + 1], "="))
@@ -592,6 +650,13 @@ Expander::resolve (const Tokens &t, const string &within,
             return false;
         stack.pop_back();
 
+        /* Ports reading ports twice over double at each use: a short chain
+           is past any graph's size. */
+        if (expr.size() > 20000)
+            return fail(t[k], quote(t[k].text + "->" + port) + " written out is "
+                        "more than 20000 tokens: ports read through ports, each "
+                        "more than once; put the arithmetic in a node");
+
         wrap(expr, out);
         k += 2;
     }
@@ -657,7 +722,7 @@ Expander::merged (const string &name, Tokens &out)
         {
             Tokens s(in_.begin() + r.b, in_.begin() + r.e);
 
-            if (s.size() > 2 && isPunct(s[2], ".") && s.size() > 3)
+            if (s.size() > 3 && isPunct(s[2], "."))
             {
                 if (!patch.count(s[3].text))
                     patchOrder.push_back(s[3].text);
@@ -797,16 +862,19 @@ Expander::run (Tokens &out)
                 st.name = n.text;
             }
         }
-        else if (isPunct(in_[s], "@") && s + 1 < e &&
-                 in_[s + 1].kind == thLexToken::WORD)
+        /* A declaration, `@p = ...' or `@p.f = ...'; `@p;' only reads it. */
+        else if (isPunct(in_[s], "@") && s + 2 < e &&
+                 in_[s + 1].kind == thLexToken::WORD &&
+                 (isPunct(in_[s + 2], "=") || isPunct(in_[s + 2], ".")))
         {
             st.kind = CONTROL;
             st.name = in_[s + 1].text;
             patchControls_[st.name].push_back(Range{ s, e });
         }
 
-        /* `template' and `port' mean one thing each, everywhere. */
-        if (st.kind != TEMPLATE)
+        /* `template' and `port' mean one thing each, everywhere but a
+           controller's device name, which is the hardware's. */
+        if (st.kind != TEMPLATE && !isWord(in_[s], "controller"))
             for (size_t k = s; k < e; k++)
                 if (in_[k].kind == thLexToken::WORD && reserved(in_[k].text))
                     return fail(in_[k], quote(in_[k].text) + " is a word of the "
@@ -872,17 +940,37 @@ Expander::run (Tokens &out)
     for (const string &name : useOrder_)
     {
         const Use &u = uses_.at(name);
-        Tokens scratch;
+        string why;
 
         for (const auto &b : u.binds)
+        {
+            Tokens scratch;
+
             if (!resolve(b.second, u.within, stack, scratch))
                 return false;
+            if (!anExpression(scratch, why))
+            {
+                fail(b.second.front(), quote(b.first) + " is bound to what does not "
+                     "read: " + why);
+                bad_.within = u.within;
+                return false;
+            }
+        }
         for (const string &p : u.t->portOrder)
         {
+            Tokens scratch;
+
             stack.push_back(std::make_pair(name, p));
             if (!rename(*u.t, u.t->ports.at(p), u, stack, scratch))
                 return false;
             stack.pop_back();
+            if (!anExpression(scratch, why))
+            {
+                fail(u.t->body[u.t->ports.at(p).b], "port " + quote(p) + " does not "
+                     "read: " + why);
+                bad_.within = u.within;
+                return false;
+            }
         }
     }
 
@@ -963,7 +1051,17 @@ json (const Tokens &t)
     string out = "\"";
 
     for (char c : s)
-        out += c == '"' || c == '\\' ? string("\\") + c : string(1, c);
+        if (c == '"' || c == '\\')
+            out += string("\\") + c;
+        else if ((unsigned char)c < 0x20)
+        {
+            char hex[8];
+
+            snprintf(hex, sizeof(hex), "\\u%04x", (unsigned char)c);
+            out += hex;
+        }
+        else
+            out += c;
 
     return out + "\"";
 }
@@ -971,7 +1069,7 @@ json (const Tokens &t)
 } /* namespace */
 
 bool
-thTemplateKnobs (const Tokens &tokens, vector<string> &out)
+thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
 {
     Tokens expanded;
     string why;
@@ -1092,11 +1190,11 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
     for (size_t k = 0; k < tokens.size(); k++)
         any = any || isWord(tokens[k], "template");
 
-    /* With no template, `port' has no place at all. */
+    /* With no template, `port' has no place but a controller's name. */
     if (!any)
     {
         for (size_t k = 0; k < tokens.size(); k++)
-            if (isWord(tokens[k], "port"))
+            if (isWord(tokens[k], "port") && !(k > 0 && isWord(tokens[k - 1], "controller")))
             {
                 why = "`port' is a word of the language: a template's port's";
                 bad = tokens[k];

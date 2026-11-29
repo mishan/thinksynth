@@ -1084,9 +1084,10 @@ static bool showTemplates (string &source, const vector<string> &blocks)
     return true;
 }
 
-/* Each `@name ...;' statement the first template declaring `name' has,
-   its default and its fields as written; none if no template does. */
-static vector<string> knobLines (const vector<string> &blocks, const string &name)
+/* Each `@name ...;' statement template `from' has, its default and its
+   fields as written; none if it has no such knob. */
+static vector<string> knobLines (const vector<string> &blocks, const string &from,
+                                 const string &name)
 {
     for (const string &block : blocks)
     {
@@ -1094,7 +1095,7 @@ static vector<string> knobLines (const vector<string> &blocks, const string &nam
         vector<string> lines;
         bool value = false;
 
-        if (!thLexString(block, t))
+        if (!thLexString(block, t) || t.size() < 2 || t[1].text != from)
             continue;
 
         for (size_t k = 0; k + 2 < t.size(); k++)
@@ -1139,7 +1140,13 @@ static size_t patchLineAt (const string &work)
 
         while (c < next && (work[c] == ' ' || work[c] == '\t'))
             c++;
-        if (work.compare(c, 5, "node ") == 0 || work.compare(c, 3, "io ") == 0)
+
+        const auto word = [&](const char *w, size_t n) {
+            return work.compare(c, n, w) == 0 && c + n < next &&
+                   (work[c + n] == ' ' || work[c + n] == '\t');
+        };
+
+        if (word("node", 4) || word("io", 2))
             return at;
     }
 
@@ -1148,14 +1155,23 @@ static size_t patchLineAt (const string &work)
 
 /* True if `name' is a knob a use leaves unbound: a control of the patch
    whose declaration is a template's. */
-static bool knobOfTemplate (const string &source, const string &name)
+static string knobTemplate (const string &source, const string &name)
 {
     vector<thLexToken> t;
-    vector<string> knobs;
+    std::map<string, string> knobs;
 
-    return !templateSpans(source).empty() && thLexString(source, t) &&
-           thTemplateKnobs(t, knobs) &&
-           std::find(knobs.begin(), knobs.end(), name) != knobs.end();
+    if (templateSpans(source).empty() || !thLexString(source, t) ||
+        !thTemplateKnobs(t, knobs))
+        return "";
+
+    const auto k = knobs.find(name);
+
+    return k == knobs.end() ? "" : k->second;
+}
+
+static bool knobOfTemplate (const string &source, const string &name)
+{
+    return !knobTemplate(source, name).empty();
 }
 
 /* `edit' on `source' with its templates hidden. With `knob', a control the
@@ -1169,6 +1185,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 {
     string work = source;
     vector<string> blocks;
+    const string from = knob != NULL ? knobTemplate(source, *knob) : string();
 
     if (!hideTemplates(work, blocks, why))
         return NodeEdit::REFUSED;
@@ -1176,9 +1193,9 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     NodeEdit::Result r = edit(work);
     vector<string> copied;
 
-    if (r == NodeEdit::NO_NODE && knob != NULL)
+    if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty())
     {
-        copied = knobLines(blocks, *knob);
+        copied = knobLines(blocks, from, *knob);
 
         string decl;
 
@@ -1186,19 +1203,37 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             decl += line + "\n";
         if (!decl.empty())
         {
-            work.insert(patchLineAt(work), decl);
+            const size_t at = patchLineAt(work);
+
+            if (at == work.size() && !work.empty() && work.back() != '\n')
+                work += "\n";
+            work.insert(std::min(at, work.size()), decl);
             r = edit(work);
         }
     }
 
     /* The patch keeps of a knob's copied lines only what the edit changed:
-       a field it did not touch stays the template's. */
+       a field it did not touch stays the template's, and one it took out,
+       a label or a group, is the patch's empty one, as the template's would
+       otherwise come back. */
     for (const string &line : copied)
     {
         const size_t at = work.find(line + "\n");
 
         if (at != string::npos && (at == 0 || work[at - 1] == '\n'))
+        {
             work.erase(at, line.size() + 1);
+            continue;
+        }
+
+        for (const char *field : { ".label", ".group" })
+        {
+            const string head = "@" + *knob + field;
+
+            if (line.compare(0, head.size(), head) == 0 &&
+                work.find(head) == string::npos)
+                work.insert(patchLineAt(work), head + " = \"\";\n");
+        }
     }
 
     if (r != NodeEdit::OK)
@@ -1227,15 +1262,34 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 /* At the top of each edit of `source': in a file with templates, the edit
    again in their scope. The masked file has none, so the edit's second
    call runs as it always did. */
+/* A file that mentions a template and does not lex has none the masking
+   can find: refused rather than edited bare. */
+static bool unreadable (const string &source, string &why)
+{
+    vector<thLexToken> t;
+
+    if (source.find("template") == string::npos || thLexString(source, t))
+        return false;
+    why = "the file does not read, and may hold a template an edit must not "
+          "write into";
+    return true;
+}
+
 #define IN_TEMPLATE_SCOPE(call) \
+    if (unreadable(source, why)) \
+        return NodeEdit::REFUSED; \
     if (!templateSpans(source).empty()) \
         return inScope(source, why, [&](string &source) { return call; })
 
 #define IN_TEMPLATE_SCOPE_KNOB(name, call) \
+    if (unreadable(source, why)) \
+        return NodeEdit::REFUSED; \
     if (!templateSpans(source).empty()) \
         return inScope(source, why, [&](string &source) { return call; }, &(name))
 
 #define IN_TEMPLATE_SCOPE_READ(call, refused) \
+    if (string unused; unreadable(source, unused)) \
+        return refused; \
     if (!templateSpans(source).empty()) \
     { \
         string masked = source, unused; \

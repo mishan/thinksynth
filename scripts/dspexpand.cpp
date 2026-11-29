@@ -36,7 +36,7 @@
 
 #include <algorithm>
 #include <fstream>
-#include <set>
+#include <map>
 #include <sstream>
 
 #include "dsptext.h"
@@ -100,25 +100,25 @@ main (int argc, char *argv[])
 
     /* `v.env' printed `v_env': a patch with a node of that name already
        prints two. */
-    std::set<std::string> plain;
+    std::map<std::string, std::string> printed;
 
     for (size_t k = 1; k < tokens.size(); k++)
         if (tokens[k - 1].kind == thLexToken::WORD && tokens[k - 1].text == "node" &&
-            tokens[k].kind == thLexToken::WORD && tokens[k].text.find('.') == std::string::npos)
-            plain.insert(tokens[k].text);
-    for (size_t k = 1; k < tokens.size(); k++)
-        if (tokens[k - 1].kind == thLexToken::WORD && tokens[k - 1].text == "node" &&
-            tokens[k].text.find('.') != std::string::npos)
+            tokens[k].kind == thLexToken::WORD)
         {
             std::string spelled = tokens[k].text;
 
             std::replace(spelled.begin(), spelled.end(), '.', '_');
-            if (plain.count(spelled))
+
+            const auto seen = printed.find(spelled);
+
+            if (seen != printed.end() && seen->second != tokens[k].text)
             {
-                fprintf(stderr, "%s: `%s' prints as `%s', which the patch already "
-                        "names a node\n", file, tokens[k].text.c_str(), spelled.c_str());
+                fprintf(stderr, "%s: `%s' and `%s' both print as `%s'\n", file,
+                        seen->second.c_str(), tokens[k].text.c_str(), spelled.c_str());
                 return 2;
             }
+            printed[spelled] = tokens[k].text;
         }
 
     fputs(dspSpell(tokens, true).c_str(), stdout);

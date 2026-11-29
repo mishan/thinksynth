@@ -61,10 +61,11 @@ THINK_API bool thTemplateCatalog (const std::vector<thLexToken> &tokens,
 
 /* Each knob two or more uses leave unbound, and so share, with the uses;
  * false, with `why' and `bad', if the file does not expand. */
-/* The knobs a file's uses leave unbound, which are the patch's controls;
- * false if the file does not expand. */
+/* The knobs a file's uses leave unbound, which are the patch's controls,
+ * each with the template whose declaration it takes; false if the file
+ * does not expand. */
 THINK_API bool thTemplateKnobs (const std::vector<thLexToken> &tokens,
-                                std::vector<std::string> &out);
+                                std::map<std::string, std::string> &out);
 
 THINK_API bool thTemplateSharedKnobs (const std::vector<thLexToken> &tokens,
                                       std::map<std::string, std::vector<std::string> > &out,

@@ -269,8 +269,7 @@ static bool opOf (const vector<string> &f, Op &op)
     for (const string &s : f[10].empty() ? vector<string>()
                                          : fields(f[10], ','))
     {
-        /* At the last dot: a node inside a use of a template is `v.env'. */
-        const size_t dot = s.rfind('.');
+        const size_t dot = s.find('.');
 
         if (dot == string::npos)
             return false;
