@@ -616,6 +616,14 @@ static const Refusal refusals[] = {
       "node u0 t { a = 1; b = 1; };\n"
       "node u1 t { a = u0->o; b = u0->o; };\nnode u2 t { a = u1->o; b = u1->o; };\nnode u3 t { a = u2->o; b = u2->o; };\nnode u4 t { a = u3->o; b = u3->o; };\nnode u5 t { a = u4->o; b = u4->o; };\nnode u6 t { a = u5->o; b = u5->o; };\nnode u7 t { a = u6->o; b = u6->o; };\nnode u8 t { a = u7->o; b = u7->o; };\nnode u9 t { a = u8->o; b = u8->o; };\nnode u10 t { a = u9->o; b = u9->o; };\nnode u11 t { a = u10->o; b = u10->o; };\nnode u12 t { a = u11->o; b = u11->o; };\nnode u13 t { a = u12->o; b = u12->o; };\nnode u14 t { a = u13->o; b = u13->o; };\nnode u15 t { a = u14->o; b = u14->o; };\nnode u16 t { a = u15->o; b = u15->o; };\nnode u17 t { a = u16->o; b = u16->o; };\nnode u18 t { a = u17->o; b = u17->o; };\nnode u19 t { a = u18->o; b = u18->o; };\nnode u20 t { a = u19->o; b = u19->o; };\nnode u21 t { a = u20->o; b = u20->o; };\nnode u22 t { a = u21->o; b = u21->o; };\nnode u23 t { a = u22->o; b = u22->o; };\n",
       "more than 20000 tokens", 14 },
+    { "a chain of ports, written last first, deeper than a stack should go",
+      "template t { @a; node m math::mul { in0 = 1; }; port o = @a; };\n"
+      "node u299 t { a = u298->o; };\nnode u298 t { a = u297->o; };\nnode u297 t { a = u296->o; };\nnode u296 t { a = u295->o; };\nnode u295 t { a = u294->o; };\nnode u294 t { a = u293->o; };\nnode u293 t { a = u292->o; };\nnode u292 t { a = u291->o; };\nnode u291 t { a = u290->o; };\nnode u290 t { a = u289->o; };\nnode u289 t { a = u288->o; };\nnode u288 t { a = u287->o; };\nnode u287 t { a = u286->o; };\nnode u286 t { a = u285->o; };\nnode u285 t { a = u284->o; };\nnode u284 t { a = u283->o; };\nnode u283 t { a = u282->o; };\nnode u282 t { a = u281->o; };\nnode u281 t { a = u280->o; };\nnode u280 t { a = u279->o; };\nnode u279 t { a = u278->o; };\nnode u278 t { a = u277->o; };\nnode u277 t { a = u276->o; };\nnode u276 t { a = u275->o; };\nnode u275 t { a = u274->o; };\nnode u274 t { a = u273->o; };\nnode u273 t { a = u272->o; };\nnode u272 t { a = u271->o; };\nnode u271 t { a = u270->o; };\nnode u270 t { a = u269->o; };\nnode u269 t { a = u268->o; };\nnode u268 t { a = u267->o; };\nnode u267 t { a = u266->o; };\nnode u266 t { a = u265->o; };\nnode u265 t { a = u264->o; };\nnode u264 t { a = u263->o; };\nnode u263 t { a = u262->o; };\nnode u262 t { a = u261->o; };\nnode u261 t { a = u260->o; };\nnode u260 t { a = u259->o; };\nnode u259 t { a = u258->o; };\nnode u258 t { a = u257->o; };\nnode u257 t { a = u256->o; };\nnode u256 t { a = u255->o; };\nnode u255 t { a = u254->o; };\nnode u254 t { a = u253->o; };\nnode u253 t { a = u252->o; };\nnode u252 t { a = u251->o; };\nnode u251 t { a = u250->o; };\nnode u250 t { a = u249->o; };\nnode u249 t { a = u248->o; };\nnode u248 t { a = u247->o; };\nnode u247 t { a = u246->o; };\nnode u246 t { a = u245->o; };\nnode u245 t { a = u244->o; };\nnode u244 t { a = u243->o; };\nnode u243 t { a = u242->o; };\nnode u242 t { a = u241->o; };\nnode u241 t { a = u240->o; };\nnode u240 t { a = u239->o; };\nnode u239 t { a = u238->o; };\nnode u238 t { a = u237->o; };\nnode u237 t { a = u236->o; };\nnode u236 t { a = u235->o; };\nnode u235 t { a = u234->o; };\nnode u234 t { a = u233->o; };\nnode u233 t { a = u232->o; };\nnode u232 t { a = u231->o; };\nnode u231 t { a = u230->o; };\nnode u230 t { a = u229->o; };\nnode u229 t { a = u228->o; };\nnode u228 t { a = u227->o; };\nnode u227 t { a = u226->o; };\nnode u226 t { a = u225->o; };\nnode u225 t { a = u224->o; };\nnode u224 t { a = u223->o; };\nnode u223 t { a = u222->o; };\nnode u222 t { a = u221->o; };\nnode u221 t { a = u220->o; };\nnode u220 t { a = u219->o; };\nnode u219 t { a = u218->o; };\nnode u218 t { a = u217->o; };\nnode u217 t { a = u216->o; };\nnode u216 t { a = u215->o; };\nnode u215 t { a = u214->o; };\nnode u214 t { a = u213->o; };\nnode u213 t { a = u212->o; };\nnode u212 t { a = u211->o; };\nnode u211 t { a = u210->o; };\nnode u210 t { a = u209->o; };\nnode u209 t { a = u208->o; };\nnode u208 t { a = u207->o; };\nnode u207 t { a = u206->o; };\nnode u206 t { a = u205->o; };\nnode u205 t { a = u204->o; };\nnode u204 t { a = u203->o; };\nnode u203 t { a = u202->o; };\nnode u202 t { a = u201->o; };\nnode u201 t { a = u200->o; };\nnode u200 t { a = u199->o; };\nnode u199 t { a = u198->o; };\nnode u198 t { a = u197->o; };\nnode u197 t { a = u196->o; };\nnode u196 t { a = u195->o; };\nnode u195 t { a = u194->o; };\nnode u194 t { a = u193->o; };\nnode u193 t { a = u192->o; };\nnode u192 t { a = u191->o; };\nnode u191 t { a = u190->o; };\nnode u190 t { a = u189->o; };\nnode u189 t { a = u188->o; };\nnode u188 t { a = u187->o; };\nnode u187 t { a = u186->o; };\nnode u186 t { a = u185->o; };\nnode u185 t { a = u184->o; };\nnode u184 t { a = u183->o; };\nnode u183 t { a = u182->o; };\nnode u182 t { a = u181->o; };\nnode u181 t { a = u180->o; };\nnode u180 t { a = u179->o; };\nnode u179 t { a = u178->o; };\nnode u178 t { a = u177->o; };\nnode u177 t { a = u176->o; };\nnode u176 t { a = u175->o; };\nnode u175 t { a = u174->o; };\nnode u174 t { a = u173->o; };\nnode u173 t { a = u172->o; };\nnode u172 t { a = u171->o; };\nnode u171 t { a = u170->o; };\nnode u170 t { a = u169->o; };\nnode u169 t { a = u168->o; };\nnode u168 t { a = u167->o; };\nnode u167 t { a = u166->o; };\nnode u166 t { a = u165->o; };\nnode u165 t { a = u164->o; };\nnode u164 t { a = u163->o; };\nnode u163 t { a = u162->o; };\nnode u162 t { a = u161->o; };\nnode u161 t { a = u160->o; };\nnode u160 t { a = u159->o; };\nnode u159 t { a = u158->o; };\nnode u158 t { a = u157->o; };\nnode u157 t { a = u156->o; };\nnode u156 t { a = u155->o; };\nnode u155 t { a = u154->o; };\nnode u154 t { a = u153->o; };\nnode u153 t { a = u152->o; };\nnode u152 t { a = u151->o; };\nnode u151 t { a = u150->o; };\nnode u150 t { a = u149->o; };\nnode u149 t { a = u148->o; };\nnode u148 t { a = u147->o; };\nnode u147 t { a = u146->o; };\nnode u146 t { a = u145->o; };\nnode u145 t { a = u144->o; };\nnode u144 t { a = u143->o; };\nnode u143 t { a = u142->o; };\nnode u142 t { a = u141->o; };\nnode u141 t { a = u140->o; };\nnode u140 t { a = u139->o; };\nnode u139 t { a = u138->o; };\nnode u138 t { a = u137->o; };\nnode u137 t { a = u136->o; };\nnode u136 t { a = u135->o; };\nnode u135 t { a = u134->o; };\nnode u134 t { a = u133->o; };\nnode u133 t { a = u132->o; };\nnode u132 t { a = u131->o; };\nnode u131 t { a = u130->o; };\nnode u130 t { a = u129->o; };\nnode u129 t { a = u128->o; };\nnode u128 t { a = u127->o; };\nnode u127 t { a = u126->o; };\nnode u126 t { a = u125->o; };\nnode u125 t { a = u124->o; };\nnode u124 t { a = u123->o; };\nnode u123 t { a = u122->o; };\nnode u122 t { a = u121->o; };\nnode u121 t { a = u120->o; };\nnode u120 t { a = u119->o; };\nnode u119 t { a = u118->o; };\nnode u118 t { a = u117->o; };\nnode u117 t { a = u116->o; };\nnode u116 t { a = u115->o; };\nnode u115 t { a = u114->o; };\nnode u114 t { a = u113->o; };\nnode u113 t { a = u112->o; };\nnode u112 t { a = u111->o; };\nnode u111 t { a = u110->o; };\nnode u110 t { a = u109->o; };\nnode u109 t { a = u108->o; };\nnode u108 t { a = u107->o; };\nnode u107 t { a = u106->o; };\nnode u106 t { a = u105->o; };\nnode u105 t { a = u104->o; };\nnode u104 t { a = u103->o; };\nnode u103 t { a = u102->o; };\nnode u102 t { a = u101->o; };\nnode u101 t { a = u100->o; };\nnode u100 t { a = u99->o; };\nnode u99 t { a = u98->o; };\nnode u98 t { a = u97->o; };\nnode u97 t { a = u96->o; };\nnode u96 t { a = u95->o; };\nnode u95 t { a = u94->o; };\nnode u94 t { a = u93->o; };\nnode u93 t { a = u92->o; };\nnode u92 t { a = u91->o; };\nnode u91 t { a = u90->o; };\nnode u90 t { a = u89->o; };\nnode u89 t { a = u88->o; };\nnode u88 t { a = u87->o; };\nnode u87 t { a = u86->o; };\nnode u86 t { a = u85->o; };\nnode u85 t { a = u84->o; };\nnode u84 t { a = u83->o; };\nnode u83 t { a = u82->o; };\nnode u82 t { a = u81->o; };\nnode u81 t { a = u80->o; };\nnode u80 t { a = u79->o; };\nnode u79 t { a = u78->o; };\nnode u78 t { a = u77->o; };\nnode u77 t { a = u76->o; };\nnode u76 t { a = u75->o; };\nnode u75 t { a = u74->o; };\nnode u74 t { a = u73->o; };\nnode u73 t { a = u72->o; };\nnode u72 t { a = u71->o; };\nnode u71 t { a = u70->o; };\nnode u70 t { a = u69->o; };\nnode u69 t { a = u68->o; };\nnode u68 t { a = u67->o; };\nnode u67 t { a = u66->o; };\nnode u66 t { a = u65->o; };\nnode u65 t { a = u64->o; };\nnode u64 t { a = u63->o; };\nnode u63 t { a = u62->o; };\nnode u62 t { a = u61->o; };\nnode u61 t { a = u60->o; };\nnode u60 t { a = u59->o; };\nnode u59 t { a = u58->o; };\nnode u58 t { a = u57->o; };\nnode u57 t { a = u56->o; };\nnode u56 t { a = u55->o; };\nnode u55 t { a = u54->o; };\nnode u54 t { a = u53->o; };\nnode u53 t { a = u52->o; };\nnode u52 t { a = u51->o; };\nnode u51 t { a = u50->o; };\nnode u50 t { a = u49->o; };\nnode u49 t { a = u48->o; };\nnode u48 t { a = u47->o; };\nnode u47 t { a = u46->o; };\nnode u46 t { a = u45->o; };\nnode u45 t { a = u44->o; };\nnode u44 t { a = u43->o; };\nnode u43 t { a = u42->o; };\nnode u42 t { a = u41->o; };\nnode u41 t { a = u40->o; };\nnode u40 t { a = u39->o; };\nnode u39 t { a = u38->o; };\nnode u38 t { a = u37->o; };\nnode u37 t { a = u36->o; };\nnode u36 t { a = u35->o; };\nnode u35 t { a = u34->o; };\nnode u34 t { a = u33->o; };\nnode u33 t { a = u32->o; };\nnode u32 t { a = u31->o; };\nnode u31 t { a = u30->o; };\nnode u30 t { a = u29->o; };\nnode u29 t { a = u28->o; };\nnode u28 t { a = u27->o; };\nnode u27 t { a = u26->o; };\nnode u26 t { a = u25->o; };\nnode u25 t { a = u24->o; };\nnode u24 t { a = u23->o; };\nnode u23 t { a = u22->o; };\nnode u22 t { a = u21->o; };\nnode u21 t { a = u20->o; };\nnode u20 t { a = u19->o; };\nnode u19 t { a = u18->o; };\nnode u18 t { a = u17->o; };\nnode u17 t { a = u16->o; };\nnode u16 t { a = u15->o; };\nnode u15 t { a = u14->o; };\nnode u14 t { a = u13->o; };\nnode u13 t { a = u12->o; };\nnode u12 t { a = u11->o; };\nnode u11 t { a = u10->o; };\nnode u10 t { a = u9->o; };\nnode u9 t { a = u8->o; };\nnode u8 t { a = u7->o; };\nnode u7 t { a = u6->o; };\nnode u6 t { a = u5->o; };\nnode u5 t { a = u4->o; };\nnode u4 t { a = u3->o; };\nnode u3 t { a = u2->o; };\nnode u2 t { a = u1->o; };\nnode u1 t { a = u0->o; };\n"
+      "node u0 t { a = 1; };\n",
+      "a chain of more than 256 ports", 258 },
+    { "a port with a bracket that is no element",
+      "template t { node m math::mul { in0 = 1; }; port p = [] + ; };\nnode u t { };\n",
+      "port `p' does not read", 1 },
     { "an error in an expansion names the use",
       "node v voice { note = 1; trigger = 1; attack = 5 + ; };\n",
       "in `v', a use of template `voice'", 1 },
@@ -1440,11 +1448,34 @@ io ionode;
     report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.3") != string::npos,
            "a knob moved in a file laid out with tabs", r != NodeEdit::OK ? why : text);
 
-    /* A template's label taken off is the patch's empty label. */
-    text = top;
-    r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "", "", why);
-    report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.5 [0, 1] label ''") != string::npos,
-           "a template's label cleared stays cleared", r != NodeEdit::OK ? why : controls(plugins, text));
+    /* A template's label taken off is the patch's empty label, whether the
+       patch had a line for the knob or not. */
+    for (const string &start : { top, top.substr(0, top.find("@attack = 50 ms;")) +
+                                      "@depth = 0.3;\n" +
+                                      top.substr(top.find("@attack = 50 ms;")) })
+    {
+        text = start;
+        r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "", "", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("[0, 1] label ''") != string::npos &&
+               controls(plugins, text).find("label 'Depth'") == string::npos,
+               string("a template's label cleared stays cleared") +
+               (start == top ? "" : ", the patch having a line for the knob"),
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
+    /* No line a knob's could go before: it goes at the end, on a line of
+       its own. */
+    string oneLine = string("name \"e\";\n") + VOICE + LFO;
+    string patchPart = EDITED;
+
+    std::replace(patchPart.begin(), patchPart.end(), '\n', ' ');
+    oneLine += patchPart;
+    while (!oneLine.empty() && oneLine.back() == ' ')
+        oneLine.pop_back();
+    text = oneLine;
+    r = NodeEdit::Text::setChanArg(text, "depth", 0.3, why);
+    report(r == NodeEdit::OK && controls(plugins, text).find("depth = 0.3") != string::npos,
+           "a knob moved in a patch with no line to go before", r != NodeEdit::OK ? why : text);
 }
 
 /* Docs change nothing a patch plays or shows, and the catalog says them. */
@@ -1528,6 +1559,12 @@ io ionode;
 
     report(says, "the catalog says a template's docs and its shared knobs",
            read ? (says ? "" : json) : why);
+
+    /* A port that does not read is refused by the catalog as by loading. */
+    thLexString("name \"b\";\ntemplate t { node m math::mul { in0 = 1; }; port p = [] + ; };\n"
+                "node u t { };\nnode ionode { channels = 1; out0 = 0; };\nio ionode;\n", tokens);
+    report(!thTemplateCatalog(tokens, json, why, bad) && why.find("does not read") != string::npos,
+           "the catalog refuses a port that does not read", why);
 
     /* A tab in a description is JSON's `\t', not a raw one. */
     string tabbed = documented;
@@ -1684,9 +1721,9 @@ fixtures (void)
 
     for (const Twin &t : twins)
         out.push_back(string("name \"t\";\n") + VOICE + t.templated);
-    /* All but the chain of ports, which is slow to refuse by design. */
+    /* All but the chains of ports, slow to refuse by design. */
     for (const Refusal &r : refusals)
-        if (strstr(r.says, "tokens") == NULL)
+        if (strstr(r.says, "tokens") == NULL && strstr(r.says, "256 ports") == NULL)
             out.push_back(string("name \"t\";") + VOICE + r.text +
                           "node ionode { channels = 1; out0 = 0; };\nio ionode;\n");
     out.push_back(string("name \"e\";\n") + VOICE + LFO + EDITED);

@@ -87,7 +87,12 @@ anExpression (const Tokens &t, string &why)
             k += 3;
         }
         else if (isPunct(t[k], "[") || isPunct(t[k], "]"))
-            return true;
+        {
+            /* Neither a binding nor a port is inside an array, so `[]'
+               has no index there. */
+            why = "a `" + t[k].text + "' that is not an element, `name[1]'";
+            return false;
+        }
         else
             e.push_back(t[k]);
 
@@ -637,6 +642,10 @@ Expander::resolve (const Tokens &t, const string &within,
         }
 
         const auto here = std::make_pair(u->first, port);
+
+        if (stack.size() >= 256)
+            return fail(t[k], quote(t[k].text + "->" + port) + " is read through "
+                        "a chain of more than 256 ports");
 
         for (const auto &s : stack)
             if (s == here)

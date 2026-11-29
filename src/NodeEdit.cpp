@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <set>
 #include <vector>
 
 #include "think.h"
@@ -1181,7 +1182,8 @@ static bool knobOfTemplate (const string &source, const string &name)
    template. */
 template <class Edit>
 static NodeEdit::Result inScope (string &source, string &why, Edit edit,
-                                 const string *knob = NULL)
+                                 const string *knob = NULL,
+                                 const std::set<string> *cleared = NULL)
 {
     string work = source;
     vector<string> blocks;
@@ -1203,38 +1205,40 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             decl += line + "\n";
         if (!decl.empty())
         {
-            const size_t at = patchLineAt(work);
+            size_t at = patchLineAt(work);
 
             if (at == work.size() && !work.empty() && work.back() != '\n')
+            {
                 work += "\n";
-            work.insert(std::min(at, work.size()), decl);
+                at = work.size();
+            }
+            work.insert(at, decl);
             r = edit(work);
         }
     }
 
     /* The patch keeps of a knob's copied lines only what the edit changed:
-       a field it did not touch stays the template's, and one it took out,
-       a label or a group, is the patch's empty one, as the template's would
-       otherwise come back. */
+       a field it did not touch stays the template's. */
     for (const string &line : copied)
     {
         const size_t at = work.find(line + "\n");
 
         if (at != string::npos && (at == 0 || work[at - 1] == '\n'))
-        {
             work.erase(at, line.size() + 1);
-            continue;
-        }
-
-        for (const char *field : { ".label", ".group" })
-        {
-            const string head = "@" + *knob + field;
-
-            if (line.compare(0, head.size(), head) == 0 &&
-                work.find(head) == string::npos)
-                work.insert(patchLineAt(work), head + " = \"\";\n");
-        }
     }
+
+    /* A label or a group the edit took out that the template gives is the
+       patch's empty one, or the template's would come back. */
+    if (knob != NULL && !from.empty())
+        for (const string &line : knobLines(blocks, from, *knob))
+            for (const char *field : { ".label", ".group" })
+            {
+                const string head = "@" + *knob + field;
+
+                if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
+                    cleared->count(field) && work.find(head) == string::npos)
+                    work.insert(patchLineAt(work), head + " = \"\";\n");
+            }
 
     if (r != NodeEdit::OK)
         return r;
@@ -2962,7 +2966,22 @@ NodeEdit::Result NodeEdit::Text::setControlMeta (string &source, const string &n
                                            const string &label,
                                            const string &group, string &why)
 {
-    IN_TEMPLATE_SCOPE_KNOB(name, setControlMeta(source, name, min, max, label, group, why));
+    if (unreadable(source, why))
+        return NodeEdit::REFUSED;
+    if (!templateSpans(source).empty())
+    {
+        /* The fields this edit takes out, which a template's may not. */
+        std::set<string> cleared;
+
+        if (label.empty())
+            cleared.insert(".label");
+        if (group.empty())
+            cleared.insert(".group");
+
+        return inScope(source, why, [&](string &source) {
+            return setControlMeta(source, name, min, max, label, group, why);
+        }, &name, &cleared);
+    }
     why.clear();
 
     if (!validLabel(label))
