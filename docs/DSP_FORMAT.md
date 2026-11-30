@@ -86,8 +86,9 @@ node tap math::add {
 `node tone[2]` is two nodes, `tone[0]` and `tone[1]`, each the block with
 every `[]` read as its own index. After `->`, or as the name a line sets, the
 index is a number on the end of the name, so `ionode->in[]` is `in0` and
-`in1`. In the io node, a line with a `[]` in it is written once per channel,
-which the block must give as a plain `channels = N;`. Anywhere else `[]` has
+`in1`. In the io node, a line with a `[]` in it, outside any `sum(...)`, is
+written once per channel, which the block must give as a plain
+`channels = N;`. Anywhere else `[]` has
 no index and is refused, as is an index past an array's end or on a node that
 is not an array, and `@x[]`: a control has no elements. A size is a whole
 number from 1 to 64. A template's arrays are its own, whatever the patch
@@ -116,7 +117,7 @@ each term E with its `[]` the term's index, so a `[]` inside a sum is the sum's
 and not an enclosing array's, and a sum in the io node does not make its line
 one per channel. A sum has as many terms as the arrays it reads with `name[]`
 have elements, which must agree, or as its lists have entries where it reads
-no array. Refused: a list anywhere else, of another length, or inside another
+no array; no more than 64. Refused: a list anywhere else, of another length, or inside another
 list; an empty entry; a sum with nothing to count, or inside another sum.
 
 The elements share their block, so the editor treats them as one: a value

@@ -292,6 +292,9 @@ sumOf (const Tokens &in, size_t k, size_t close, const Sizes &sizes,
 
     if (n == 0)
         n = listed;
+    if (n > TH_ARRAY_MAX)
+        return fail(in[k], "a sum of " + std::to_string(n) + " terms: at most " +
+                    std::to_string(TH_ARRAY_MAX), why, bad);
     if (n == 0)
     {
         /* A name that is not an array says so before this does. */

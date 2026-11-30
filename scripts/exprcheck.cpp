@@ -746,6 +746,19 @@ int main (int argc, char **argv)
 
         string a = text, b = text;
 
+        /* Laid over lines that end in CR LF, each kept. */
+        {
+            string crlf = "node osc[3] osc::simple {\r\n    freq = [110,\r\n"
+                          "            220,\r\n            330];\r\n};\r\n";
+
+            okOrFail(NodeEdit::Text::setValue(crlf, "osc[1]", "freq", 250, why) ==
+                         NodeEdit::OK &&
+                     crlf == "node osc[3] osc::simple {\r\n    freq = [110,\r\n"
+                             "            250,\r\n            330];\r\n};\r\n",
+                     "an entry of a list laid over CR LF lines is edited alone, "
+                     "every line ending kept", crlf + why);
+        }
+
         /* Moved away and back, an entry is written as it was spelled. */
         {
             const string spelled = "name \"spelled\";\n"

@@ -1836,7 +1836,7 @@ static bool listEntries (const vector<string> &lines, size_t line,
                 e.to = c + 1;
                 continue;
             }
-            if (ch == ' ' || ch == '\t')
+            if (ch == ' ' || ch == '\t' || ch == '\r')
                 continue;
             if (done || (depth == 0 && ch != '['))
                 return false;

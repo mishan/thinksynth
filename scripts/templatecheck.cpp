@@ -175,17 +175,22 @@ controls (const string &plugins, const string &text)
     return out.str();
 }
 
+typedef std::map<string, std::map<string, string> > GraphArgs;
+
 /* The graph itself: each node and each of its args, a wire as where it
    reads, so a binding or a port built into more nodes than its twin's,
    or a wire turned into an expression, shows. Names lose `strip' and
-   have their dots and brackets written `_', as dspexpand prints them. */
-static string
-graph (const string &plugins, const string &text, const string &strip = "")
+   have their dots and brackets written `_', as dspexpand prints them.
+   False if the text does not parse. */
+static bool
+graphArgs (const string &plugins, const string &text, GraphArgs &out,
+           const string &strip = "")
 {
     thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
 
+    out.clear();
     if (tree == NULL)
-        return "(does not parse)";
+        return false;
 
     const auto name = [&](string n) {
         if (!strip.empty() && n.compare(0, strip.size(), strip) == 0)
@@ -195,37 +200,51 @@ graph (const string &plugins, const string &text, const string &strip = "")
         n.erase(std::remove(n.begin(), n.end(), ']'), n.end());
         return n;
     };
-    vector<string> lines;
 
     for (const auto &n : tree->nodes())
     {
-        string line = name(n.first) + ":";
+        auto &node = out[name(n.first)];
 
         for (const auto &a : n.second->args())
         {
             thArg *arg = a.second;
+            string &v = node[a.first];
 
-            line += " " + a.first + "=";
             if (arg->type() == thArg::ARG_POINTER)
-                line += name(arg->nodePtrName()) + "->" + arg->argPtrName();
+                v = name(arg->nodePtrName()) + "->" + arg->argPtrName();
             else if (arg->type() == thArg::ARG_CHANNEL)
-                line += "@" + arg->argPtrName();
+                v = "@" + arg->argPtrName();
             else if (arg->type() == thArg::ARG_TEXT)
-                line += "'" + arg->text() + "'";
+                v = "'" + arg->text() + "'";
             else
                 for (unsigned i = 0; i < arg->len(); i++)
-                    line += (i ? "," : "") + std::to_string(arg->values()[i]);
+                    v += (i ? "," : "") + std::to_string(arg->values()[i]);
         }
-        lines.push_back(line);
     }
 
     delete tree;
-    std::sort(lines.begin(), lines.end());
+
+    return true;
+}
+
+/* graphArgs as text, a node a line. */
+static string
+graph (const string &plugins, const string &text, const string &strip = "")
+{
+    GraphArgs g;
+
+    if (!graphArgs(plugins, text, g, strip))
+        return "(does not parse)";
 
     string out;
 
-    for (const string &l : lines)
-        out += l + "\n";
+    for (const auto &n : g)
+    {
+        out += n.first + ":";
+        for (const auto &a : n.second)
+            out += " " + a.first + "=" + a.second;
+        out += "\n";
+    }
 
     return out;
 }
@@ -989,6 +1008,9 @@ static const Refusal refusals[] = {
     { "a sum that never closes",
       "node a[2] osc::simple { };\nnode m math::mul { in0 = sum(a[]->out; in1 = 1; };\n",
       "a `sum(' never closes", 2 },
+    { "a sum of more terms than an array has elements",
+      "node m math::mul { in0 = sum([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]); in1 = 1; };\n",
+      "a sum of 65 terms: at most 64", 1 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -2943,42 +2965,73 @@ knobEdits (const string &k, const std::map<string, string> &f)
     };
 }
 
-/* graph()'s lines as node, arg, what the arg is. */
-static std::map<string, std::map<string, string> >
-graphArgs (const string &plugins, const string &text)
+/* The entry of `node', an element `base[k]' of the patch's own array,
+   where its block writes `arg' as a list and nothing else: read from the
+   tokens, owing nothing to the editor. False for anything else. */
+static bool
+listEntryOf (const string &text, const string &node, const string &arg,
+             Tokens &entry)
 {
-    std::map<string, std::map<string, string> > out;
-    std::istringstream in(graph(plugins, text));
-    string line;
+    const string::size_type b = node.find('[');
+    Tokens t;
 
-    while (std::getline(in, line))
+    if (b == string::npos || node.find('.') != string::npos || !thLexString(text, t))
+        return false;
+
+    const string base = node.substr(0, b);
+    const int k = atoi(node.c_str() + b + 1);
+
+    for (size_t n = 0; n + 4 < t.size(); n++)
     {
-        const string::size_type colon = line.find(':');
-
-        if (colon == string::npos)
+        if (!(t[n].kind == thLexToken::WORD && t[n].text == "node" &&
+              t[n + 1].text == base && punct(t[n + 2], "[")))
             continue;
 
-        std::istringstream args(line.substr(colon + 1));
-        string a;
-        auto &node = out[line.substr(0, colon)];
+        int depth = 0;
 
-        while (args >> a)
+        for (size_t a = n; a + 2 < t.size(); a++)
         {
-            const string::size_type eq = a.find('=');
+            if (punct(t[a], "{"))
+                depth++;
+            else if (punct(t[a], "}") && --depth == 0)
+                return false;
+            if (depth != 1 || t[a].text != arg || !punct(t[a + 1], "=") ||
+                !punct(t[a + 2], "[") || !(punct(t[a - 1], "{") || punct(t[a - 1], ";")))
+                continue;
 
-            if (eq != string::npos)
-                node[a.substr(0, eq)] = a.substr(eq + 1);
+            vector<Tokens> entries(1);
+            int d = 0;
+            size_t e = a + 3;
+
+            for (; e < t.size() && t[e].kind != thLexToken::END; e++)
+            {
+                if (d == 0 && punct(t[e], "]"))
+                    break;
+                if (punct(t[e], "(") || punct(t[e], "["))
+                    d++;
+                else if (punct(t[e], ")") || punct(t[e], "]"))
+                    d--;
+                if (d == 0 && punct(t[e], ","))
+                    entries.emplace_back();
+                else
+                    entries.back().push_back(t[e]);
+            }
+            if (e + 1 >= t.size() || !punct(t[e + 1], ";") || k >= (int)entries.size())
+                return false;
+            entry = entries[k];
+            return true;
         }
     }
 
-    return out;
+    return false;
 }
 
 /* Every arg of every node of every fixture with arrays, set, disconnected
    and given arithmetic: refused with no byte changed, or the graph as it
-   was but for that arg, of that element where the edit is its own (an
-   entry of a list) and of every element where it is the block's, and a
-   value set, or left where a wire was cut, holding the value. */
+   was but for that arg -- of that element where its block writes a list,
+   of every element where the block writes one line for all -- holding
+   what the edit says. A plain number in a list is always its element's
+   to set. */
 static void
 arrayEditsSayOnly (const string &plugins)
 {
@@ -2987,7 +3040,8 @@ arrayEditsSayOnly (const string &plugins)
     for (const Twin &t : twins)
         if (strchr(t.templated, '[') != NULL)
             texts.push_back(string("name \"t\";\n") + VOICE + t.templated);
-    texts.push_back(
+
+    const string lists =
         "name \"t\";\n@a1 = 0.3;\n"
         "node ionode {\n    channels = 2;\n    out[] = [sum(osc[]->out), osc[0]->out];\n"
         "    play = 1;\n};\n"
@@ -2995,10 +3049,16 @@ arrayEditsSayOnly (const string &plugins)
         "    freq = [110,   # low\n            220 * 2,\n            330];  # high\n"
         "    amp = 0.5 * [1, 2, 3];\n    phase = [@a1, 0, 0];\n    waveform = 1;\n};\n"
         "node m math::mul { in0 = osc[1]->out; in1 = 2; };\n"
-        "io ionode;\n");
+        "io ionode;\n";
+    string crlf;
+
+    texts.push_back(lists);
+    for (const char *p = lists.c_str(); *p; p++)
+        crlf += *p == '\n' ? string("\r\n") : string(1, *p);
+    texts.push_back(crlf);
 
     const double v = 0.375;
-    int written = 0, wrong = 0;
+    int written = 0, wrong = 0, entries = 0;
     string example;
 
     for (const string &text : texts)
@@ -3019,13 +3079,20 @@ arrayEditsSayOnly (const string &plugins)
                 args.push_back(std::make_pair(n.first, a.first));
         delete tree;
 
-        const auto before = graphArgs(plugins, text);
+        GraphArgs before;
+
+        graphArgs(plugins, text, before);
 
         for (const auto &na : args)
             for (int kind = 0; kind < 3; kind++)
             {
                 const string &node = na.first, &arg = na.second;
-                const bool shared = NodeEdit::Text::shared(text, node, arg);
+                Tokens entry;
+                const bool own = listEntryOf(text, node, arg, entry);
+                const bool number = own && !entry.empty() &&
+                                    entry[0].kind == thLexToken::NUMBER &&
+                                    (entry.size() == 1 ||
+                                     (entry.size() == 2 && entry[1].kind == thLexToken::WORD));
                 string after = text, why;
                 const NodeEdit::Result r =
                     kind == 0 ? NodeEdit::Text::setValue(after, node, arg, v, why)
@@ -3036,29 +3103,45 @@ arrayEditsSayOnly (const string &plugins)
                                            ? "disconnected" : "given arithmetic") +
                                     " " + node + "." + arg;
                 string bad;
+                GraphArgs got;
 
                 if (r != NodeEdit::OK)
                 {
                     if (after != text)
                         bad = "refused and changed the file";
+                    else if (kind == 0 && number)
+                        bad = "refused a plain number in its list: " + why;
                 }
+                else if (!graphArgs(plugins, after, got))
+                    bad = "the edited file does not parse";
                 else
                 {
-                    const auto got = graphArgs(plugins, after);
-                    const string base = node.substr(0, node.find('['));
+                    const string::size_type b = node.find('[');
+                    const string base = dspSpellName(node.substr(0, b)) + "_";
                     const auto addressed = [&](const string &n) {
                         return n == dspSpellName(node) ||
-                               (shared && node != base &&
-                                n.compare(0, base.size() + 1, dspSpellName(base) + "_") == 0 &&
-                                n.find('_', base.size() + 1) == string::npos);
+                               (b != string::npos && !own &&
+                                n.compare(0, base.size(), base) == 0 &&
+                                n.find_first_not_of("0123456789", base.size()) ==
+                                    string::npos);
                     };
 
                     written++;
+                    entries += kind == 0 && own;
+
                     /* A node nothing reads any more is not built, so one
                        may go; none may come. */
                     for (const auto &n : got)
-                        if (!before.count(n.first) && bad.empty())
+                    {
+                        const auto w = before.find(n.first);
+
+                        if (w == before.end() && bad.empty())
                             bad = n.first + " came";
+                        for (const auto &a : n.second)
+                            if (w != before.end() && !w->second.count(a.first) &&
+                                bad.empty())
+                                bad = n.first + "." + a.first + " came";
+                    }
                     for (const auto &n : before)
                         for (const auto &a : n.second)
                         {
@@ -3070,14 +3153,14 @@ arrayEditsSayOnly (const string &plugins)
                             const string now = !g->second.count(a.first)
                                                ? "(gone)" : g->second.at(a.first);
                             const bool mine = addressed(n.first) && a.first == arg;
+                            const bool wired = a.second.find("->") != string::npos ||
+                                               a.second[0] == '@';
+                            const double want = kind == 2 ? 2 : v;
 
                             if (now != a.second && !mine && bad.empty())
                                 bad = n.first + "." + a.first + " changed too";
-                            const bool wired = a.second.find("->") != string::npos ||
-                                               a.second[0] == '@';
-
-                            if (mine && (kind == 0 || (kind == 1 && wired)) && bad.empty() &&
-                                fabs(atof(now.c_str()) - v) > 1e-4)
+                            if (mine && (kind != 1 || wired) && bad.empty() &&
+                                fabs(atof(now.c_str()) - want) > 1e-4)
                                 bad = n.first + "." + a.first + " is " + now;
                         }
                 }
@@ -3091,10 +3174,11 @@ arrayEditsSayOnly (const string &plugins)
             }
     }
 
-    report(written > 0 && wrong == 0,
+    report(written > 0 && entries > 0 && wrong == 0,
            "an edit of an array's element changes what it says, on the elements "
            "it says, and nothing else",
-           std::to_string(written) + " written, " + std::to_string(wrong) + " wrong" +
+           std::to_string(written) + " written, " + std::to_string(entries) +
+           " of them entries, " + std::to_string(wrong) + " wrong" +
            (example.empty() ? "" : ", as " + example));
 }
 
