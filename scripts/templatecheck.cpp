@@ -743,7 +743,15 @@ static const Refusal refusals[] = {
     { "a knobs prefix that is not a word",
       "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
       "node a t knobs \"a b\" { };\n",
-      "a knobs prefix is letters, digits and `_'", 2 },
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
+    { "a knobs prefix that starts with a digit",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"1\" { };\n",
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
+    { "a knobs prefix that starts with `_'",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"_a\" { };\n",
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
     { "knobs with no prefix",
       "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
       "node a t knobs { };\n",

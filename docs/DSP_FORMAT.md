@@ -158,7 +158,8 @@ the patch's own. dspcheck notes each knob uses share.
 knob the use leaves unbound after its prefix -- `@o1ratio`, `@o1level` --
 each the template's knob under that name, merged with whatever lines the
 patch has for it. Six uses of one operator, six sets of knobs. A prefix
-is letters, digits and `_`, one use's only, and cannot make `@amp`.
+starts with a letter, then letters, digits and `_`; it is one use's only,
+and cannot make `@amp`.
 
 **String parameters.** A parameter whose default is a string,
 `@file = "";`, is a constant, never a knob: a use binds it to one string

@@ -1102,12 +1102,12 @@ Expander::run (Tokens &out)
                         return fail(in_[k + 1], "a use's knobs are named as "
                                     "`knobs \"PREFIX\"'");
                     prefix = in_[k + 2].text;
-                    if (prefix.empty() ||
+                    if (prefix.empty() || !isalpha((unsigned char)prefix[0]) ||
                         prefix.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
                                                  "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
                             string::npos)
-                        return fail(in_[k + 2], "a knobs prefix is letters, digits and "
-                                    "`_', not " + quote(prefix));
+                        return fail(in_[k + 2], "a knobs prefix is a letter, then letters, "
+                                    "digits and `_', not " + quote(prefix));
                     for (const auto &other : uses_)
                         if (other.second.prefix == prefix)
                             return fail(in_[k + 2], quote(prefix) + " is the knobs "
