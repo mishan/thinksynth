@@ -11,6 +11,7 @@
 !relay/wordlist.mjs
 !wasm/web/package.json
 !wasm/web/doc.js
+!wasm/web/uses.js
 !wasm/web/commands.js
 !wasm/web/account.js
 !wasm/web/confusables.js

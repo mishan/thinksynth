@@ -47,7 +47,7 @@ import { Dedupe, GRID, KNOB_LEAD, Maker, RELAY, TRANSPORT_LEAD, apply,
          catchUp,
          commandTag, isLate, keyAt, nextBar, replayable, tieOf }
     from './commands.js';
-import { DEFAULT_PIECE, docOf, dspNames, fileNames, files, hashOf, hasSeen,
+import { DEFAULT_PIECE, docOf, fileNames, files, filesFor, hashOf, hasSeen,
          instrumentTexts, meta, pieceFiles, pieceName, pieceText, putFile,
          readFile, readSeen, seenOf, snapshot, spliceFile }
     from './doc.js';
@@ -1123,7 +1123,8 @@ async function edited (m)
     enable();
 }
 
-/* A .dsp the piece names and the document lacks, from the shipped graphs:
+/* A .dsp the piece names, or a library one uses, that the document lacks,
+   from the shipped graphs:
    what the solo page resolves a piece's `dsp' line against, so a .gen
    pasted in from there plays the same here. Added by whoever Applies or
    Plays, before the hash the command names, so every peer loads the text
@@ -1137,7 +1138,8 @@ function addShipped ()
         return;
 
     const gen = pieceText(doc);
-    const missing = gen === null ? [] : dspNames(gen).filter(
+    const read = (name) => readFile(doc, name) ?? shippedGraphs.get(name) ?? null;
+    const missing = gen === null ? [] : filesFor(gen, read).filter(
         (name) => !files(doc).has(name) && shippedGraphs.has(name));
 
     doc.transact(() =>

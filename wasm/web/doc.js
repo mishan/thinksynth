@@ -35,6 +35,10 @@
 
 import * as Y from 'yjs';
 
+import { filesFor } from './uses.js';
+
+export { dspNames, filesFor } from './uses.js';
+
 export const DEFAULT_PIECE = 'airports.gen';
 
 export function files (doc)
@@ -160,22 +164,8 @@ export function pieceText (doc)
     return name === null ? null : readFile(doc, name);
 }
 
-/* The .dsp files a .gen names: `dsp "amb01.dsp";' in an instrument block
-   and `effect "fx/echo.dsp"' inside it (docs/GEN_FORMAT.md). An effect is a
-   file the loader looks up exactly as it looks up an instrument, so a room
-   that carried the one and not the other would fail every peer's load. */
-export function dspNames (genText)
-{
-    const names = new Set();
-
-    for (const m of genText.matchAll(/\b(?:dsp|effect)\s+"([^"]+)"/g))
-        names.add(m[1]);
-
-    return [...names];
-}
-
-/* The files the piece uses: itself and every .dsp it names that the map
-   has, in fileNames' order. What a person here is shown -- a file the .gen
+/* The files the piece uses: itself, every .dsp it names and every library
+   they use that the map has, in fileNames' order. What a person here is shown -- a file the .gen
    has stopped naming stays in the document, which is everybody's, until a
    switch takes it out (relay.mjs, seedFiles), but it is no longer anything
    the piece plays. */
@@ -186,19 +176,19 @@ export function pieceFiles (doc)
     if (gen === null)
         return fileNames(doc);
 
-    const used = new Set([pieceName(doc), ...dspNames(gen)]);
+    const used = new Set([pieceName(doc), ...filesFor(gen, (n) => readFile(doc, n))]);
 
     return fileNames(doc).filter((name) => used.has(name));
 }
 
-/* The .dsp files in the document, by name, as a load hands them to the
-   worklet. */
+/* The .dsp files in the document and the template libraries, by name, as
+   a load or an edit hands them to the worklet. */
 export function instrumentTexts (doc)
 {
     const out = {};
 
     for (const name of fileNames(doc))
-        if (name.endsWith('.dsp'))
+        if (name.endsWith('.dsp') || name.endsWith('.dspt'))
             out[name] = readFile(doc, name);
 
     return out;

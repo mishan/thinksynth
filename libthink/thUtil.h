@@ -24,6 +24,7 @@
 using namespace std;
 
 #include <memory>
+#include <functional>
 #include <string>
 #include <system_error>
 
@@ -79,6 +80,13 @@ public:
      */
     static string findDataFile (const string &name, const string &subdir,
                                 const char *envVar, const string &fallback);
+
+    /* Told the name and subdir of each file findDataFile finds, the
+     * registry's included: what a harness asks to see of what a load
+     * opened (genwav --files). One at a time, set before the load. */
+    typedef std::function<void (const string &name, const string &subdir)> FileWatch;
+
+    static void watchDataFiles (const FileWatch &watch);
 
     /* Where files of a given kind live: the same search as findDataFile, for
      * the directory rather than for a file in it, and "" if none exists.
@@ -182,6 +190,9 @@ public:
      * takes a lock, so a reader asks only once the count has moved. */
     static void dataFileChanged (const string &name);
     static unsigned dataFileGeneration (const string &name);
+private:
+    static string searchDataFile (const string &name, const string &subdir,
+                                  const char *envVar, const string &fallback);
 };
 
 #endif /* TH_UTIL_H */

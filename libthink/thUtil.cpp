@@ -282,9 +282,32 @@ bool thUtil::exists (const string &name, std::error_code &ec)
     }
 }
 
-/* A name no path can be made of (see exists) is not found. */
+static thUtil::FileWatch &fileWatch (void)
+{
+    static thUtil::FileWatch watch;
+
+    return watch;
+}
+
+void thUtil::watchDataFiles (const FileWatch &watch)
+{
+    fileWatch() = watch;
+}
+
 string thUtil::findDataFile (const string &name, const string &subdir,
                              const char *envVar, const string &fallback)
+{
+    const string found = searchDataFile(name, subdir, envVar, fallback);
+
+    if (!found.empty() && fileWatch())
+        fileWatch()(name, subdir);
+
+    return found;
+}
+
+/* A name no path can be made of (see exists) is not found. */
+string thUtil::searchDataFile (const string &name, const string &subdir,
+                               const char *envVar, const string &fallback)
 try
 {
     if (name.empty())
