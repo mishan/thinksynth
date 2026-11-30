@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <fstream>
 #include <set>
+#include <sstream>
 #include <vector>
 
 #include "think.h"
@@ -1030,6 +1031,70 @@ static vector<pair<size_t, size_t> > templateSpans (const string &source,
     return spans;
 }
 
+/* Each top-level `use "NAME";' as [off, end): masked with the templates,
+   so the masked file is not templated and its edit runs as it always
+   did. */
+static vector<pair<size_t, size_t> > useSpans (const string &source)
+{
+    vector<pair<size_t, size_t> > spans;
+    vector<thLexToken> t;
+
+    if (source.find("use") == string::npos || !thLexString(source, t))
+        return spans;
+
+    int depth = 0;
+    bool start = true;
+
+    for (size_t k = 0; k < t.size() && t[k].kind != thLexToken::END; k++)
+    {
+        const bool punct = t[k].kind == thLexToken::PUNCT;
+
+        if (depth == 0 && start && t[k].kind == thLexToken::WORD && t[k].text == "use" &&
+            k + 2 < t.size() && t[k + 1].kind == thLexToken::STRING &&
+            t[k + 2].kind == thLexToken::PUNCT && t[k + 2].text == ";")
+        {
+            spans.push_back(make_pair(t[k].off, t[k + 2].end));
+            k += 2;
+            continue;
+        }
+        if (punct && t[k].text == "{")
+            depth++;
+        else if (punct && t[k].text == "}")
+            depth--;
+        start = depth == 0 && punct && t[k].text == ";";
+    }
+
+    return spans;
+}
+
+/* A file the edits treat as templated: one with templates of its own or a
+   library's. Exactly what hideTemplates masks, so the masked file never
+   is, and an edit's second call runs once. */
+static bool templated (const string &source)
+{
+    return !templateSpans(source).empty() || !useSpans(source).empty();
+}
+
+/* Each template of the libraries `source' uses, as `blocks' holds the
+   file's own: where a knob's declaration is copied from. */
+static vector<string> libraryBlocks (const string &source)
+{
+    vector<thLexToken> t;
+    vector<string> out;
+
+    if (source.find("use") == string::npos || !thLexString(source, t))
+        return out;
+    for (const string &name : thTemplateUses(t))
+    {
+        string text, why;
+
+        if (thTemplateLibrary(name, text, why))
+            for (const auto &span : templateSpans(text))
+                out.push_back(text.substr(span.first, span.second - span.first));
+    }
+    return out;
+}
+
 static string templateMark (size_t i, const string &block)
 {
     string mark;
@@ -1045,7 +1110,11 @@ static string templateMark (size_t i, const string &block)
 
 static bool hideTemplates (string &source, vector<string> &blocks, string &why)
 {
-    const vector<pair<size_t, size_t> > spans = templateSpans(source);
+    vector<pair<size_t, size_t> > spans = templateSpans(source);
+
+    for (const auto &u : useSpans(source))
+        spans.push_back(u);
+    std::sort(spans.begin(), spans.end());
 
     for (size_t i = 0; i < spans.size(); i++)
     {
@@ -1061,8 +1130,8 @@ static bool hideTemplates (string &source, vector<string> &blocks, string &why)
         if ((b > 0 && source[b - 1] != '\n') ||
             (e < source.size() && source[e] != '\n' && source[e] != '#'))
         {
-            why = "a template shares its lines with other statements; the "
-                  "editor wants it on lines of its own";
+            why = "a template or a `use' shares its lines with other "
+                  "statements; the editor wants it on lines of its own";
             return false;
         }
         blocks.push_back(source.substr(off, end - off));
@@ -1166,8 +1235,7 @@ static string knobTemplate (const string &source, const string &name)
     vector<thLexToken> t;
     std::map<string, string> knobs;
 
-    if (templateSpans(source).empty() || !thLexString(source, t) ||
-        !thTemplateKnobs(t, knobs))
+    if (!templated(source) || !thLexString(source, t) || !thTemplateKnobs(t, knobs))
         return "";
 
     const auto k = knobs.find(name);
@@ -1201,12 +1269,17 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     if (!hideTemplates(work, blocks, why))
         return NodeEdit::REFUSED;
 
+    vector<string> declared = blocks;
+
+    for (const string &b : libraryBlocks(source))
+        declared.push_back(b);
+
     NodeEdit::Result r = edit(work);
     vector<string> copied;
 
     if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty())
     {
-        copied = knobLines(blocks, from, *knob);
+        copied = knobLines(declared, from, *knob);
 
         string decl;
 
@@ -1236,24 +1309,35 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             work.erase(at, line.size() + 1);
     }
 
-    /* A label or a group the edit took out that the template gives is the
-       patch's empty one, or the template's would come back. */
+    /* A label or a group the edit took out that any template declaring the
+       knob gives is the patch's empty one, or that template's would come
+       back. */
+    vector<string> given;
+
     if (knob != NULL && !from.empty())
-        for (const string &line : knobLines(blocks, from, *knob))
-            for (const char *field : { ".label", ".group" })
-            {
-                const string head = "@" + *knob + field;
+        for (const string &block : declared)
+        {
+            vector<thLexToken> t;
 
-                vector<string> lines;
-                bool nl;
-                size_t at;
-                string::size_type from, to;
+            if (thLexString(block, t) && t.size() > 1)
+                for (const string &line : knobLines(vector<string>(1, block), t[1].text, *knob))
+                    given.push_back(line);
+        }
+    for (const string &line : given)
+        for (const char *field : { ".label", ".group" })
+        {
+            const string head = "@" + *knob + field;
 
-                splitLines(work, lines, nl);
-                if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
-                    cleared->count(field) && !findDecl(lines, head, at, from, to))
-                    work.insert(patchLineAt(work), head + " = \"\";\n");
-            }
+            vector<string> lines;
+            bool nl;
+            size_t at;
+            string::size_type from, to;
+
+            splitLines(work, lines, nl);
+            if (line.compare(0, head.size(), head) == 0 && cleared != NULL &&
+                cleared->count(field) && !findDecl(lines, head, at, from, to))
+                work.insert(patchLineAt(work), head + " = \"\";\n");
+        }
 
     if (r != NodeEdit::OK)
         return r;
@@ -1281,22 +1365,52 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 /* At the top of each edit of `source': in a file with templates, the edit
    again in their scope. The masked file has none, so the edit's second
    call runs as it always did. */
-/* A file that mentions a template and does not lex, or whose template
-   does not close, has none the masking can find: refused rather than
-   edited bare. */
+/* A file that mentions a template or a library and does not lex, or whose
+   template does not close, has none the masking can find; one whose
+   library does not read could not be checked: refused rather than edited
+   bare. */
 static bool unreadable (const string &source, string &why)
 {
     vector<thLexToken> t;
     bool open = false;
+    bool uses = false;
 
-    if (source.find("template") == string::npos)
-        return false;
+    /* A line beginning `use', which a file that does not lex may mean. */
+    std::istringstream lines(source);
+    string line;
+
+    while (!uses && std::getline(lines, line))
+    {
+        const size_t c = line.find_first_not_of(" \t");
+
+        uses = c != string::npos && line.compare(c, 3, "use") == 0 && c + 3 < line.size() &&
+               (line[c + 3] == ' ' || line[c + 3] == '\t' || line[c + 3] == '"');
+    }
+
     if (thLexString(source, t))
     {
         templateSpans(source, &open);
+
+        /* A library that cannot be read: its knobs and the patch's reading
+           could not be checked. */
+        for (const string &name : open ? vector<string>() : thTemplateUses(t))
+        {
+            string text, said;
+            vector<thLexToken> lib;
+
+            if (!thTemplateLibrary(name, text, said) || !thLexString(text, lib))
+            {
+                why = "library `" + name + "' does not read" +
+                      (said.empty() ? string() : ": " + said) +
+                      "; an edit could not be checked";
+                return true;
+            }
+        }
         if (!open)
             return false;
     }
+    else if (source.find("template") == string::npos && !uses)
+        return false;
     why = "the file does not read, and may hold a template an edit must not "
           "write into";
     return true;
@@ -1305,19 +1419,19 @@ static bool unreadable (const string &source, string &why)
 #define IN_TEMPLATE_SCOPE(call) \
     if (unreadable(source, why)) \
         return NodeEdit::REFUSED; \
-    if (!templateSpans(source).empty()) \
+    if (templated(source)) \
         return inScope(source, why, [&](string &source) { return call; })
 
 #define IN_TEMPLATE_SCOPE_KNOB(name, call) \
     if (unreadable(source, why)) \
         return NodeEdit::REFUSED; \
-    if (!templateSpans(source).empty()) \
+    if (templated(source)) \
         return inScope(source, why, [&](string &source) { return call; }, &(name))
 
 #define IN_TEMPLATE_SCOPE_READ(call, refused) \
     if (string unused; unreadable(source, unused)) \
         return refused; \
-    if (!templateSpans(source).empty()) \
+    if (templated(source)) \
     { \
         string masked = source, unused; \
         vector<string> blocks; \
@@ -2991,7 +3105,7 @@ NodeEdit::Result NodeEdit::Text::setControlMeta (string &source, const string &n
 {
     if (unreadable(source, why))
         return NodeEdit::REFUSED;
-    if (!templateSpans(source).empty())
+    if (templated(source))
     {
         /* The fields this edit takes out, which a template's may not. */
         std::set<string> cleared;

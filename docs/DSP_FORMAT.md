@@ -177,6 +177,27 @@ removed from a patch. An edit that would leave the file not reading is
 refused and changes nothing. A template's block must have its lines to
 itself for the editor to write the file at all.
 
+**Libraries.** Templates many patches share live in a library,
+`templates/NAME.dspt`, which a patch reads with a line at its top, before
+its templates and nodes:
+
+```
+use "breath";
+```
+
+A library holds templates and comments only. It is found as samples are:
+`dsp/templates/` shipped with thinksynth, then the user's data directory's
+`dsp/templates/`, which cannot replace a shipped name. A name is letters,
+digits and `_`; a library used twice, one that is not there (answered with
+the nearest and the list), a `use` in a library, and a template two
+libraries or a library and the file both define are refused. Using a library
+is pasting it in place of its `use` line: the patch plays, shows its
+controls and edits as that file would. What is said of a library's line
+says the patch's line that uses it, and the library's own line and column:
+`in 'wind', a use of template 'breath' (templates/breath.dspt 12:5)`. The
+editor never writes a library from a patch, and edits nothing in a patch
+whose library cannot be read, since it could check nothing.
+
 ### Modulation is not a special case
 
 The language draws no distinction between a constant parameter and a signal. A

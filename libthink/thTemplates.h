@@ -45,11 +45,28 @@
  * `v->play' anywhere is the port's expression written out the same way.
  * Every token written out for a use carries the use in `within'.
  *
+ * A `use "NAME";' line is its library's templates (thTemplateLibrary),
+ * as if written there; their tokens stand at the line using them, their
+ * own place in the library in `within'.
+ *
  * Done to the token stream for the reason arrays are: units, expressions
  * and folds then see ordinary nodes. False, with `why' and `bad' set, for
  * a template or a use that is not well formed. */
 THINK_API bool thExpandTemplates (std::vector<thLexToken> &tokens,
                                   std::string &why, thLexToken &bad);
+
+/* What `use "NAME";' reads: templates/NAME.dspt, embedded in a plugin or
+ * found as samples are (thUtil::findDataFile): a host's registered text
+ * first, THINK_DSP_PATH and the working directory (a developer's
+ * overrides) before the shipped tree, the user's data dir last, so a file
+ * there cannot replace a shipped name. False, with `why', for a name that
+ * is not letters, digits and `_', a file over 1 MB, or none (naming the
+ * nearest and the libraries there are). */
+THINK_API bool thTemplateLibrary (const std::string &name, std::string &text,
+                                  std::string &why);
+
+/* The libraries a file's `use' lines name, in order. */
+THINK_API std::vector<std::string> thTemplateUses (const std::vector<thLexToken> &tokens);
 
 /* What a file's templates say of themselves, as JSON, for whoever finds
  * and uses a template as it does a node: each one's description and tags,
