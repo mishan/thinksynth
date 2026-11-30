@@ -42,6 +42,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { renderDirect } from './render.mjs';
 import { usesOf } from './uses.js';
+import { asks } from './engine.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -796,6 +797,86 @@ for (const name of names)
         fail(`edit library: loaded ${loaded}, edits ${results.join()} ` +
              '(want 1,0,1: against the library carried, refused, against the ' +
              'library as it was)');
+}
+
+/* The libraries applied edits install reach the workers among the requests
+ * in the order they happened, and no other: every request a generation
+ * makes names the template of the library told last before it, edits on
+ * a generation's frame included, and a refused or a dropped edit's library
+ * is never told. */
+{
+    const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const named = (op) => fm.replace('template fmoperator', `template ${op}`);
+    const pieceOf = (op) =>
+        'instrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = vca->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n' +
+        'node vca mixer::mul { in0 = op->out; in1 = 1; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.25 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n' +
+        'chain g { stage s gen::graft { every = 0.25 s; population = 3;\n' +
+        '    depth = 2; kinds = "splice"; }; sink { instrument = fm; }; };\n';
+    const edit = (at, text, op) =>
+    {
+        M.ccall('tw_edit_file', null, ['string', 'string'],
+                ['templates/fm.dspt', named(op)]);
+        M.ccall('tw_edit', null, ['number', 'string', 'number'], [at, text, 0]);
+    };
+    const told = [];
+    let library = 'fmoperator', asked = 0, wrong = '';
+
+    M._tw_create(RATE, 256, 128);
+    M._tw_graft_mode(2);
+    M.ccall('tw_instrument', 'number', ['string', 'string'],
+            ['templates/fm.dspt', fm]);
+
+    const loaded = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+    M._tw_transport(0, 0, 0);       /* TW_START */
+    edit(0.5, pieceOf('first'), 'first');
+    edit(1, pieceOf('nowhere'), 'refused');
+    /* At the start of the quantum a generation asks in: the ask after it. */
+    edit((562 * 128 + 1) / RATE, pieceOf('second'), 'second');
+    edit(3.5, pieceOf('dropped'), 'dropped');
+
+    for (let done = 0; loaded && done < 6 * RATE; done += 128)
+    {
+        /* TW_REWIND at 2 s: the edit at 3.5 s, which the run would reach
+           again by its end, is dropped. */
+        if (done === 750 * 128)
+            M._tw_transport(done, 2, 0);
+        M._tw_render(128);
+
+        for (const m of asks(M))
+            if (m.type === 'library')
+                told.push(library = /template (\w+)/.exec(m.text)[1]);
+            else if (m.type === 'graft')
+            {
+                const a = JSON.parse(m.ask);
+                const uses = /node op (\w+)/.exec(a.base)?.[1];
+
+                M.ccall('tw_graft_answer', null,
+                        ['number', 'number', 'string', 'string', 'number', 'string'],
+                        [a.ticket, 0, '', '', 0, 'not bred here']);
+                asked++;
+                if (uses !== library && wrong === '')
+                    wrong = `a generation of ${uses} asked with ${library} told`;
+            }
+    }
+
+    if (loaded && asked > 0 && wrong === '' && told.join() === 'first,second')
+        process.stdout.write('ok    edit library   told among the requests in order, ' +
+                             'a refused or dropped edit\'s never\n');
+    else
+        fail(`edit library order: loaded ${loaded}, ${asked} asks, told ` +
+             `${told.join()} (want first,second)${wrong ? ', ' + wrong : ''}`);
 }
 
 /* The ear in the browser: three instances as the page has them -- the
