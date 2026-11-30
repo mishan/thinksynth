@@ -95,7 +95,7 @@ import { AccountStore, Accounts, ADMIN_USAGE, Bucket as TokenBucket,
 import { Pairs } from './pair.mjs';
 import { Passkeys, passkeyConfig } from './passkeys.mjs';
 import { RELAY, TRANSPORT_LEAD } from '../wasm/web/commands.js';
-import { DEFAULT_PIECE, dspNames, files, hashOfFiles, hasSeen, meta,
+import { DEFAULT_PIECE, files, filesFor, hashOfFiles, hasSeen, meta,
          pieceName, putFile, readSeen, seenOf, snapshot }
     from '../wasm/web/doc.js';
 
@@ -559,8 +559,8 @@ export function relayNow ()
     return Number(process.hrtime.bigint()) / 1e6;
 }
 
-/* A room's document: a shipped piece and every .dsp it names, from the
-   tree, in place of whatever files it had. A piece that is not there
+/* A room's document: a shipped piece, every .dsp it names and every
+   library they use, from the tree, in place of whatever files it had. A piece that is not there
    changes nothing; one that names a .dsp that is not leaves the room with
    what could be read and says so, and the page shows a load error rather
    than the relay refusing the room. */
@@ -589,18 +589,27 @@ export function seedFiles (doc, piece, tree)
 
         putFile(doc, path.basename(piece), gen);
 
-        for (const name of dspNames(gen))
+        const read = (name) =>
         {
             try
             {
-                putFile(doc, name,
-                        fs.readFileSync(path.join(tree, 'dsp', name), 'utf8'));
+                return fs.readFileSync(path.join(tree, 'dsp', name), 'utf8');
             }
             catch
             {
+                return null;
+            }
+        };
+
+        for (const name of filesFor(gen, read))
+        {
+            const text = read(name);
+
+            if (text !== null)
+                putFile(doc, name, text);
+            else
                 process.stderr.write(`relay: ${piece} names ${name}, which ` +
                                      `is not under ${tree}/dsp\n`);
-            }
         }
 
         meta(doc).set('piece', path.basename(piece));

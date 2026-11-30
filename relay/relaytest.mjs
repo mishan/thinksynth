@@ -54,10 +54,11 @@ import * as encoding from 'lib0/encoding';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as syncProtocol from 'y-protocols/sync';
 
-import { dspNames, fileNames, hashOf, pieceName, pieceText, readFile, seenOf,
-         snapshot } from '../wasm/web/doc.js';
+import { dspNames, fileNames, hashOf, instrumentTexts, pieceName, pieceText, putFile,
+         readFile, seenOf, snapshot } from '../wasm/web/doc.js';
+import { filesFor, usesOf } from '../wasm/web/uses.js';
 import { AccountStore, runAdmin } from './accounts.mjs';
-import { PROTOCOL, Queues, relay } from './relay.mjs';
+import { PROTOCOL, Queues, relay, seedFiles } from './relay.mjs';
 import { Room } from '../wasm/web/room.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -200,6 +201,53 @@ async function docSocket (q, room, ticket)
     d.on('error', () => {});
     await new Promise((r) => d.on('open', r));
     return d;
+}
+
+/* A room carries the template libraries its graphs use: read off the
+   texts (uses.js), seeded from the tree with the graphs, and handed to
+   the worklet with them at a load or an edit. */
+function librariesCarried ()
+{
+    const graph = 'use "lib";\nnode a t { };\n';
+
+    check(usesOf('use "a";\n\tuse\t"b" ;\n# use "c";\nnode x y { s = "use d"; };\n' +
+                 'use "e"; use\n    "f";\ninstrument i { dsp { use "g"; node v t { }; }; };\n')
+              .join() === ['a', 'b', 'e', 'f', 'g'].map((n) => `templates/${n}.dspt`).join(),
+          'a text uses the libraries its `use\' statements name, however laid out, ' +
+          'and none in a comment or a string');
+
+    const gen = 'instrument i { dsp "a.dsp"; };\n' +
+                '# instrument k { dsp "gone.dsp"; };\n' +
+                'instrument j { dsp {\n    use "inline";\n    node b t { };\n}; };\n';
+    const texts = { 'a.dsp': graph };
+
+    check(filesFor(gen, (n) => texts[n] ?? null).sort().join() ===
+          'a.dsp,templates/inline.dspt,templates/lib.dspt',
+          'a piece needs its graphs, the libraries they use and its inline ' +
+          'graphs\' libraries, and no graph a comment names');
+
+    const top = fs.mkdtempSync(path.join(os.tmpdir(), 'relaytest-'));
+
+    fs.mkdirSync(path.join(top, 'gen'));
+    fs.mkdirSync(path.join(top, 'dsp', 'templates'), { recursive: true });
+    fs.writeFileSync(path.join(top, 'gen', 'p.gen'), 'instrument i { dsp "a.dsp"; };\n');
+    fs.writeFileSync(path.join(top, 'dsp', 'a.dsp'), graph);
+    fs.writeFileSync(path.join(top, 'dsp', 'templates', 'lib.dspt'), 'template t { };\n');
+
+    const doc = new Y.Doc();
+
+    seedFiles(doc, 'p.gen', top);
+    check(readFile(doc, 'templates/lib.dspt') === 'template t { };\n',
+          'a room is seeded with the libraries its graphs use');
+    check(Object.keys(instrumentTexts(doc)).sort().join() === 'a.dsp,templates/lib.dspt',
+          'and hands them to the worklet with the graphs');
+
+    putFile(doc, 'notes.txt', 'x');
+    check(!Object.hasOwn(instrumentTexts(doc), 'notes.txt'),
+          'and nothing else in the room');
+
+    doc.destroy();
+    fs.rmSync(top, { recursive: true, force: true });
 }
 
 /* Who may do what in a room: its owner, its musicians and its
@@ -4770,6 +4818,8 @@ try
     }
 
     k.close();
+
+    librariesCarried();
 
     /* ---- accounts ---- */
 

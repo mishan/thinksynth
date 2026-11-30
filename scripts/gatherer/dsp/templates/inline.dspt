@@ -1,0 +1,6 @@
+# A fixture library for gatherercheck.
+
+template quiet {
+    node m math::mul { in0 = 0; };
+    port o = m->out;
+};

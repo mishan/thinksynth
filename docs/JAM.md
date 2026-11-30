@@ -329,8 +329,9 @@ M4 is done. Where it stands:
   two minutes of every seeded piece, 24 tapes are unchanged and 9 have
   lines in a different order; no event is added, lost or moved.
 - **Apply is an edit.** While the transport runs, Apply sends the
-  document's `.gen`, and every `.dsp` it has changed since the worklet
-  last loaded one, as an `edit` command stamped for the first bar line
+  document's `.gen`, and every `.dsp` and template library (`.dspt`) it
+  has changed since the worklet last loaded one -- a library's edit
+  reloads every instrument whose graph uses it -- as an `edit` command stamped for the first bar line
   past the transport lead. The text rides in the command rather than being
   read off the document by each peer: the document goes on moving, and
   every peer has to apply the one revision the sender pressed Apply on.
@@ -527,7 +528,7 @@ Keeping them apart is most of the design.
 
 | | Document | Transport | Gestures |
 |---|---|---|---|
-| what | the piece: `.gen` text, the `.dsp` files it names, presets | tempo, seed, playing or stopped, origin time | knob moves, hand-played notes |
+| what | the piece: `.gen` text, the `.dsp` files it names and the libraries they use, presets | tempo, seed, playing or stopped, origin time | knob moves, hand-played notes |
 | changes | rarely, by editing | rarely, by pressing play or changing tempo | constantly |
 | ordering | matters; must converge | matters; tiny | latest wins, or scheduled by beat |
 | delivery | CRDT (Yjs) over a relay | reliable, via the same relay | WebRTC data channels: unordered with no retransmit, and all but knobs reliable as well |
@@ -879,8 +880,8 @@ is the mitigation, and it is later work.
 
 **The piece is switched from the room.** The Piece menu beside the transport
 lists the shipped pieces. A switch asks the relay, which rewrites the document
-in one transaction: every file removed, and fresh texts for the new `.gen` and
-every `.dsp` it names, from its tree, so a keystroke still on its way lands in
+in one transaction: every file removed, and fresh texts for the new `.gen`,
+every `.dsp` it names and every template library those use, from its tree, so a keystroke still on its way lands in
 a text nobody has. Two switches at once are made one after the other, and the
 room's chat says who made each. That is everyone's text, edits not yet applied
 included, so it asks first. If the room is playing, the relay plays the last

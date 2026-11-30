@@ -2158,6 +2158,74 @@ checkCases (const std::map<std::string, thcPlugin *> &plugins,
     }
 }
 
+/* A library an edit changed is an edit of every instrument whose graph
+   uses it: a room's peer editing templates/NAME.dspt is heard in what
+   plays it. Told of nothing, the instrument is kept as it was. */
+static void
+checkLibraryEdit (const std::map<std::string, thcPlugin *> &plugins,
+                  const std::string &pluginDir, const std::filesystem::path &dir)
+{
+    const auto lib = [](int k)
+    {
+        return "template t { @k = " + std::to_string(k) + "; "
+               "node m math::mul { in0 = @k; }; port o = m->out; };\n";
+    };
+    const std::string piece =
+        "tempo 120;\ninstrument u { dsp \"editlib.dsp\"; };\n";
+    const int before = failures;
+    std::vector<thUtil::GraphHold> held = {
+        thUtil::addGraphText("templates/editlib.dspt", lib(1)),
+        thUtil::addGraphText("editlib.dsp",
+                             "use \"editlib\";\nnode a t { };\n"
+                             "node ionode { channels = 1; out0 = a->o; play = 1; };\n"
+                             "io ionode;\n"),
+    };
+
+    for (const bool told : { false, true })
+    {
+        Peer peer(plugins, pluginDir, dir, "editlib");
+        std::vector<std::string> errors;
+
+        held.push_back(thUtil::addGraphText("templates/editlib.dspt", lib(1)));
+        if (!peer.load(piece, errors))
+        {
+            fail("library edit", "the piece did not load: " +
+                 (errors.empty() ? std::string() : errors[0]));
+            return;
+        }
+
+        held.push_back(thUtil::addGraphText("templates/editlib.dspt", lib(2)));
+        spill(peer.next, piece);
+
+        const std::set<std::string> changed =
+            told ? std::set<std::string>{ "templates/editlib.dspt" }
+                 : std::set<std::string>();
+
+        if (!thcGenDiff::apply(peer.sched, plugins, peer.cur.string(),
+                               peer.next.string(), changed, errors) ||
+            !errors.empty())
+        {
+            fail("library edit", "the edit did not apply: " +
+                 (errors.empty() ? std::string() : errors[0]));
+            return;
+        }
+        peer.drain();
+
+        const thcInstrument *u = peer.sched.instrument("u");
+        thArgMap args = peer.synth.getChanArgs(u ? u->channel : -1);
+        const float k = args.count("k") && args["k"] ? (*args["k"])[0] : -1;
+
+        if (k != (told ? 2 : 1))
+            fail("library edit", std::string(told ? "told" : "not told") +
+                 " of the library's edit, the instrument's knob is " +
+                 std::to_string(k));
+    }
+
+    if (failures == before)
+        printf("ok    %-16s a library's edit reloads the instrument using it\n",
+               "library edit");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2211,6 +2279,7 @@ main (int argc, char *argv[])
                std::filesystem::path(genDir) / "orrery.gen",
                std::filesystem::path(genDir) / "airports.gen");
     checkCases(plugins, pluginDir, dir);
+    checkLibraryEdit(plugins, pluginDir, dir);
     checkRecompose(plugins, pluginDir, dir);
     checkKnobMoved(plugins, pluginDir, dir);
     checkReplayDeferred(plugins, pluginDir, dir);

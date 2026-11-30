@@ -115,6 +115,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -172,6 +173,7 @@ static void usage (const char *argv0)
            "      --json FILE         the summary, levels and sections as JSON "
            "(- for stdout)\n"
            "      --check             load and describe the piece; no render\n"
+           "      --files FILE        the files of dsp/ the load opened, as JSON\n"
            "      --stems DIR         one WAV per instrument channel, in DIR\n"
            "      --stages            every composer plugin's params, as JSON\n"
            "      --video DSP         render DSP as a video synth beside the audio\n"
@@ -606,7 +608,7 @@ int main (int argc, char **argv)
     bool compare = false;
     bool pathGiven = false, checkOnly = false, listStages = false;
     bool levelsText = false, sectionsText = false;
-    std::string jsonFile, stemsDir;
+    std::string jsonFile, stemsDir, filesFile;
     std::string videoDsp, videoFx, videoFile, raster = "160x120@60", videoFollow;
     std::string videoRan;           /* how, for the summary */
     bool interpret = false, nodeLevels = false;
@@ -742,6 +744,8 @@ int main (int argc, char **argv)
         }
         else if (!strcmp(argv[i], "--check"))
             checkOnly = true;
+        else if (!strcmp(argv[i], "--files") && i + 1 < argc)
+            filesFile = argv[++i];
         else if (!strcmp(argv[i], "--stems"))
         {
             if (++i >= argc) { usage(argv[0]); return 2; }
@@ -788,7 +792,7 @@ int main (int argc, char **argv)
 
     if (wavFile.empty() && tapeFile.empty() && midiFile.empty() && quiet &&
         !levels && !nodeLevels && !sections && !checkOnly && !listStages &&
-        stemsDir.empty() && videoFile.empty())
+        stemsDir.empty() && videoFile.empty() && filesFile.empty())
     {
         fprintf(stderr, "%s: nothing to write and nothing to say\n", argv[0]);
         return 2;
@@ -859,7 +863,30 @@ int main (int argc, char **argv)
     if (listStages)
         return writeText("-", stagesJson(plugins)) ? 0 : 1;
 
+    /* What every gatherer of a piece's files is held to
+       (scripts/gatherercheck.mjs): the names the load found in dsp/. */
+    std::set<std::string> opened;
+
+    if (!filesFile.empty())
+        thUtil::watchDataFiles([&opened] (const std::string &name,
+                                          const std::string &subdir)
+        {
+            if (subdir == "dsp")
+                opened.insert(name);
+        });
+
     const bool loaded = loader.load(genFile, &sched);
+
+    if (!filesFile.empty())
+    {
+        std::vector<std::string> names(opened.begin(), opened.end());
+        std::string out;
+
+        thUtil::watchDataFiles(nullptr);
+        jsonStrings(out, names);
+        if (!writeText(filesFile, out + "\n"))
+            return 1;
+    }
 
     if (!jsonFile.empty() && (!loaded || checkOnly))
     {

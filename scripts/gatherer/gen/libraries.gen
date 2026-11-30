@@ -1,0 +1,11 @@
+# A fixture for gatherercheck: a piece whose instrument's graph uses a
+# library, and an inline graph that uses another.
+
+instrument a { dsp "uselib.dsp"; };
+
+instrument b { dsp {
+    use "inline";
+    node v quiet { };
+    node ionode { channels = 1; out0 = v->o; play = 1; };
+    io ionode;
+}; };

@@ -36,7 +36,9 @@
  *   thinksynth_samples.cpp every wav the graph names, as bytes, and the
  *                          function that registers them with libthink
  *                          (thUtil::addEmbeddedFile) under samples/, where
- *                          osc::sample looks before it looks on disk
+ *                          osc::sample looks before it looks on disk; and
+ *                          each template library the graph uses, under
+ *                          templates/, where `use' looks first
  *   generated.stamp        touched every run, which is what a build system
  *                          hangs the command on
  *
@@ -53,6 +55,10 @@
  * that takes input -- rather than any of them being built into a plugin
  * that plays silence.
  *
+ * A library the graph uses is read from the templates/ beside each
+ * SAMPLEDIR (the graph's own dir, then dsp/), never an installed copy;
+ * its wavs are the graph's too, and one in none of them is refused.
+ *
  * Each file is written only if what it would say differs from what it
  * says, so a build that changed nothing recompiles nothing. Exit status
  * is 1 on any failure, with a line saying which.
@@ -60,6 +66,7 @@
 
 #include <stdio.h>
 
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -67,6 +74,7 @@
 
 #include "think.h"
 #include "thLexer.h"
+#include "thTemplates.h"
 
 #include "Controls.h"
 #include "Panel.h"
@@ -198,6 +206,40 @@ int main (int argc, char **argv)
         return fail(path + " contains )thinksynth\", the raw string's "
                     "closing delimiter");
 
+    /* The libraries it uses, registered for the loads below and kept to
+       be compiled in. */
+    std::vector<std::pair<std::string, std::string> > libraries;
+    std::vector<thUtil::GraphHold> held;
+
+    {
+        std::vector<thLexToken> t;
+
+        thLexString(text, t);
+
+        for (const std::string &lib : thTemplateUses(t))
+        {
+            std::string libText;
+            bool found = false;
+
+            for (int dir = firstSampleDir; dir < argc && !found; dir++)
+            {
+                std::string beside = argv[dir];
+
+                while (beside.size() > 1 && (beside.back() == '/' || beside.back() == '\\'))
+                    beside.pop_back();
+                found = slurp((std::filesystem::path(beside).parent_path() /
+                               "templates" / (lib + ".dspt")).string(), libText);
+            }
+
+            if (!found)
+                return fail(path + " uses library " + lib + ", which is in none "
+                            "of the template directories");
+
+            libraries.push_back(std::make_pair(lib, libText));
+            held.push_back(thUtil::addGraphText("templates/" + lib + ".dspt", libText));
+        }
+    }
+
     /* An instrument, not an effect. */
     {
         thSynth synth("", kWindow, kReadRate);
@@ -227,10 +269,27 @@ int main (int argc, char **argv)
 
     thLexString(text, tokens);
 
+    const size_t own = tokens.size();
+    int depth = 0;
+
+    /* The libraries' wavs too; not their names or descriptions, which are
+       their templates'. */
+    for (const auto &lib : libraries)
+    {
+        std::vector<thLexToken> t;
+
+        thLexString(lib.second, t);
+        tokens.insert(tokens.end(), t.begin(), t.end());
+    }
+
     for (size_t i = 0; i < tokens.size(); i++)
     {
-        if (tokens[i].kind == thLexToken::WORD && i + 1 < tokens.size() &&
-            tokens[i + 1].kind == thLexToken::STRING)
+        /* The patch's own lines, not a template's description. */
+        depth += tokens[i].kind == thLexToken::PUNCT && tokens[i].text == "{";
+        depth -= tokens[i].kind == thLexToken::PUNCT && tokens[i].text == "}";
+
+        if (i < own && depth == 0 && tokens[i].kind == thLexToken::WORD &&
+            i + 1 < tokens.size() && tokens[i + 1].kind == thLexToken::STRING)
         {
             const std::string &word = tokens[i].text;
             const std::string &value = tokens[i + 1].text;
@@ -359,12 +418,34 @@ int main (int argc, char **argv)
         w << "\n};\n\n";
     }
 
+    for (size_t k = 0; k < libraries.size(); k++)
+    {
+        const std::string &bytes = libraries[k].second;
+
+        /* A 0 after, so an empty library is no empty array. */
+        w << "static const unsigned char library" << k << "[] = {";
+
+        for (size_t b = 0; b < bytes.size(); b++)
+        {
+            if (b % 16 == 0)
+                w << "\n   ";
+
+            w << " " << (unsigned)(unsigned char)bytes[b] << ",";
+        }
+
+        w << " 0\n};\n\n";
+    }
+
     w << "/* Before the first synth loads the graph. */\n"
       << "void thPluginRegisterSamples (void)\n{\n";
 
     for (size_t k = 0; k < wavs.size(); k++)
         w << "    thUtil::addEmbeddedFile(" << quoted("samples/" + wavs[k])
           << ", sample" << k << ", sizeof(sample" << k << "));\n";
+    for (size_t k = 0; k < libraries.size(); k++)
+        w << "    thUtil::addEmbeddedFile("
+          << quoted("templates/" + libraries[k].first + ".dspt") << ", library" << k
+          << ", " << libraries[k].second.size() << ");\n";
 
     w << "}\n";
 

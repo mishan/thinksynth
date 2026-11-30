@@ -1754,6 +1754,23 @@ set_tests_properties(panelcheck.describe PROPERTIES
 # rollcheck it runs where `npm ci' has been run in mcp/ and says so where not.
 find_program(THINK_NODE node)
 
+# What a room, the relay and the SDK gather of each piece against what the
+# native loader opens (gatherercheck.mjs). wasm/web/uses.js imports nothing,
+# so node alone runs it.
+# --files is an output of its own, quiet or not.
+add_test(NAME genwav.files
+         COMMAND genwav -p "${PROJECT_BINARY_DIR}/plugins/" -q -s 0.1 --files -
+                 "${PROJECT_SOURCE_DIR}/gen/airports.gen")
+set_tests_properties(genwav.files PROPERTIES
+                     PASS_REGULAR_EXPRESSION "\"amb01.dsp\""
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
+
+if(THINK_NODE)
+  add_test(NAME gatherercheck
+           COMMAND ${THINK_NODE} "${PROJECT_SOURCE_DIR}/scripts/gatherercheck.mjs"
+                   $<TARGET_FILE:genwav> "${PROJECT_BINARY_DIR}/plugins/")
+endif()
+
 if(NOT THINK_NODE OR NOT EXISTS "${PROJECT_SOURCE_DIR}/mcp/node_modules")
   message(STATUS
     "scripts: no node or no mcp/node_modules, so no mcp test. Run `npm ci' "

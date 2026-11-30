@@ -239,8 +239,9 @@ jobs:
       # half an hour of CPU -- but seven, each for a reason: juno, with the
       # editor's tests; linn and cloud, which carry their samples; kit_hat,
       # a drum; ebass and waveguide, whose tails run down into the
-      # subnormals the validators refuse; and the fixture outside dsp/,
-      # named by a path, with a sample in a folder and one in capitals.
+      # subnormals the validators refuse; and the fixtures outside dsp/,
+      # named by a path: one with a sample in a folder and one in
+      # capitals, one whose voice, knob and sample come from a library.
       #
       # Tried three times: configuring downloads the validators from GitHub's
       # releases, and CMake retries a download whose connection failed but
@@ -249,7 +250,7 @@ jobs:
         run: |
           for try in 1 2 3; do
             cmake -S . -B build -G Ninja -DTHINK_BUILD_PLUGIN=ON \
-              "-DTHINK_PLUGIN_DSPS=juno;linn;cloud;kit_hat;ebass;waveguide;plugin/testdata/nested.dsp" &&
+              "-DTHINK_PLUGIN_DSPS=juno;linn;cloud;kit_hat;ebass;waveguide;plugin/testdata/nested.dsp;plugin/testdata/templated.dsp" &&
               break
             [ "$try" -lt 3 ] || exit 1
             sleep 30

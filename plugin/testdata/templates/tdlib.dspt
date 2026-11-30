@@ -1,0 +1,23 @@
+# The library templated.dsp uses: a sample under an envelope, its decay a
+# knob the patch leaves to it.
+
+template hit {
+    @trigger;
+    @d = 300 ms;
+    @d.widget = 1;
+    @d.min = 20ms;
+    @d.max = 2000ms;
+    @d.label = "Decay";
+
+    node s osc::sample {
+        file = "LOUD.WAV";
+        freq = 261.63;
+        root = 261.63;
+        trigger = @trigger;
+    };
+    node env env::ad { a = 0; d = @d; };
+    node out mixer::mul { in0 = s->out; in1 = env->out; };
+
+    port out = out->out;
+    port play = env->play;
+};

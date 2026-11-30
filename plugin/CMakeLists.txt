@@ -80,7 +80,7 @@ endfunction()
 #
 # thinksynth-ID-clap, -vst3 and -lv2 for the graph, ID being its file name
 # without .dsp. Its samples are looked for beside it in samples/ and then
-# in dsp/samples/.
+# in dsp/samples/, its template libraries in templates/ and dsp/templates/.
 #
 # Nothing here reads the graph. Its name, its category, its controls and
 # its samples are all controlsgen's, at build time, so a graph that
@@ -139,13 +139,18 @@ function(think_add_dsp_plugin dsp)
        "${dir}/samples/*" "${PROJECT_SOURCE_DIR}/dsp/samples/*")
   list(REMOVE_DUPLICATES samples)
 
+  # The libraries it may use, which controlsgen reads beside the samples.
+  file(GLOB libraries CONFIGURE_DEPENDS
+       "${dir}/templates/*.dspt" "${PROJECT_SOURCE_DIR}/dsp/templates/*.dspt")
+  list(REMOVE_DUPLICATES libraries)
+
   add_custom_command(
       OUTPUT "${gen}/generated.stamp"
       BYPRODUCTS ${generated}
       COMMAND controlsgen "${dsp}" "${id}" "${uid}"
               "${CMAKE_CURRENT_SOURCE_DIR}/DistrhoPluginInfo.h.in" "${gen}"
               "${dir}/samples" "${PROJECT_SOURCE_DIR}/dsp/samples"
-      DEPENDS controlsgen "${dsp}" ${samples}
+      DEPENDS controlsgen "${dsp}" ${samples} ${libraries}
               "${CMAKE_CURRENT_SOURCE_DIR}/DistrhoPluginInfo.h.in"
       COMMENT "Reading ${id}'s name, controls and samples")
 
@@ -322,6 +327,14 @@ foreach(bad missing outside)
                    "${CMAKE_CURRENT_BINARY_DIR}"
                    "${CMAKE_CURRENT_SOURCE_DIR}/testdata/samples")
 endforeach()
+
+add_test(NAME controlsgen.nolib
+         COMMAND controlsgen "${CMAKE_CURRENT_SOURCE_DIR}/testdata/nolib.dsp" nolib
+                 Txxx "${CMAKE_CURRENT_SOURCE_DIR}/DistrhoPluginInfo.h.in"
+                 "${CMAKE_CURRENT_BINARY_DIR}"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/testdata/samples")
+set_tests_properties(controlsgen.nolib PROPERTIES
+    PASS_REGULAR_EXPRESSION "which is in none of the template directories")
 
 set_tests_properties(controlsgen.missing PROPERTIES
     PASS_REGULAR_EXPRESSION "which is in none of the sample directories")

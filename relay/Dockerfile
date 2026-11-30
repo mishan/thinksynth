@@ -19,7 +19,7 @@ RUN npm ci --omit=dev --ignore-scripts --workspace relay \
 
 COPY relay/relay.mjs relay/accounts.mjs relay/pair.mjs relay/passkeys.mjs \
      relay/wordlist.mjs relay/
-COPY wasm/web/doc.js wasm/web/commands.js wasm/web/account.js \
+COPY wasm/web/doc.js wasm/web/uses.js wasm/web/commands.js wasm/web/account.js \
      wasm/web/confusables.js wasm/web/
 COPY gen gen
 COPY dsp dsp

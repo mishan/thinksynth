@@ -27,6 +27,7 @@
 #include <random>
 
 #include "think.h"
+#include "thTemplates.h"
 #include "thUnits.h"
 
 #include "thcPlugin.h"
@@ -2357,18 +2358,18 @@ thcScheduler::graphText (int channel, std::string &text) const
     return instrumentText(*inst, text);
 }
 
-/* The text an instrument declares, as its graph is loaded: an inline
-   graph's from the registry, a file's from the disk. */
-static bool instrumentText (const thcInstrument &inst, std::string &text)
+/* A graph's text as it is loaded: an inline graph's from the registry,
+   a file's from the disk. */
+static bool graphFileText (const std::string &name, std::string &text)
 {
-    if (inst.dsp.empty())
+    if (name.empty())
         return false;
 
-    if (!thUtil::findGraphText(inst.dsp, text))
+    if (!thUtil::findGraphText(name, text))
     {
         const std::string path = thUtil::findDataFile(
-            inst.dsp, "dsp", "THINK_DSP_PATH", DSP_PATH);
-        std::ifstream in((path.empty() ? inst.dsp : path).c_str(),
+            name, "dsp", "THINK_DSP_PATH", DSP_PATH);
+        std::ifstream in((path.empty() ? name : path).c_str(),
                          std::ios::binary);
 
         text.assign(std::istreambuf_iterator<char>(in),
@@ -2376,6 +2377,30 @@ static bool instrumentText (const thcInstrument &inst, std::string &text)
     }
 
     return !text.empty();
+}
+
+/* The text an instrument declares. */
+static bool instrumentText (const thcInstrument &inst, std::string &text)
+{
+    return graphFileText(inst.dsp, text);
+}
+
+/* True if the graph `name' uses a library `changed' names: an edit of
+   templates/NAME.dspt is an edit of every graph using it. */
+static bool libraryChanged (const std::string &name,
+                            const std::set<std::string> &changed)
+{
+    std::string text;
+    std::vector<thLexToken> t;
+
+    if (std::none_of(changed.begin(), changed.end(), [](const std::string &f) {
+            return f.compare(0, 10, "templates/") == 0; }) ||
+        !graphFileText(name, text) || !thLexString(text, t))
+        return false;
+    for (const std::string &lib : thTemplateUses(t))
+        if (changed.count("templates/" + lib + ".dspt"))
+            return true;
+    return false;
 }
 
 bool
@@ -3690,8 +3715,10 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
         const thcInstrument &ni = instruments_[n];
         bool same =
             plan.changedFiles.find(ni.dsp) == plan.changedFiles.end() &&
+            !libraryChanged(ni.dsp, plan.changedFiles) &&
             (ni.effect.empty() ||
-             plan.changedFiles.find(ni.effect) == plan.changedFiles.end()) &&
+             (plan.changedFiles.find(ni.effect) == plan.changedFiles.end() &&
+              !libraryChanged(ni.effect, plan.changedFiles))) &&
             swapped_.find(ni.channel) == swapped_.end();
 
         if (same)
@@ -3712,11 +3739,11 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
     }
 
     /* The master effect by the same rule: a changed declaration, or its
-       .dsp changed underneath it. */
+       .dsp or a library it uses changed underneath it. */
     if (!sameInstrument(master_, next.master_) ||
         (!next.master_.effect.empty() &&
-         plan.changedFiles.find(next.master_.effect) !=
-             plan.changedFiles.end()))
+         (plan.changedFiles.find(next.master_.effect) != plan.changedFiles.end() ||
+          libraryChanged(next.master_.effect, plan.changedFiles))))
     {
         master_ = next.master_;
 
