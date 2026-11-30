@@ -1,0 +1,80 @@
+# Sampler -- a recorded instrument played as the sampled patches play
+# one (docs/DSP_FORMAT.md, "Libraries").
+#
+#   use "sampler";
+#   node voice sampler { note = ionode->note; trigger = ionode->trigger;
+#                        velocity = ionode->velocity;
+#                        file = "flute/flute_60_1.wav@60 ..."; file2 = "...";
+#                        split1 = 0.6; split2 = 1; gain = 3.2; };
+#
+# Up to three velocity layers, each a list of recordings by the note it
+# was played at; an empty layer plays the one below it.
+
+template sampler {
+    description "A recorded instrument: up to three velocity layers of recordings, looped and crossfaded as they sustain, under an envelope whose sustain and peak follow the velocity.";
+    tags "sampler, recorded, layers";
+
+    @note;
+    @trigger;
+    @velocity;
+
+    @file = "";
+    @file.description = "The softest layer: wavs under samples/, each `name.wav@NOTE'";
+    @file2 = "";
+    @file2.description = "The middle layer; empty plays the softest";
+    @file3 = "";
+    @file3.description = "The loudest layer; empty plays the middle";
+
+    @split1;
+    @split1.description = "The velocity, 0..1, where the middle layer starts";
+    @split2;
+    @split2.description = "The velocity, 0..1, where the loudest layer starts";
+    @gain;
+    @gain.description = "The level the recordings are brought to";
+
+    @a = 30 ms;
+    @a.widget = 1;
+    @a.min = 1 ms;
+    @a.max = 2000 ms;
+    @a.label = "Attack";
+
+    @r = 200 ms;
+    @r.widget = 1;
+    @r.min = 70 ms;
+    @r.max = 4000 ms;
+    @r.label = "Release";
+
+    node freq misc::midi2freq {
+        note = @note;
+    };
+
+    node smp osc::sample {
+        file = @file;
+        file2 = @file2;
+        file3 = @file3;
+        freq = freq->out;
+        trigger = @trigger;
+        select = @velocity;
+        split1 = @split1;
+        split2 = @split2;
+        loop = 1000 ms;
+        xfade = 300 ms;
+    };
+
+    node env env::adsr {
+        a = @a;
+        d = 0;
+        s = 0.5 + 0.5 * @velocity;
+        r = @r;
+        p = 0.5 + 0.5 * @velocity;
+        trigger = @trigger;
+    };
+
+    node vca mixer::mul {
+        in0 = smp->out;
+        in1 = env->out * @gain;
+    };
+
+    port out = vca->out;
+    port play = env->play;
+};

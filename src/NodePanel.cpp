@@ -66,11 +66,19 @@ static bool offered (const NodeGraph::Param &p)
     return p.kind == NodeGraph::Param::VALUE && !p.isOutput && p.hasValue;
 }
 
+/* A use's own node, `voice.env': its template's, which no edit of the
+   patch writes (docs/DSP_FORMAT.md), so its values are shown, not
+   offered. */
+static bool ofUse (const NodeGraph::Box *b)
+{
+    return b->name.find('.') != string::npos && b->name.find('#') == string::npos;
+}
+
 bool NodePanel::settable (const NodeGraph *graph, int box)
 {
     const NodeGraph::Box *b = boxOf(graph, box);
 
-    if (b == NULL)
+    if (b == NULL || ofUse(b))
         return false;
 
     for (size_t i = 0; i < b->params.size(); i++)
@@ -395,7 +403,8 @@ bool NodePanel::build (thPanel &out) const
 
             thPanelRow r = rowFor(b->params[i]);
 
-            if (b->params[i].isExpr &&
+            r.editable = r.editable && !ofUse(b);
+            if (b->params[i].isExpr && !ofUse(b) &&
                 written(b->name, b->params[i].name, text))
             {
                 r.kind = thPanelRow::TEXT;
@@ -488,7 +497,7 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
 
     /* A shown row is not an offered one, and a panel drawn before the graph
        was rewired may still have one. The thing to change is the wire. */
-    if (!offered(p))
+    if (!offered(p) || ofUse(b))
         return thPanelResult::refuse(row + " is not a value this node owns");
 
     const thPanelRow described = rowFor(p);
