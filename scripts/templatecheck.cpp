@@ -732,6 +732,10 @@ static const Refusal refusals[] = {
       "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
       "node a t knobs \"p\" { };\nnode b t knobs \"p\" { };\n",
       "`p' is the knobs prefix of `a' too", 3 },
+    { "two prefixes making one knob",
+      "template t { @bc = 1; @c = 2; node m math::mul { in0 = @bc; in1 = @c; }; "
+      "port o = m->out; };\nnode x t knobs \"a\" { };\nnode y t knobs \"ab\" { };\n",
+      "makes `@abc', which `x' makes too", 3 },
     { "a knobs prefix that makes the channel's level",
       "template t { @mp = 2; node m math::mul { in0 = @mp; }; port o = m->out; };\n"
       "node a t knobs \"a\" { };\n",
@@ -2533,6 +2537,29 @@ prefixedKnobsEdit (const string &plugins)
         r = NodeEdit::Text::setControlMeta(text, "both", 0, 1, "Level", "A", why);
         report(r == NodeEdit::OK && controls(plugins, text).find("group 'A'") != string::npos,
                "a knob two uses share by a bare name takes its metadata as the patch's",
+               r != NodeEdit::OK ? why : controls(plugins, text));
+
+        text = shared;
+        r = NodeEdit::Text::setControlMeta(text, "both", 0, 1, "Level", "", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("group ''") != string::npos,
+               "and its group cleared stays cleared, though its uses' groups differ",
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
+    /* A bare-bound knob moved: the patch's now, its fields with it. */
+    {
+        const Twin *bare = NULL;
+
+        for (const Twin &t : twins)
+            if (strstr(t.templated, "level = @louder;"))
+                bare = &t;
+
+        text = string("name \"t\";\n") + VOICE + bare->templated;
+        r = NodeEdit::Text::setChanArg(text, "louder", 0.3, why);
+        report(r == NodeEdit::OK &&
+               controls(plugins, text).find("louder = 0.3 [0, 1] label 'Level'") != string::npos &&
+               controls(plugins, text).find("widget 1") != string::npos,
+               "a knob a bare binding declared keeps its fields once moved",
                r != NodeEdit::OK ? why : controls(plugins, text));
     }
 

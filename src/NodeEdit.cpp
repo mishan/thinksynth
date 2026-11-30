@@ -1353,10 +1353,12 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     }
 
     NodeEdit::Result r = edit(work);
+    bool first = false;
 
     if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty() && copied.empty())
     {
         copied = theirs;
+        first = true;
 
         string decl;
 
@@ -1376,9 +1378,14 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
         }
     }
 
+    /* A knob a bare binding declared is the patch's once the edit writes
+       its first value line, and keeps every field: a value line stops the
+       parameter declaring it. */
+    const bool owned = first && src.param != *knob && !src.param.empty() && !src.implied;
+
     /* The patch keeps of a knob's copied lines only what the edit changed:
        a field it did not touch stays the template's. */
-    for (const string &line : copied)
+    for (const string &line : owned ? vector<string>() : copied)
     {
         const size_t at = work.find(line + "\n");
 
@@ -1391,13 +1398,9 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
        back. */
     vector<string> given;
 
-    /* A renamed knob's lines are its template's in one use; shared by two,
-       which one a line agrees with is not the patch's to say. */
+    /* A renamed knob's lines are its template's, with the use's strings. */
     if (knob != NULL && !from.empty() && src.param != *knob && !src.param.empty())
-    {
-        if (src.sources == 1)
-            given = theirs;
-    }
+        given = theirs;
     else if (knob != NULL && !from.empty())
         for (const string &block : declared)
         {
@@ -1448,7 +1451,11 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             fieldSaid[said[3].text].insert(spelled(line));
     }
 
-    for (const string &line : given)
+    /* A renamed knob two uses share, or one the patch owns: which line
+       agrees with a template is not the patch's to drop. */
+    const bool twoUses = src.sources > 1 && src.param != *knob && !src.param.empty();
+
+    for (const string &line : owned || twoUses ? vector<string>() : given)
     {
         vector<thLexToken> said;
         vector<string> was, now;

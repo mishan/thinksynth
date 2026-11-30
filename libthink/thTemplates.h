@@ -92,6 +92,7 @@ struct thTemplateKnob
     std::string templ, param;
     std::map<std::string, std::string> strings;
     size_t sources = 0;     /* the parameters, in all uses, it stands for */
+    bool implied = false;   /* named by a use's `knobs' prefix */
 };
 
 THINK_API bool thTemplateKnobSources (const std::vector<thLexToken> &tokens,

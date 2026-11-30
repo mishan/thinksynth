@@ -257,6 +257,7 @@ public:
             o.templ = s.t->name;
             o.param = s.param;
             o.sources = k.second.from.size();
+            o.implied = s.u->implied.count(s.param) > 0;
             for (const Param &p : s.t->params)
                 if (p.isString)
                 {
@@ -730,6 +731,15 @@ Expander::readUse (size_t b, size_t open, const Template &t, const string &prefi
                 if (prefix + p.name == "amp")
                     return fail(in_[open - 1], "knobs " + quote(prefix) + " makes " +
                                 quote("@amp") + ", the channel's level");
+
+                /* Distinct prefixes can still spell one name: `a' + `bc' is
+                   `ab' + `c'. A use's own knob is no other use's. */
+                for (const auto &w : uses_)
+                    for (const string &q : w.second.implied)
+                        if (w.second.binds.at(q)[1].text == prefix + p.name)
+                            return fail(in_[open - 1], "knobs " + quote(prefix) +
+                                        " makes " + quote("@" + prefix + p.name) +
+                                        ", which " + quote(w.first) + " makes too");
                 at.kind = thLexToken::PUNCT;
                 at.text = "@";
                 name.text = prefix + p.name;
