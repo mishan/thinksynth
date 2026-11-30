@@ -7426,6 +7426,83 @@ checkGrowQueue (const std::map<std::string, thcPlugin *> &plugins,
     std::remove(path.c_str());
 }
 
+/* An edit that reloads an instrument forgets what grew on its graph; one
+   whose reload is refused leaves the graph, and what grew on it, playing. */
+static void
+checkGrowthAcrossEdit (const std::map<std::string, thcPlugin *> &plugins,
+                       thSynth *synth)
+{
+    const std::string path = thUtil::tempFile("gencheck-growedit-");
+
+    {
+        std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
+
+        out << "seed 11;\ninstrument pad { dsp \"bass.dsp\"; };\n"
+               "chain shape {\n    stage g gen::grow { every = 0.5 s; "
+               "depth = 4; shrink = 0; };\n"
+               "    sink { instrument = pad; };\n};\n";
+    }
+
+    clearChannels(synth);
+
+    thcScheduler sched(synth);
+    thcGenLoader loader(plugins);
+    std::string text, why;
+
+    sched.setAuditionSynchronous(true);
+    sched.setGrower([synth] (const std::string &t, const std::string &base,
+                             unsigned int choice, const std::string &kinds,
+                             size_t want, std::vector<std::string> &g,
+                             std::vector<std::string> &w, std::string &no)
+                    { return NodeMutate::grow(synth, t, base, choice, kinds,
+                                              want, g, w, no); });
+
+    const auto edit = [&] () {
+        thcScheduler next(synth);
+        thcGenLoader staged(plugins);
+        thcScheduler::EditPlan plan;
+
+        plan.changedFiles.insert("bass.dsp");
+        sched.prepareEdit(next, {});
+        if (staged.load(path, &next))
+            sched.adopt(next, plan, why);
+    };
+
+    if (!loader.load(path, &sched))
+        fail("growth across an edit: the piece does not load");
+    else
+    {
+        const int ch = sched.instrument("pad")->channel;
+
+        sched.start();
+        for (double t = 0; t < 1.1; t += 0.05)
+        {
+            sched.stepTransport(0.05);
+            drainSynth();
+        }
+
+        const bool grew = sched.grownText(ch, text);
+
+        sched.setInstrumentLoader([] (const thcInstrument &, std::string &no)
+                                  { no = "refused"; return false; });
+        edit();
+
+        const bool kept = sched.grownText(ch, text);
+
+        sched.setInstrumentLoader(nullptr);
+        edit();
+
+        if (!grew || !kept || sched.grownText(ch, text))
+            fail(std::string("growth across an edit: ") +
+                 (!grew ? "nothing grew" :
+                  !kept ? "a refused reload forgot what grew" :
+                          "an applied reload kept what grew on the old graph"));
+    }
+
+    clearChannels(synth);
+    std::remove(path.c_str());
+}
+
 static void
 checkGrowDepth (const std::map<std::string, thcPlugin *> &plugins,
                 thSynth *synth)
@@ -18423,6 +18500,7 @@ main (int argc, char *argv[])
         checkGrowToward(plugins, &synth);
         checkGrowDepth(plugins, &synth);
         checkGrowQueue(plugins, &synth);
+        checkGrowthAcrossEdit(plugins, &synth);
         checkInlineGraph(plugins, &synth);
         checkOneErrorEach(plugins, &synth);
         checkColony(plugins, &synth, genFile);
