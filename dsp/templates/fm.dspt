@@ -1,20 +1,21 @@
-# FM -- a DX7 operator, for a patch to wire six of into an algorithm
+# FM -- an operator of a six-operator FM synth, for a patch to wire six
+# of into an algorithm
 # (docs/DSP_FORMAT.md, "Libraries").
 #
 #   use "fm";
-#   node op2 dxop knobs "o2" { note = ionode->note; trigger = ionode->trigger;
+#   node op2 fmoperator knobs "o2" { note = ionode->note; trigger = ionode->trigger;
 #                              velocity = ionode->velocity; freq = freq->out;
 #                              ratescale = @ratescale; op = "Op 2";
 #                              mod = 0; index = 0; feedback = 0; };
-#   node op1 dxop knobs "o1" { ...; mod = op2->out; index = 8; ... };
+#   node op1 fmoperator knobs "o1" { ...; mod = op2->out; index = 8; ... };
 #
 # Each use's knobs are its own, named after its prefix -- `@o1ratio',
 # `@o1r1' -- and headed by `op'. The algorithm is the wiring: which ops'
 # `out' go into which `mod', which are heard.
 
-template dxop {
-    description "A DX7 operator: a sine at a ratio of the note, phase-modulated by `mod', under an env::dx of four rates and four levels, at an output level in the envelope's own decibels and a velocity sensitivity, as on the hardware.";
-    tags "fm, dx7, operator, keys";
+template fmoperator {
+    description "An FM operator: a sine at a ratio of the note, phase-modulated by `mod', under an envelope of four rates and four levels, at an output level in the envelope's own decibels and a velocity sensitivity.";
+    tags "fm, operator, keys";
 
     @note;
     @trigger;
@@ -26,7 +27,7 @@ template dxop {
     @index;
     @index.description = "How far `mod' swings the phase, radians at full scale";
     @feedback;
-    @feedback.description = "The op on itself, 0 for none";
+    @feedback.description = "The op on itself, radians, 0 for none and 1 at most; a 0..7 knob is `@feedback / 7'";
     @ratescale;
     @op = "Op";
     @op.description = "The heading its knobs are under";

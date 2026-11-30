@@ -154,7 +154,7 @@ want, and a surprise in a section of two players. Bind one to split them:
 parameter's declaration, its label and range; one the patch declares is
 the patch's own. dspcheck notes each knob uses share.
 
-**A use's own knobs.** `node op1 dxop knobs "o1" { ... };` names every
+**A use's own knobs.** `node op1 fmoperator knobs "o1" { ... };` names every
 knob the use leaves unbound after its prefix -- `@o1ratio`, `@o1level` --
 each the template's knob under that name, merged with whatever lines the
 patch has for it. Six uses of one operator, six sets of knobs. A prefix

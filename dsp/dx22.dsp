@@ -13,7 +13,7 @@
 # Velocity sensitivity, 0 to 7, takes up to 25 dB off an op played
 # softly; on a modulator that is a duller note rather than a quieter one.
 #
-# THE WIRING IS THE ALGORITHM. Each op is the fm library's dxop
+# THE WIRING IS THE ALGORITHM. Each op is the fm library's fmoperator
 # (dsp/templates/fm.dspt), an osc::fmop, and a modulator's
 # output, through its envelope and level, is summed onto the `mod' of the
 # op it feeds; the sum is scaled so a modulator at 99 swings the phase by
@@ -137,7 +137,7 @@ node freq misc::midi2freq {
     note = ionode->note;
 };
 
-node op6 dxop knobs "o6" {
+node op6 fmoperator knobs "o6" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
@@ -149,7 +149,7 @@ node op6 dxop knobs "o6" {
     feedback = @feedback / 7;
 };
 
-node op5 dxop knobs "o5" {
+node op5 fmoperator knobs "o5" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
@@ -161,7 +161,7 @@ node op5 dxop knobs "o5" {
     feedback = 0;
 };
 
-node op4 dxop knobs "o4" {
+node op4 fmoperator knobs "o4" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
@@ -173,7 +173,7 @@ node op4 dxop knobs "o4" {
     feedback = 0;
 };
 
-node op3 dxop knobs "o3" {
+node op3 fmoperator knobs "o3" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
@@ -185,7 +185,7 @@ node op3 dxop knobs "o3" {
     feedback = 0;
 };
 
-node op2 dxop knobs "o2" {
+node op2 fmoperator knobs "o2" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
@@ -197,7 +197,7 @@ node op2 dxop knobs "o2" {
     feedback = 0;
 };
 
-node op1 dxop knobs "o1" {
+node op1 fmoperator knobs "o1" {
     note = ionode->note;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
