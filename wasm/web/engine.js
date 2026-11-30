@@ -73,11 +73,11 @@ export function asks (M)
 }
 
 /* The growth steps asked of this instance that it can grow now, each with
- * its answer, in the order asked: none before this instance has installed
- * as many libraries as the asker had (tw_libraries), or a step asked just
- * after an edit would read its graph without the templates the edit
- * brought; a step from a worklet of another build, which says no count,
- * at once. `waiting' keeps the rest.
+ * its answer, in the order asked, against the libraries the asker had
+ * (tw_libraries, tw_grow_at): none before this instance has installed as
+ * many, or a step asked just after an edit would read its graph without
+ * the templates the edit brought; a step from a worklet of another build,
+ * which says no count, at once. `waiting' keeps the rest.
  */
 export function growReady (M, waiting)
 {
@@ -89,9 +89,10 @@ export function growReady (M, waiting)
         const a = JSON.parse(waiting.shift());
 
         out.push({ ticket: a.ticket,
-                   ...JSON.parse(M.ccall('tw_grow', 'string',
-                       ['string', 'string', 'number', 'string', 'number'],
-                       [a.text, a.base, a.choice, a.kinds, a.want])) });
+                   ...JSON.parse(M.ccall('tw_grow_at', 'string',
+                       ['number', 'string', 'string', 'number', 'string', 'number'],
+                       [a.libraries ?? M._tw_libraries(), a.text, a.base, a.choice,
+                        a.kinds, a.want])) });
     }
 
     return out;

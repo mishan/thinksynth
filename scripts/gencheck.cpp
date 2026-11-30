@@ -7426,8 +7426,9 @@ checkGrowQueue (const std::map<std::string, thcPlugin *> &plugins,
     std::remove(path.c_str());
 }
 
-/* An edit that reloads an instrument forgets what grew on its graph; one
-   whose reload is refused leaves the graph, and what grew on it, playing. */
+/* An edit that reloads an instrument forgets what grew on its graph, and
+   so does one whose new graph goes on and comes off again; one whose
+   reload is refused leaves the graph, and what grew on it, playing. */
 static void
 checkGrowthAcrossEdit (const std::map<std::string, thcPlugin *> &plugins,
                        thSynth *synth)
@@ -7492,11 +7493,29 @@ checkGrowthAcrossEdit (const std::map<std::string, thcPlugin *> &plugins,
         sched.setInstrumentLoader(nullptr);
         edit();
 
-        if (!grew || !kept || sched.grownText(ch, text))
+        const bool forgot = !sched.grownText(ch, text);
+
+        /* Grown again, then a reload whose graph goes on and comes off
+           when its effect is refused. */
+        for (double t = 0; t < 1.1; t += 0.05)
+        {
+            sched.stepTransport(0.05);
+            drainSynth();
+        }
+
+        const bool regrew = sched.grownText(ch, text);
+
+        sched.setEffectLoader([] (int, const std::string &, int, std::string &no)
+                              { no = "refused"; return false; });
+        edit();
+
+        if (!grew || !kept || !forgot || !regrew || sched.grownText(ch, text))
             fail(std::string("growth across an edit: ") +
                  (!grew ? "nothing grew" :
                   !kept ? "a refused reload forgot what grew" :
-                          "an applied reload kept what grew on the old graph"));
+                  !forgot ? "an applied reload kept what grew on the old graph" :
+                  !regrew ? "nothing grew after the reload" :
+                            "a reload taken off again kept what grew on the old graph"));
     }
 
     clearChannels(synth);
