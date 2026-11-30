@@ -2774,6 +2774,16 @@ knobEditsSayOnly (const string &plugins)
         texts.push_back("name \"t\";\n" + op + string(uses) +
                         "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
                         "io ionode;\n");
+    {
+        string spaced = op;
+
+        for (size_t at = 0; (at = spaced.find("@level.", at)) != string::npos; at += 8)
+            spaced.insert(at + 6, " ");
+        texts.push_back("name \"t\";\n" + spaced +
+                        "node a lv { };\nnode b op knobs \"b\" { name = \"B\"; };\n"
+                        "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
+                        "io ionode;\n");
+    }
 
     int written = 0, wrong = 0;
     string example;

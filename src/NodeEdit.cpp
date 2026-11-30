@@ -1452,7 +1452,11 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
                 for (const string &line : knobLines(vector<string>(1, block), t[1].text, *knob))
                     given.push_back(line);
         }
-    for (const string &line : given)
+    for (string line : given)
+    {
+        line.erase(std::remove_if(line.begin(), line.end(),
+                                  [](char c) { return c == ' ' || c == '\t'; }),
+                   line.end());
         for (const char *field : { ".label", ".group" })
         {
             const string head = "@" + *knob + field;
@@ -1467,6 +1471,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
                 cleared->count(field) && !findDecl(lines, head, at, from, to))
                 work.insert(patchLineAt(work), head + " = \"\";\n");
         }
+    }
 
     /* A field line the edit wrote that says what a template's declaration
        says is left to the template, so writing a knob's own metadata back
