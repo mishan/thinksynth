@@ -93,10 +93,38 @@ is not an array, and `@x[]`: a control has no elements. A size is a whole
 number from 1 to 64. A template's arrays are its own, whatever the patch
 names its arrays, and a use of a template is not an array.
 
+What differs between elements by more than the index is a list, one entry an
+element, and the sum of an expression over every element is `sum(...)`:
+
+```
+node wheel[3] osc::simple {
+    freq = freq->out * [1, 2, 3.01];   # wheel[0] reads (1), wheel[1] (2) ...
+    amp = [@low, @mid, 0.5];           # a lone @control, or a string, bare
+};
+
+node mix math::mul {
+    in0 = sum(wheel[]->out * [0.5, 0.3, 0.2]);   # one term an element
+    in1 = 1;
+};
+```
+
+A list is read in an array node's block, in a `[]` line of the io node, and
+inside `sum`, as its element's entry in parentheses; it has as many entries as
+what it is read in has elements. Its entries are split at commas outside
+parentheses, so `[min(a, b), 1]` is two. `sum(E)` is `((E0) + (E1) + ...)`,
+each term E with its `[]` the term's index, so a `[]` inside a sum is the sum's
+and not an enclosing array's, and a sum in the io node does not make its line
+one per channel. A sum has as many terms as the arrays it reads with `name[]`
+have elements, which must agree, or as its lists have entries where it reads
+no array. Refused: a list anywhere else, of another length, or inside another
+list; an empty entry; a sum with nothing to count, or inside another sum.
+
 The elements share their block, so the editor treats them as one: a value
 edited on `tone[1]` is written in the block and changes both, and rewiring or
 removing one element alone is refused. The same holds for a line `[]` writes
-in the io node.
+in the io node. An element's entry of a list is its own: a value edited on
+`wheel[1]` changes that entry and nothing else, where the list is the whole
+line; a list inside arithmetic is edited in the text.
 
 ### Templates
 

@@ -697,6 +697,92 @@ int main (int argc, char **argv)
                  both + why);
     }
 
+    /* ---- lists ------------------------------------------------------------- */
+
+    /* An element's entry is its own: edited alone, the list's layout and
+       comments kept, and not a line others share. A list inside arithmetic,
+       or an entry that is no number, is refused untouched. */
+    {
+        const string text =
+            "name \"lists\";\n"
+            "@a1 = 0.3;\n"
+            "node ionode {\n    channels = 1;\n    out0 = sum(osc[]->out);\n"
+            "    play = 1;\n};\n"
+            "node osc[3] osc::simple {\n"
+            "    freq = [110,   # low\n"
+            "            220,   # mid\n"
+            "            330];  # high\n"
+            "    amp = 0.5 * [1, 2, 3];\n"
+            "    phase = [@a1, 0, 0];\n"
+            "    waveform = 1;\n};\n"
+            "io ionode;\n";
+        string edited = text, why;
+        const string want =
+            "name \"lists\";\n"
+            "@a1 = 0.3;\n"
+            "node ionode {\n    channels = 1;\n    out0 = sum(osc[]->out);\n"
+            "    play = 1;\n};\n"
+            "node osc[3] osc::simple {\n"
+            "    freq = [110,   # low\n"
+            "            220,   # mid\n"
+            "            440];  # high\n"
+            "    amp = 0.5 * [1, 2, 3];\n"
+            "    phase = [@a1, 0, 0];\n"
+            "    waveform = 1;\n};\n"
+            "io ionode;\n";
+
+        okOrFail(NodeEdit::Text::setValue(edited, "osc[2]", "freq", 440, why) ==
+                     NodeEdit::OK && edited == want,
+                 "an element's entry of a list is edited alone, the list as it "
+                 "was laid out", edited + why);
+
+        okOrFail(!NodeEdit::Text::shared(text, "osc[1]", "freq") &&
+                 NodeEdit::Text::shared(text, "osc[1]", "waveform") &&
+                 NodeEdit::Text::shared(text, "osc[1]", "amp") &&
+                 !NodeEdit::Text::shared(text, "ionode", "channels"),
+                 "a list's entry is no line others share; a block's line, a list "
+                 "in arithmetic and a channel count beside only a sum's `[]' are "
+                 "as before", "");
+
+        string a = text, b = text;
+
+        /* Moved away and back, an entry is written as it was spelled. */
+        {
+            const string spelled = "name \"spelled\";\n"
+                "node ionode {\n    channels = 1;\n    out0 = e[0]->out;\n"
+                "    play = 1;\n};\n"
+                "node e[2] env::ad {\n    a = [0.50 ms, 2 ms];\n};\n"
+                "io ionode;\n";
+            string moved = spelled;
+            double was = 0;
+
+            if (writeFile(scratch, spelled))
+            {
+                thSynthTree *tree = synth.parseTree(scratch);
+                thNode *e0 = tree ? tree->findNode("e[0]") : NULL;
+                thArg *arg = e0 ? e0->getArg("a") : NULL;
+
+                was = arg ? (*arg)[0] : 0;
+                delete tree;
+            }
+
+            okOrFail(was > 0 &&
+                     NodeEdit::Text::setValue(moved, "e[0]", "a", was * 2, why) ==
+                         NodeEdit::OK && moved != spelled &&
+                     NodeEdit::Text::setValue(moved, "e[0]", "a", was, spelled, why) ==
+                         NodeEdit::OK && moved == spelled,
+                     "an entry moved away and back is spelled as it was saved",
+                     moved + why);
+        }
+
+        okOrFail(NodeEdit::Text::setValue(a, "osc[0]", "amp", 2, why) ==
+                     NodeEdit::REFUSED && a == text &&
+                 NodeEdit::Text::setValue(b, "osc[0]", "phase", 0.5, why) ==
+                     NodeEdit::NOT_A_VALUE && b == text,
+                 "a list in arithmetic, and an entry that is a control, are "
+                 "refused untouched", why);
+    }
+
     /* ---- a loop in a graph ------------------------------------------------ */
 
     /* Only a graph with a way round runs a sample at a time: a voice that

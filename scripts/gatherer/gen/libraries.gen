@@ -1,5 +1,6 @@
 # A fixture for gatherercheck: a piece whose instrument's graph uses a
-# library, and an inline graph that uses another.
+# library, an inline graph that uses another, and a graph naming its
+# samples in a list.
 
 instrument a { dsp "uselib.dsp"; };
 
@@ -9,3 +10,5 @@ instrument b { dsp {
     node ionode { channels = 1; out0 = v->o; play = 1; };
     io ionode;
 }; };
+
+instrument c { dsp "listed.dsp"; };
