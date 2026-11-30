@@ -197,6 +197,7 @@ export async function createSynth (ctx, { windowlen = 128,
     let earId = 0;
     const sounds = new Map();
     const libraries = new Map();    /* templates/NAME.dspt -> text       */
+    let libraryRev = 0;
     const asking = new Map();       /* id -> { key, waiters }            */
     const outFor = new Map();       /* key -> id                         */
     const answers = new Map();      /* key -> answer, the latest few     */
@@ -284,7 +285,9 @@ export async function createSynth (ctx, { windowlen = 128,
         delete a.ticket;
         delete a.texts;
 
-        const key = kind + JSON.stringify(a);
+        /* An answer heard with another version of a library is not this
+           one's, cached or still out. */
+        const key = kind + libraryRev + JSON.stringify(a);
         const known = answers.get(key);
 
         if (known !== undefined)
@@ -519,6 +522,18 @@ export async function createSynth (ctx, { windowlen = 128,
 
     const info = await isReady;
 
+    /* A library, to the workers that read graphs as well as the worklet:
+       a graph that uses one does not parse without it. */
+    const library = (name, text) =>
+    {
+        if (!name.startsWith('templates/') || libraries.get(name) === text)
+            return;
+
+        libraries.set(name, text);
+        libraryRev++;
+        ear?.postMessage({ type: 'instrument', name, text });
+    };
+
     earStart = () =>
     {
         const forEar = bytes.slice(0);
@@ -568,12 +583,7 @@ export async function createSynth (ctx, { windowlen = 128,
            uses one does not parse without it. */
         instrument: (name, text) =>
         {
-            if (name.startsWith('templates/'))
-            {
-                libraries.set(name, text);
-                ear?.postMessage({ type: 'instrument', name, text });
-            }
-
+            library(name, text);
             post({ type: 'instrument', name, text });
         },
 
@@ -1018,7 +1028,12 @@ export async function createSynth (ctx, { windowlen = 128,
            piece playing is thcGenDiff's rule; `onEdited' hears what the
            piece is afterwards. */
         edit: (at, text, files = {}, tie = 0) =>
-            post({ type: 'edit', at, text, files, tie }),
+        {
+            for (const [name, t] of Object.entries(files))
+                library(name, t);
+
+            post({ type: 'edit', at, text, files, tie });
+        },
 
         /* A key at a transport time: pressed when `on', into the piece or
            onto the channel as the piece stands when it applies, dropped in

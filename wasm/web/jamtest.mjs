@@ -1604,6 +1604,84 @@ async function pasteTogether (pages)
     await A.page.evaluate(() => window.jam.stop());
 }
 
+/* A library the room edits: the Apply hands the new text to the page's
+ * workers as well as its worklet, so Evolve toward an instrument written
+ * against the edit hears it rather than refusing it against the library
+ * as shipped. */
+async function libraryApplied (pages)
+{
+    const [A] = pages;
+
+    await enter(pages, 'jamlibrary', FREE_PIECE);
+
+    const name = await A.page.evaluate(() => window.jam.piece());
+    const pieceOf = (op) =>
+        'name "edited";\n' +
+        'instrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = op->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n}; };\n' +
+        'instrument pad { dsp {\n' +
+        'node ionode { channels = 1; out0 = osc->out; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        'node osc osc::simple { freq = freq->out; amp = ionode->velocity; };\n' +
+        '}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.5 s;\n' +
+        '    prob = 1; }; sink { instrument = pad; }; };\n';
+    const applied = async (op, before) =>
+    {
+        await A.page.evaluate(([n, t, lib]) =>
+        {
+            if (lib)
+                window.jam.setFile('templates/fm.dspt', window.jam.file('templates/fm.dspt')
+                    .replace('template fmoperator', 'template edited'));
+            window.jam.setFile(n, t);
+            window.jam.apply();
+        }, [name, pieceOf(op), op === 'edited']);
+        await A.page.waitForFunction((n) => window.jam.edits() > n,
+                                     before, { timeout: 20000 }).catch(() => {});
+    };
+
+    /* The shipped library, brought in by the first Apply; its edit, by the
+       second. */
+    await applied('fmoperator', await A.page.evaluate(() => window.jam.edits()));
+    await applied('edited', await A.page.evaluate(() => window.jam.edits()));
+
+    await A.page.evaluate(() =>
+    {
+        const set = (id, v) =>
+        {
+            document.getElementById(id).value = v;
+            document.getElementById(id).dispatchEvent(new Event('change'));
+        };
+
+        set('evolvewhat', 'pad');
+        set('evolvetoward', 'fm');
+        document.getElementById('evolvego').click();
+    });
+    await A.page.waitForFunction(
+        () => /dB|found nothing|failed|could not|does not/.test(
+            document.getElementById('evolvestate').textContent),
+        null, { timeout: 120000 }).catch(() => {});
+
+    const state = await A.page.textContent('#evolvestate');
+
+    await A.page.evaluate(() => document.getElementById('evolvestop').click());
+
+    if (/dB/.test(state) && !/does not|could not|failed/.test(state))
+        ok('Evolve toward an instrument written against the room\'s edit of ' +
+           'a library hears it');
+    else
+        fail(`Evolve toward an instrument on an edited library: ${state}`);
+
+    await A.page.evaluate(() => window.jam.stop());
+}
+
 /* Ctrl+Z in the room's code editor takes back one's own typing and not a
  * peer's that came after it. */
 async function undoOwnEdits (pages)
@@ -3785,6 +3863,7 @@ try
     await switchTogether(pages, browsers[0]);
     await sectionsTogether(pages, browsers[0]);
     await pasteTogether(pages);
+    await libraryApplied(pages);
     await undoOwnEdits(pages);
     await undoTogether(pages);
     await undoRefused(pages);
