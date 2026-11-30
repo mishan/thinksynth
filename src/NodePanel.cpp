@@ -71,7 +71,8 @@ static bool offered (const NodeGraph::Param &p)
    offered. */
 static bool ofUse (const NodeGraph::Box *b)
 {
-    return b->name.find('.') != string::npos && b->name.find('#') == string::npos;
+    return !b->isExpr && !b->isProbe && !b->isControl &&
+           b->name.find('.') != string::npos;
 }
 
 bool NodePanel::settable (const NodeGraph *graph, int box)
@@ -369,8 +370,12 @@ bool NodePanel::build (thPanel &out) const
 
     /* A probe and an expression have no name of their own in the text. */
     if (text_ != NULL && !b->isProbe && !b->isExpr)
-        build.add(textRow(NAME_ROW, "Name",
-                          b->isControl ? b->ctlArg : b->name), "", "");
+    {
+        thPanelRow name = textRow(NAME_ROW, "Name", b->isControl ? b->ctlArg : b->name);
+
+        name.editable = name.editable && !ofUse(b);
+        build.add(name, "", "");
+    }
 
     /* The arithmetic an arg is written as, in the file's own spelling:
        the box's rendering folds constants, and entering it untouched would
@@ -462,7 +467,7 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
 
     if (row == NAME_ROW)
     {
-        if (text_ == NULL || b->isProbe || b->isExpr)
+        if (text_ == NULL || b->isProbe || b->isExpr || ofUse(b))
             return thPanelResult::refuse("no name to change here");
 
         out.kind = thPanelEdit::NODE_RENAME;
