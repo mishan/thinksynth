@@ -52,6 +52,51 @@ const NOWHERE = {
     log: () => {},
 };
 
+/* The requests a module's scheduler made and the libraries its applied
+ * edits installed, as messages for the workers, in the order they
+ * happened: a request after an edit is heard against its library, one
+ * before against the old.
+ */
+export function asks (M)
+{
+    const out = [];
+
+    for (const [type, next] of [['grow', M._tw_grow_next], ['hear', M._tw_ear_next],
+                                ['graft', M._tw_graft_next],
+                                ['library', M._tw_library_next]])
+        for (let ask; (ask = M.UTF8ToString(next())); )
+            out.push({ seq: M._tw_ask_seq(), type, ask });
+
+    return out.sort((a, b) => a.seq - b.seq)
+        .map(({ type, ask }) => type === 'library' ? { type, ...JSON.parse(ask) }
+                                                   : { type, ask });
+}
+
+/* The growth steps asked of this instance that it can grow now, each with
+ * its answer, in the order asked: none before this instance has installed
+ * as many libraries as the asker had (tw_libraries), or a step asked just
+ * after an edit would read its graph without the templates the edit
+ * brought; a step from a worklet of another build, which says no count,
+ * at once. `waiting' keeps the rest.
+ */
+export function growReady (M, waiting)
+{
+    const out = [];
+
+    while (waiting.length > 0 &&
+           (JSON.parse(waiting[0]).libraries ?? 0) <= M._tw_libraries())
+    {
+        const a = JSON.parse(waiting.shift());
+
+        out.push({ ticket: a.ticket,
+                   ...JSON.parse(M.ccall('tw_grow', 'string',
+                       ['string', 'string', 'number', 'string', 'number'],
+                       [a.text, a.base, a.choice, a.kinds, a.want])) });
+    }
+
+    return out;
+}
+
 /* True if the message was one of these, false if it is somebody else's --
  * `start' and `ping' are the worklet's own, and the mirror has `align' and
  * `step'. A caller that gets false has a message this does not know about,

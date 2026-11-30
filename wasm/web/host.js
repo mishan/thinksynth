@@ -196,6 +196,8 @@ export async function createSynth (ctx, { windowlen = 128,
     let earDead = false;
     let earId = 0;
     const sounds = new Map();
+    const libraries = new Map();    /* templates/NAME.dspt -> text       */
+    let libraryRev = 0;
     const asking = new Map();       /* id -> { key, waiters }            */
     const outFor = new Map();       /* key -> id                         */
     const answers = new Map();      /* key -> answer, the latest few     */
@@ -266,6 +268,9 @@ export async function createSynth (ctx, { windowlen = 128,
 
             for (const [name, bytes] of sounds)
                 ear.postMessage({ type: 'sample', name, bytes });
+
+            for (const [name, text] of libraries)
+                ear.postMessage({ type: 'instrument', name, text });
         }
 
         if (ear === null || earDead)
@@ -280,7 +285,9 @@ export async function createSynth (ctx, { windowlen = 128,
         delete a.ticket;
         delete a.texts;
 
-        const key = kind + JSON.stringify(a);
+        /* An answer heard with another version of a library is not this
+           one's, cached or still out. */
+        const key = kind + libraryRev + JSON.stringify(a);
         const known = answers.get(key);
 
         if (known !== undefined)
@@ -467,6 +474,11 @@ export async function createSynth (ctx, { windowlen = 128,
             case 'edited':
                 onEdited(m);
                 break;
+            /* A library an applied edit installed, among the requests in
+               the order the worklet made them. */
+            case 'library':
+                library(m.name, m.text);
+                break;
             case 'recorded':
                 onRecorded(m);
                 break;
@@ -515,6 +527,18 @@ export async function createSynth (ctx, { windowlen = 128,
 
     const info = await isReady;
 
+    /* A library, to the workers that read graphs as well as the worklet:
+       a graph that uses one does not parse without it. */
+    const library = (name, text) =>
+    {
+        if (!name.startsWith('templates/') || libraries.get(name) === text)
+            return;
+
+        libraries.set(name, text);
+        libraryRev++;
+        ear?.postMessage({ type: 'instrument', name, text });
+    };
+
     earStart = () =>
     {
         const forEar = bytes.slice(0);
@@ -560,7 +584,13 @@ export async function createSynth (ctx, { windowlen = 128,
 
         /* A .dsp under the name a piece's `instrument { dsp = ... }' will
            ask for. A worklet cannot fetch, so the page hands these over. */
-        instrument: (name, text) => post({ type: 'instrument', name, text }),
+        /* A library too, to the workers that read graphs: a graph that
+           uses one does not parse without it. */
+        instrument: (name, text) =>
+        {
+            library(name, text);
+            post({ type: 'instrument', name, text });
+        },
 
         /* One of the shipped pieces, under the name the menu lists it by.
            Nothing plays from these -- a piece is played by handing its text
@@ -862,7 +892,9 @@ export async function createSynth (ctx, { windowlen = 128,
                    a kit, a pack -- sounds of nothing without it. */
                 w.postMessage({ windowlen: info.windowlen,
                                 sampleRate: info.sampleRate, spec, sound,
-                                sounds: [...sounds], ...message }, transfer);
+                                sounds: [...sounds],
+                                libraries: [...libraries], ...message },
+                               transfer);
                 started.push(w);
             };
 
@@ -1001,7 +1033,9 @@ export async function createSynth (ctx, { windowlen = 128,
            piece playing is thcGenDiff's rule; `onEdited' hears what the
            piece is afterwards. */
         edit: (at, text, files = {}, tie = 0) =>
-            post({ type: 'edit', at, text, files, tie }),
+        {
+            post({ type: 'edit', at, text, files, tie });
+        },
 
         /* A key at a transport time: pressed when `on', into the piece or
            onto the channel as the piece stands when it applies, dropped in

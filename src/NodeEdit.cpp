@@ -1275,6 +1275,59 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     for (const string &b : libraryBlocks(source))
         declared.push_back(b);
 
+    /* The knob's lines as its template gives them: a use's prefix and
+       strings applied, `@level.group = @op;' spelled `@alevel.group =
+       "Op A";'. */
+    thTemplateKnob src;
+    vector<string> theirs;
+
+    if (knob != NULL && !from.empty())
+    {
+        vector<thLexToken> t;
+        std::map<string, thTemplateKnob> all;
+
+        if (thLexString(source, t) && thTemplateKnobSources(t, all) && all.count(*knob))
+            src = all[*knob];
+
+        /* Each field from the first parameter giving it, as the knob's one
+           declaration takes it. */
+        std::set<string> have;
+
+        for (const thTemplateKnob &s : src.from.empty() ? vector<thTemplateKnob>(1, src)
+                                                        : src.from)
+        {
+            const string param = s.param.empty() ? *knob : s.param;
+
+            for (string line : knobLines(declared, s.templ.empty() ? from : s.templ, param))
+            {
+                line = "@" + *knob + line.substr(line.find(param) + param.size());
+
+                /* `= @op', however spaced, is the use's string. */
+                const size_t eq = line.find('=');
+                const size_t at = eq == string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
+
+                if (at != string::npos && line[at] == '@')
+                {
+                    size_t end = at + 1;
+
+                    while (end < line.size() && isWordChar(line[end]))
+                        end++;
+
+                    const auto str = s.strings.find(line.substr(at + 1, end - at - 1));
+
+                    if (str != s.strings.end())
+                        line.replace(at, end - at, "\"" + str->second + "\"");
+                }
+
+                vector<thLexToken> lt;
+
+                thLexString(line, lt);
+                if (have.insert(lt.size() > 4 && lt[2].text == "." ? lt[3].text : "").second)
+                    theirs.push_back(line);
+            }
+        }
+    }
+
     /* A knob the patch has a value line for: the template's fields the
        patch has none of copied in beside it first, so the edit writes them
        as the template spells them (`5 ms', not folded) and the ones it
@@ -1294,7 +1347,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             const string indent = leadingSpaceOf(lines[value]);
             vector<string> fields;
 
-            for (const string &line : knobLines(declared, from, *knob))
+            for (const string &line : theirs)
             {
                 vector<thLexToken> lt;
 
@@ -1314,10 +1367,26 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     }
 
     NodeEdit::Result r = edit(work);
+    bool first = false;
 
     if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty() && copied.empty())
     {
-        copied = knobLines(declared, from, *knob);
+        /* A field the patch gives already is its own. */
+        vector<string> lines;
+        bool nl;
+        size_t ln;
+        string::size_type f, t;
+
+        splitLines(work, lines, nl);
+        for (const string &line : theirs)
+        {
+            vector<thLexToken> lt;
+
+            if (!thLexString(line, lt) || lt.size() <= 4 || lt[2].text != "." ||
+                !findDecl(lines, "@" + *knob + "." + lt[3].text, ln, f, t))
+                copied.push_back(line);
+        }
+        first = true;
 
         string decl;
 
@@ -1326,6 +1395,20 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
         if (!decl.empty())
         {
             size_t at = patchLineAt(work);
+
+            /* Above the patch's own fields, which a value line after them
+               would reset. */
+            for (size_t b = 0, e; b < at; b = e + 1)
+            {
+                e = std::min(work.find('\n', b), work.size());
+                string head = codeOf(work.substr(b, e - b));
+
+                head.erase(std::remove_if(head.begin(), head.end(),
+                                          [](char c) { return c == ' ' || c == '\t'; }),
+                           head.end());
+                if (head.compare(0, knob->size() + 2, "@" + *knob + ".") == 0)
+                    at = b;
+            }
 
             if (at == work.size() && !work.empty() && work.back() != '\n')
             {
@@ -1337,9 +1420,14 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
         }
     }
 
+    /* A knob a bare binding declared is the patch's once the edit writes
+       its first value line, and keeps every field: a value line stops the
+       parameter declaring it. */
+    const bool owned = first && src.bound;
+
     /* The patch keeps of a knob's copied lines only what the edit changed:
        a field it did not touch stays the template's. */
-    for (const string &line : copied)
+    for (const string &line : owned ? vector<string>() : copied)
     {
         const size_t at = work.find(line + "\n");
 
@@ -1352,7 +1440,10 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
        back. */
     vector<string> given;
 
-    if (knob != NULL && !from.empty())
+    /* A renamed knob's lines are its template's, with the use's strings. */
+    if (knob != NULL && !from.empty() && src.param != *knob && !src.param.empty())
+        given = theirs;
+    else if (knob != NULL && !from.empty())
         for (const string &block : declared)
         {
             vector<thLexToken> t;
@@ -1361,7 +1452,11 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
                 for (const string &line : knobLines(vector<string>(1, block), t[1].text, *knob))
                     given.push_back(line);
         }
-    for (const string &line : given)
+    for (string line : given)
+    {
+        line.erase(std::remove_if(line.begin(), line.end(),
+                                  [](char c) { return c == ' ' || c == '\t'; }),
+                   line.end());
         for (const char *field : { ".label", ".group" })
         {
             const string head = "@" + *knob + field;
@@ -1376,6 +1471,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
                 cleared->count(field) && !findDecl(lines, head, at, from, to))
                 work.insert(patchLineAt(work), head + " = \"\";\n");
         }
+    }
 
     /* A field line the edit wrote that says what a template's declaration
        says is left to the template, so writing a knob's own metadata back
@@ -1402,7 +1498,11 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             fieldSaid[said[3].text].insert(spelled(line));
     }
 
-    for (const string &line : given)
+    /* A renamed knob two uses share, or one the patch owns: which line
+       agrees with a template is not the patch's to drop. */
+    const bool twoUses = src.from.size() > 1 && src.param != *knob && !src.param.empty();
+
+    for (const string &line : owned || twoUses ? vector<string>() : given)
     {
         vector<thLexToken> said;
         vector<string> was, now;
@@ -2189,48 +2289,37 @@ static bool findDecl (const vector<string> &lines, const string &want,
 
         if (depth == 0)
         {
-            const string t = trim(code);
+            /* What stands before the `=', spaces or none: `@x .label' is
+               `@x.label'. */
+            const string::size_type eq = code.find('=');
+            string lhs;
 
-            if (t.compare(0, want.size(), want) == 0)
+            for (size_t k = 0; eq != string::npos && k < eq; k++)
+                if (code[k] != ' ' && code[k] != '\t')
+                    lhs += code[k];
+
+            if (eq != string::npos && lhs == want)
             {
-                string::size_type p = want.size();
+                const string::size_type semi = code.find(';', eq);
 
-                if (p >= t.size() || !isWordChar(t[p]))
-                {
-                    while (p < t.size() && (t[p] == ' ' || t[p] == '\t'))
-                        p++;
+                if (semi == string::npos)
+                    return false;
 
-                    if (p < t.size() && t[p] == '=')
-                    {
-                        /* back to an offset in the original line */
-                        const string::size_type base =
-                            code.find_first_not_of(" \t");
+                string::size_type s = code.find_first_not_of(" \t", eq + 1);
 
-                        const string::size_type eq = base + p;
-                        const string::size_type semi = code.find(';', eq);
+                if (s == string::npos || s > semi)
+                    return false;
 
-                        if (semi == string::npos)
-                            return false;
+                string::size_type e = semi;
 
-                        string::size_type s =
-                            code.find_first_not_of(" \t", eq + 1);
+                while (e > s && (code[e - 1] == ' ' || code[e - 1] == '\t'))
+                    e--;
 
-                        if (s == string::npos || s > semi)
-                            return false;
+                line = i;
+                rhsFrom = s;
+                rhsTo = e;
 
-                        string::size_type e = semi;
-
-                        while (e > s &&
-                               (code[e - 1] == ' ' || code[e - 1] == '\t'))
-                            e--;
-
-                        line = i;
-                        rhsFrom = s;
-                        rhsTo = e;
-
-                        return true;
-                    }
-                }
+                return true;
             }
         }
 

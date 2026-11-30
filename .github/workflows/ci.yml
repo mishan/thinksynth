@@ -515,11 +515,11 @@ jobs:
       matrix:
         include:
           - shard: flock, edit, dspwrite
-            tests: -R '^(flockcheck|editcheck|dspwrite)$'
+            tests: -R '^(flockcheck|editcheck|dspwrite\.[0-3])$'
           - shard: pool, gencheck
             tests: -R '^(poolcheck|gencheck\.rest|gencheck\.presets)$'
           - shard: the rest
-            tests: -E '^(flockcheck|editcheck|dspwrite|poolcheck|gencheck\.rest|gencheck\.presets)$'
+            tests: -E '^(flockcheck|editcheck|dspwrite\.[0-3]|poolcheck|gencheck\.rest|gencheck\.presets)$'
 
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache

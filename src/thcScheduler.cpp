@@ -3731,7 +3731,12 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
 
         std::string err;
 
-        if (!same && !applyInstrument(n, err))
+        /* Whatever grew on its channel grew on the graph that is gone. */
+        if (same)
+            ;
+        else if (applyInstrument(n, err))
+            forgetGrowth(ni.channel);
+        else
         {
             why += "instrument '" + ni.name + "': " + err + "; ";
             ok = false;

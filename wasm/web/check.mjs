@@ -42,6 +42,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { renderDirect } from './render.mjs';
 import { usesOf } from './uses.js';
+import { asks, growReady } from './engine.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -740,6 +741,226 @@ for (const name of names)
     else
         process.stdout.write('ok    graft          bred by another instance, '
                              + 'answered at once or late: the same champion\n');
+}
+
+/* An edit carrying a library it is written against: the library goes in
+ * before its text is read, and one the edit is refused with is put back,
+ * so a refused edit changes nothing. */
+{
+    const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const named = (op) => fm.replace('template fmoperator', `template ${op}`);
+    const pieceOf = (op) =>
+        'instrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = op->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.5 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n';
+    const edit = (text, library) =>
+    {
+        if (library !== undefined)
+            M.ccall('tw_edit_file', null, ['string', 'string'],
+                    ['templates/fm.dspt', library]);
+
+        M.ccall('tw_edit', null, ['number', 'string', 'number'], [-1, text, 0]);
+        M._tw_render(256);
+    };
+
+    M._tw_create(RATE, 256, 128);
+    M._tw_silent();
+    M.ccall('tw_instrument', 'number', ['string', 'string'],
+            ['templates/fm.dspt', fm]);
+
+    const loaded = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+    M._tw_transport(0, 0, 0);       /* TW_START */
+    M._tw_render(256);
+    M._tw_edit_results_clear();
+
+    edit(pieceOf('edited'), named('edited'));
+    edit(pieceOf('nowhere'), named('other'));
+    edit(pieceOf('edited'));
+
+    const results = [...Array(M._tw_edit_result_count()).keys()]
+        .map((k) => M._tw_edit_result(k));
+
+    if (loaded && results.join() === '1,0,1')
+        process.stdout.write('ok    edit library   an edit applies against the library ' +
+                             'it carries, and one refused puts it back\n');
+    else
+        fail(`edit library: loaded ${loaded}, edits ${results.join()} ` +
+             '(want 1,0,1: against the library carried, refused, against the ' +
+             'library as it was)');
+}
+
+/* The libraries applied edits install reach the workers among the requests
+ * in the order they happened, and no other: every request a generation
+ * makes names the template of the library told last before it, edits on
+ * a generation's frame included, and a refused or a dropped edit's library
+ * is never told. */
+{
+    const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const named = (op) => fm.replace('template fmoperator', `template ${op}`);
+    const pieceOf = (op) =>
+        'instrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = vca->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n' +
+        'node vca mixer::mul { in0 = op->out; in1 = 1; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.25 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n' +
+        'chain g { stage s gen::graft { every = 0.25 s; population = 3;\n' +
+        '    depth = 2; kinds = "splice"; }; sink { instrument = fm; }; };\n';
+    const edit = (at, text, op) =>
+    {
+        M.ccall('tw_edit_file', null, ['string', 'string'],
+                ['templates/fm.dspt', named(op)]);
+        M.ccall('tw_edit', null, ['number', 'string', 'number'], [at, text, 0]);
+    };
+    const told = [];
+    let library = 'fmoperator', asked = 0, wrong = '';
+
+    M._tw_create(RATE, 256, 128);
+    M._tw_graft_mode(2);
+    M.ccall('tw_instrument', 'number', ['string', 'string'],
+            ['templates/fm.dspt', fm]);
+
+    const loaded = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+    M._tw_transport(0, 0, 0);       /* TW_START */
+    edit(0.5, pieceOf('first'), 'first');
+    edit(1, pieceOf('nowhere'), 'refused');
+    /* At the start of the quantum a generation asks in: the ask after it. */
+    edit((562 * 128 + 1) / RATE, pieceOf('second'), 'second');
+    edit(3.5, pieceOf('dropped'), 'dropped');
+
+    for (let done = 0; loaded && done < 6 * RATE; done += 128)
+    {
+        /* TW_REWIND at 2 s: the edit at 3.5 s, which the run would reach
+           again by its end, is dropped. */
+        if (done === 750 * 128)
+            M._tw_transport(done, 2, 0);
+        M._tw_render(128);
+
+        for (const m of asks(M))
+            if (m.type === 'library')
+                told.push(library = /template (\w+)/.exec(m.text)[1]);
+            else if (m.type === 'graft')
+            {
+                const a = JSON.parse(m.ask);
+                const uses = /node op (\w+)/.exec(a.base)?.[1];
+
+                M.ccall('tw_graft_answer', null,
+                        ['number', 'number', 'string', 'string', 'number', 'string'],
+                        [a.ticket, 0, '', '', 0, 'not bred here']);
+                asked++;
+                if (uses !== library && wrong === '')
+                    wrong = `a generation of ${uses} asked with ${library} told`;
+            }
+    }
+
+    if (loaded && asked > 0 && wrong === '' && told.join() === 'first,second')
+        process.stdout.write('ok    edit library   told among the requests in order, ' +
+                             'a refused or dropped edit\'s never\n');
+    else
+        fail(`edit library order: loaded ${loaded}, ${asked} asks, told ` +
+             `${told.join()} (want first,second)${wrong ? ', ' + wrong : ''}`);
+}
+
+/* The mirror grows the worklet's steps against the libraries the worklet
+ * had when it asked: a step asked just after an edit that renamed a
+ * template waits until the mirror, a tape batch behind, has taken the
+ * edit too, rather than read the new name against the old library. */
+{
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const pieceOf = (op) =>
+        'seed 11;\ninstrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = vca->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n' +
+        'node vca mixer::mul { in0 = op->out; in1 = 1; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.25 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n' +
+        'chain g { stage s gen::grow { every = 0.25 s; depth = 8;\n' +
+        '    shrink = 0; }; sink { instrument = fm; }; };\n';
+    const engine = async (mode) =>
+    {
+        const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+
+        M._tw_create(RATE, 256, 128);
+        M._tw_grow_mode(mode);
+        if (mode === 1)
+            M._tw_silent();
+        M.ccall('tw_instrument', 'number', ['string', 'string'],
+                ['templates/fm.dspt', fm]);
+
+        const ok = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+        M._tw_transport(0, 0, 0);       /* TW_START */
+        M.ccall('tw_edit_file', null, ['string', 'string'],
+                ['templates/fm.dspt',
+                 fm.replace('template fmoperator', 'template renamed')]);
+        M.ccall('tw_edit', null, ['number', 'string', 'number'],
+                [0.7, pieceOf('renamed'), 0]);
+
+        return ok ? M : null;
+    };
+    const worklet = await engine(2);
+    const mirror = await engine(1);
+    const waiting = [];
+    const why = [];
+    let after = 0, mframe = 0;
+
+    for (let done = 0; worklet !== null && mirror !== null && done < 3 * RATE;
+         done += 128)
+    {
+        worklet._tw_render(128);
+
+        for (let ask; (ask = worklet.UTF8ToString(worklet._tw_grow_next())); )
+        {
+            waiting.push(ask);
+            after += /node op renamed/.test(JSON.parse(ask).text);
+        }
+
+        /* The mirror a tape batch behind, about 85 ms. */
+        for (; mframe + 4096 <= done; mframe += 128)
+        {
+            mirror._tw_render(128);
+
+            for (const r of growReady(mirror, waiting))
+            {
+                if (r.why)
+                    why.push(r.why);
+                worklet.ccall('tw_grow_answer', null,
+                              ['number', 'string', 'string', 'string'],
+                              [r.ticket, r.grown, r.what, r.why]);
+            }
+        }
+    }
+
+    if (after > 0 && why.length === 0)
+        process.stdout.write('ok    edit library   the mirror grows a step against ' +
+                             'the libraries it was asked with\n');
+    else
+        fail(`edit library grow: ${after} steps asked after the edit, ` +
+             `${why.length} refused${why.length ? ': ' + why[0] : ''}`);
 }
 
 /* The ear in the browser: three instances as the page has them -- the

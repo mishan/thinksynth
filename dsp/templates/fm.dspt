@@ -1,0 +1,159 @@
+# FM -- an operator of a six-operator FM synth, for a patch to wire six
+# of into an algorithm
+# (docs/DSP_FORMAT.md, "Libraries").
+#
+#   use "fm";
+#   node op2 fmoperator knobs "o2" { note = ionode->note; trigger = ionode->trigger;
+#                              velocity = ionode->velocity; freq = freq->out;
+#                              ratescale = @ratescale; op = "Op 2";
+#                              mod = 0; index = 0; feedback = 0; };
+#   node op1 fmoperator knobs "o1" { ...; mod = op2->out; index = 8; ... };
+#
+# Each use's knobs are its own, named after its prefix -- `@o1ratio',
+# `@o1r1' -- and headed by `op'. The algorithm is the wiring: which ops'
+# `out' go into which `mod', which are heard.
+
+template fmoperator {
+    description "An FM operator: a sine at a ratio of the note, phase-modulated by `mod', under an envelope of four rates and four levels, at an output level in the envelope's own decibels and a velocity sensitivity.";
+    tags "fm, operator, keys";
+
+    @note;
+    @trigger;
+    @velocity;
+    @freq;
+    @freq.description = "The note's frequency, Hz";
+    @mod;
+    @mod.description = "What modulates the phase: other ops' out, summed, or 0";
+    @index;
+    @index.description = "How far `mod' swings the phase, radians at full scale";
+    @feedback;
+    @feedback.description = "The op on itself, radians, 0 for none and 1 at most; a 0..7 knob is `@feedback / 7'";
+    @ratescale;
+    @op = "Op";
+    @op.description = "The heading its knobs are under";
+
+    @ratio = 1;
+    @ratio.widget = 1;
+    @ratio.min = 0.5;
+    @ratio.max = 31;
+    @ratio.label = "Ratio";
+    @ratio.group = @op;
+
+    @det = 3;
+    @det.widget = 1;
+    @det.min = -50;
+    @det.max = 50;
+    @det.label = "Detune (cents)";
+    @det.group = @op;
+
+    @level = 99;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 99;
+    @level.step = 1;
+    @level.label = "Level";
+    @level.group = @op;
+
+    @vel = 2;
+    @vel.widget = 1;
+    @vel.min = 0;
+    @vel.max = 7;
+    @vel.step = 1;
+    @vel.label = "Velocity";
+    @vel.group = @op;
+
+    @r1 = 96;
+    @r1.widget = 1;
+    @r1.min = 0;
+    @r1.max = 99;
+    @r1.step = 1;
+    @r1.label = "Rate 1";
+    @r1.group = @op;
+
+    @r2 = 25;
+    @r2.widget = 1;
+    @r2.min = 0;
+    @r2.max = 99;
+    @r2.step = 1;
+    @r2.label = "Rate 2";
+    @r2.group = @op;
+
+    @r3 = 25;
+    @r3.widget = 1;
+    @r3.min = 0;
+    @r3.max = 99;
+    @r3.step = 1;
+    @r3.label = "Rate 3";
+    @r3.group = @op;
+
+    @r4 = 67;
+    @r4.widget = 1;
+    @r4.min = 0;
+    @r4.max = 99;
+    @r4.step = 1;
+    @r4.label = "Rate 4";
+    @r4.group = @op;
+
+    @l1 = 99;
+    @l1.widget = 1;
+    @l1.min = 0;
+    @l1.max = 99;
+    @l1.step = 1;
+    @l1.label = "Level 1";
+    @l1.group = @op;
+
+    @l2 = 75;
+    @l2.widget = 1;
+    @l2.min = 0;
+    @l2.max = 99;
+    @l2.step = 1;
+    @l2.label = "Level 2";
+    @l2.group = @op;
+
+    @l3 = 0;
+    @l3.widget = 1;
+    @l3.min = 0;
+    @l3.max = 99;
+    @l3.step = 1;
+    @l3.label = "Level 3";
+    @l3.group = @op;
+
+    @l4 = 0;
+    @l4.widget = 1;
+    @l4.min = 0;
+    @l4.max = 99;
+    @l4.step = 1;
+    @l4.label = "Level 4";
+    @l4.group = @op;
+
+    node env env::dx {
+        r1 = @r1;
+        r2 = @r2;
+        r3 = @r3;
+        r4 = @r4;
+        l1 = @l1;
+        l2 = @l2;
+        l3 = @l3;
+        l4 = @l4;
+        trigger = @trigger;
+        note = @note;
+        ratescale = @ratescale;
+    };
+
+    # As heard: its sine through its envelope and level.
+    node out math::mul {
+        in0 = osc->out;
+        in1 = env->out * pow(2, (@level - 99) / 8) * pow(2, @vel * (@velocity - 1) * 0.6);
+    };
+
+    node osc osc::fmop {
+        freq = @freq;
+        ratio = @ratio * exp2(@det / 1200);
+        mod = @mod;
+        index = @index;
+        feedback = @feedback;
+    };
+
+    port out = out->out;
+    port play = env->play;
+};

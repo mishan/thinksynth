@@ -66,6 +66,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <sstream>
@@ -2734,9 +2735,17 @@ std::vector<std::string> editErrors_;
    went in: what the page keeps its idea of the playing text by (jam.js). */
 std::vector<std::pair<double, int> > editResults_;
 
+/* How many libraries have been installed, by a load or an edit. A growth
+   request carries it, so the instance growing it can wait until it has
+   installed as many (engine.js, growReady). */
+static unsigned int librariesIn_ = 0;
+
 /* A .dsp into the module's files, where an instrument is looked up. */
 bool installDsp (const std::string &name, const std::string &text)
 {
+    if (name.compare(0, 10, "templates/") == 0)
+        librariesIn_++;
+
     const std::string path = std::string(TW_DSP_DIR) + "/" + name;
 
     /* An effect graph is `fx/echo.dsp': a name with a directory in it,
@@ -2783,6 +2792,32 @@ bool describePiece (std::string &why)
     return true;
 }
 
+/* Every request the scheduler makes and every library an applied edit
+   installs, numbered as they happen. The worklet posts them in that order,
+   so a worker never reads a request against a library it was given too
+   soon or not yet. */
+typedef std::deque<std::pair<double, std::string> > Asks;
+static double asked_ = 0;
+static double lastAsk_ = 0;
+
+static const char *
+nextAsk (Asks &q, std::string &json)
+{
+    json.clear();
+
+    if (!q.empty())
+    {
+        json = q.front().second;
+        lastAsk_ = q.front().first;
+        q.pop_front();
+    }
+
+    return json.c_str();
+}
+
+static Asks libraryAsks_;
+static std::string libraryJson_;
+
 /* A new text for the piece, at the time the command was stamped for
  * (thcGenDiff): what it keeps and what it builds is the same answer on
  * every instance handed the same two texts at the same time. The piece's
@@ -2819,9 +2854,24 @@ void applyEdit (const Scheduled &c)
                            readText(TW_PIECE_FILE) == canvasText_;
     thcGenEdit::Doc now;
 
-    /* The files it carries go in only once its text has loaded: a refused
-       edit leaves every instrument's .dsp as it was, so the next Apply
-       still finds them changed. */
+    /* A library it carries goes in first, since its text is read against
+       it, and is put back if the edit is refused. */
+    struct Was { std::string path; bool there; std::string text; };
+    std::vector<Was> libraries;
+
+    for (const auto &f : c.files)
+        if (f.first.compare(0, 10, "templates/") == 0)
+        {
+            const std::string path = std::string(TW_DSP_DIR) + "/" + f.first;
+            const bool there = access(path.c_str(), F_OK) == 0;
+
+            libraries.push_back({ path, there, there ? readText(path.c_str()) : "" });
+            installDsp(f.first, f.second);
+        }
+
+    /* The other files it carries go in only once its text has loaded: a
+       refused edit leaves every instrument's .dsp as it was, so the next
+       Apply still finds them changed. */
     if (!thcGenDiff::apply(*sched_, plugins_, TW_PIECE_FILE, TW_EDIT_FILE,
                            changed, editErrors_,
                            [&c]
@@ -2831,12 +2881,29 @@ void applyEdit (const Scheduled &c)
                            },
                            described ? &canvasDoc_ : NULL, &now))
     {
+        for (const Was &l : libraries)
+            if (l.there)
+                writeFile(l.path.c_str(), l.text.c_str());
+            else
+                unlink(l.path.c_str());
+
         editResults_.push_back(std::make_pair(c.tie, 0));
         edits_++;
         return;
     }
 
     editResults_.push_back(std::make_pair(c.tie, 1));
+
+    for (const auto &f : c.files)
+        if (f.first.compare(0, 10, "templates/") == 0)
+        {
+            std::string json = "{\"name\":";
+
+            jsonString(json, f.first);
+            json += ",\"text\":";
+            jsonString(json, f.second);
+            libraryAsks_.push_back({ ++asked_, json + "}" });
+        }
 
     writeFile(TW_PIECE_FILE, c.text.c_str());
 
@@ -2986,6 +3053,24 @@ void applyTryGraph (const Scheduled &c)
 
 extern "C" {
 
+/* The number of what a tw_*_next call returned last. */
+EMSCRIPTEN_KEEPALIVE double tw_ask_seq (void)
+{
+    return lastAsk_;
+}
+
+EMSCRIPTEN_KEEPALIVE double tw_libraries (void)
+{
+    return librariesIn_;
+}
+
+/* The next library an applied edit installed, {"name":..., "text":...},
+   or "". A refused edit's are never here, nor a dropped one's. */
+EMSCRIPTEN_KEEPALIVE const char *tw_library_next (void)
+{
+    return nextAsk(libraryAsks_, libraryJson_);
+}
+
 /* A synth at the page's rate and the given window, rendering blocks of up
    to maxFrames, and the scheduler that will drive it. Returns the window
    length the synth actually took. */
@@ -3045,7 +3130,7 @@ EMSCRIPTEN_KEEPALIVE void tw_align (double frame)
  * Renders are deterministic, so both arrive at the same graph; the
  * worklet a few quanta later. Several edits cross where a step listens,
  * '\x1e' between them, a byte no graph has. */
-static std::deque<std::string> growAsks_;
+static Asks growAsks_;
 static std::string growJson_;
 
 EMSCRIPTEN_KEEPALIVE void tw_grow_mode (int mode)
@@ -3068,6 +3153,7 @@ EMSCRIPTEN_KEEPALIVE void tw_grow_mode (int mode)
             std::string ask = "{\"ticket\":" + std::to_string(ticket) +
                               ",\"choice\":" + std::to_string(choice) +
                               ",\"want\":" + std::to_string(want) +
+                              ",\"libraries\":" + std::to_string(librariesIn_) +
                               ",\"text\":";
 
             jsonString(ask, text);
@@ -3076,22 +3162,14 @@ EMSCRIPTEN_KEEPALIVE void tw_grow_mode (int mode)
             ask += ",\"kinds\":";
             jsonString(ask, kinds);
             ask += "}";
-            growAsks_.push_back(ask);
+            growAsks_.push_back({ ++asked_, ask });
         });
 }
 
 /* The next request the worklet's scheduler has made, as JSON, or "". */
 EMSCRIPTEN_KEEPALIVE const char *tw_grow_next (void)
 {
-    growJson_.clear();
-
-    if (!growAsks_.empty())
-    {
-        growJson_ = growAsks_.front();
-        growAsks_.pop_front();
-    }
-
-    return growJson_.c_str();
+    return nextAsk(growAsks_, growJson_);
 }
 
 static std::string
@@ -3267,7 +3345,7 @@ EMSCRIPTEN_KEEPALIVE void tw_grow_answer (unsigned int ticket,
  * request names its graphs by their texts' hashes and carries a text the
  * first time it names it, which tw_ear_text keeps here: an inline or grown
  * graph is in the asking realm's registry and nowhere else. */
-static std::deque<std::string> earAsks_;
+static Asks earAsks_;
 static std::string earJson_;
 
 EMSCRIPTEN_KEEPALIVE void tw_ear_mode (int mode)
@@ -3280,21 +3358,13 @@ EMSCRIPTEN_KEEPALIVE void tw_ear_mode (int mode)
     }
     else if (mode == 2)
         sched_->setEarRequest([] (int, const std::string &ask)
-                              { earAsks_.push_back(ask); });
+                              { earAsks_.push_back({ ++asked_, ask }); });
 }
 
 /* The next request this realm's scheduler has made, as JSON, or "". */
 EMSCRIPTEN_KEEPALIVE const char *tw_ear_next (void)
 {
-    earJson_.clear();
-
-    if (!earAsks_.empty())
-    {
-        earJson_ = earAsks_.front();
-        earAsks_.pop_front();
-    }
-
-    return earJson_.c_str();
+    return nextAsk(earAsks_, earJson_);
 }
 
 EMSCRIPTEN_KEEPALIVE void tw_ear_answer (int ticket, int ok, double distance,
@@ -3421,7 +3491,7 @@ EMSCRIPTEN_KEEPALIVE const char *tw_hear (const char *dsp, const char *effect,
  * which breeds it with tw_graft and sends back what it bred to
  * tw_graft_answer. The two realms ask the same question of the same flock,
  * so the page asks it once (host.js). */
-static std::deque<std::string> graftAsks_;
+static Asks graftAsks_;
 static std::string graftJson_;
 
 EMSCRIPTEN_KEEPALIVE void tw_graft_mode (int mode)
@@ -3460,7 +3530,7 @@ EMSCRIPTEN_KEEPALIVE void tw_graft_mode (int mode)
         }
 
         ask += "}";
-        graftAsks_.push_back(ask);
+        graftAsks_.push_back({ ++asked_, ask });
     });
 }
 
@@ -3468,15 +3538,7 @@ EMSCRIPTEN_KEEPALIVE void tw_graft_mode (int mode)
    "". */
 EMSCRIPTEN_KEEPALIVE const char *tw_graft_next (void)
 {
-    graftJson_.clear();
-
-    if (!graftAsks_.empty())
-    {
-        graftJson_ = graftAsks_.front();
-        graftAsks_.pop_front();
-    }
-
-    return graftJson_.c_str();
+    return nextAsk(graftAsks_, graftJson_);
 }
 
 /* One generation bred here, the ear worker's: {"ok":..., "flock":...,

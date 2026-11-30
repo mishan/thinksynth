@@ -45,7 +45,7 @@
  */
 
 import createThinkWeb from './thinkweb.js';
-import { apply } from './engine.js';
+import { apply, asks } from './engine.js';
 import { drain, loadErrors } from './tape.js';
 
 /* How many 128-frame quanta between posts to the page: 43 ms at 48 kHz. */
@@ -1146,14 +1146,8 @@ class ThinkProcessor extends AudioWorkletProcessor
 
         /* After the copy: a request is a string the module allocates, and
            memory that grows for one detaches `heap'. */
-        for (let ask; (ask = this.M.UTF8ToString(this.M._tw_grow_next())); )
-            this.port.postMessage({ type: 'grow', ask });
-
-        for (let ask; (ask = this.M.UTF8ToString(this.M._tw_ear_next())); )
-            this.port.postMessage({ type: 'hear', ask });
-
-        for (let ask; (ask = this.M.UTF8ToString(this.M._tw_graft_next())); )
-            this.port.postMessage({ type: 'graft', ask });
+        for (const m of asks(this.M))
+            this.port.postMessage(m);
 
         /* A rewind or a load inside the batch: what is held so far is
            the old run's, and goes out under the old run's epoch before

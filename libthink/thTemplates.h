@@ -84,6 +84,22 @@ THINK_API bool thTemplateKnobs (const std::vector<thLexToken> &tokens,
 
 /* Each knob two or more uses leave unbound, and so share, with the uses;
  * false, with `why' and `bad', if the file does not expand. */
+/* Where a knob's declaration comes from: its template, the parameter it
+ * stands for (`ratio' for a use's `@o1ratio'), and the strings that use
+ * gives the template's string parameters, which a field may be given by. */
+struct thTemplateKnob
+{
+    std::string templ, param;
+    std::map<std::string, std::string> strings;
+    bool implied = false;   /* named by a use's `knobs' prefix */
+    bool bound = false;     /* named by a line of the use: `level = @louder;' */
+    std::vector<thTemplateKnob> from;  /* every parameter, in all uses, it stands
+                                          for; the first is the fields above */
+};
+
+THINK_API bool thTemplateKnobSources (const std::vector<thLexToken> &tokens,
+                                      std::map<std::string, thTemplateKnob> &out);
+
 THINK_API bool thTemplateSharedKnobs (const std::vector<thLexToken> &tokens,
                                       std::map<std::string, std::vector<std::string> > &out,
                                       std::string &why, thLexToken &bad);

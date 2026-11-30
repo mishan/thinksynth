@@ -33,10 +33,10 @@
 
 import { apply } from './engine.js';
 
-/* The module at `url', from `bytes', with the page's sound files and a
-   recording written where it reads files. */
-async function start (url, { bytes, windowlen, sampleRate, sound, sounds },
-                      failed)
+/* The module at `url', from `bytes', with the page's sound files, a
+   recording and the template libraries written where it reads files. */
+async function start (url, { bytes, windowlen, sampleRate, sound, sounds,
+                             libraries }, failed)
 {
     const { default: create } = await import(url);
     const M = await create({
@@ -60,6 +60,9 @@ async function start (url, { bytes, windowlen, sampleRate, sound, sounds },
 
     if (sound)
         apply(M, { type: 'sample', name: sound.name, bytes: sound.bytes }, {});
+
+    for (const [name, text] of libraries ?? [])
+        apply(M, { type: 'instrument', name, text }, {});
 
     return M;
 }

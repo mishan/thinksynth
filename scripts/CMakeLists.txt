@@ -1072,14 +1072,21 @@ add_test(NAME dspgraph
 # be the same edit. It was never a ctest gate because it takes a corpus
 # argument; RunHarness.cmake is what that objection was about, and dspcheck
 # has used it all along.
-add_test(NAME dspwrite
-         COMMAND "${CMAKE_COMMAND}"
-                 -DHARNESS=$<TARGET_FILE:dspwrite>
-                 -DCORPUS=${PROJECT_SOURCE_DIR}/dsp
-                 -DPLUGIN_DIR=${PROJECT_BINARY_DIR}/plugins/
-                 -DDSP_PATH=${PROJECT_SOURCE_DIR}/dsp
-                 -DMODE=dsp
-                 -P "${_runner}")
+#
+# In four parts, run side by side by `ctest -j': under the sanitizers the
+# whole corpus is past the 600 s a test is given.
+foreach(part RANGE 3)
+  add_test(NAME dspwrite.${part}
+           COMMAND "${CMAKE_COMMAND}"
+                   -DHARNESS=$<TARGET_FILE:dspwrite>
+                   -DCORPUS=${PROJECT_SOURCE_DIR}/dsp
+                   -DPLUGIN_DIR=${PROJECT_BINARY_DIR}/plugins/
+                   -DDSP_PATH=${PROJECT_SOURCE_DIR}/dsp
+                   -DMODE=dsp
+                   -DPARTS=4
+                   -DPART=${part}
+                   -P "${_runner}")
+endforeach()
 
 # The non-finite gate over the whole corpus: every control at its .min, its
 # .max and three points between, a note at each end of the keyboard, and the

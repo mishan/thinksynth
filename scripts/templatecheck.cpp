@@ -257,6 +257,141 @@ template voice {
 )";
 
 static const Twin twins[] = {
+    { "a string parameter left at its default and one bound, never a control",
+      R"(
+template smp {
+    @trigger;
+    @file = "a.wav";
+    @file2 = "";
+    @gain = 1;
+    node s osc::sample { file = @file; file2 = @file2; trigger = @trigger;
+                         freq = 440; root = 440; };
+    node g math::mul { in0 = s->out; in1 = @gain; };
+    port out = g->out;
+};
+node x smp { trigger = ionode->trigger; file2 = "b.wav"; gain = 0.5; };
+node ionode { channels = 1; out0 = x->out; play = 1; };
+io ionode;
+)",
+      R"(
+node x_s osc::sample { file = "a.wav"; file2 = "b.wav"; trigger = ionode->trigger;
+                       freq = 440; root = 440; };
+node x_g math::mul { in0 = x_s->out; in1 = (0.5); };
+node ionode { channels = 1; out0 = (x_g->out); play = 1; };
+io ionode;
+)" },
+
+    { "a use's knobs named by its prefix, their group given by a string",
+      R"(
+template op {
+    @name = "Op";
+    @level = 0.5;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 1;
+    @level.label = "Level";
+    @level.group = @name;
+    node o osc::simple { freq = 220; amp = @level; waveform = 0; };
+    port out = o->out;
+};
+node a op knobs "a" { name = "Op A"; };
+node b op knobs "b" { name = "Op B"; };
+@blevel = 0.7;
+node m math::add { in0 = a->out; in1 = b->out; };
+node ionode { channels = 1; out0 = m->out; play = 1; };
+io ionode;
+)",
+      R"(
+@alevel = 0.5;
+@alevel.widget = 1;
+@alevel.min = 0;
+@alevel.max = 1;
+@alevel.label = "Level";
+@alevel.group = "Op A";
+node a_o osc::simple { freq = 220; amp = (@alevel); waveform = 0; };
+node b_o osc::simple { freq = 220; amp = (@blevel); waveform = 0; };
+@blevel = 0.7;
+@blevel.widget = 1;
+@blevel.min = 0;
+@blevel.max = 1;
+@blevel.label = "Level";
+@blevel.group = "Op B";
+node m math::add { in0 = (a_o->out); in1 = (b_o->out); };
+node ionode { channels = 1; out0 = m->out; play = 1; };
+io ionode;
+)" },
+
+    { "a bare binding to another parameter's knob reads that knob",
+      R"(
+template ar {
+    @attack = 5;
+    @attack.label = "Attack";
+    @release = 100;
+    @release.label = "Release";
+    node f math::add { in0 = @attack; in1 = @release; };
+    port out = f->out;
+};
+node v ar { release = @attack; };
+node ionode { channels = 1; out0 = v->out; play = 1; };
+io ionode;
+)",
+      R"(
+@attack = 5;
+@attack.label = "Attack";
+node v_f math::add { in0 = @attack; in1 = (@attack); };
+node ionode { channels = 1; out0 = (v_f->out); play = 1; };
+io ionode;
+)" },
+
+    { "a bare control the patch gives a field of only takes the rest from the parameter",
+      R"(
+template lw {
+    @level = 0.5;
+    @level.widget = 1;
+    @level.label = "Level";
+    node o osc::simple { freq = 220; amp = @level; waveform = 0; };
+    port out = o->out;
+};
+@quiet.label = "Mine";
+node a lw { level = @quiet; };
+node ionode { channels = 1; out0 = a->out; play = 1; };
+io ionode;
+)",
+      R"(
+@quiet = 0.5;
+@quiet.widget = 1;
+@quiet.label = "Mine";
+node a_o osc::simple { freq = 220; amp = (@quiet); waveform = 0; };
+node ionode { channels = 1; out0 = (a_o->out); play = 1; };
+io ionode;
+)" },
+
+    { "a bare control the patch does not declare takes the parameter's declaration",
+      R"(
+template lv {
+    @level = 0.5;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 1;
+    @level.label = "Level";
+    node o osc::simple { freq = 220; amp = @level; waveform = 0; };
+    port out = o->out;
+};
+node a lv { level = @louder; };
+node ionode { channels = 1; out0 = a->out; play = 1; };
+io ionode;
+)",
+      R"(
+@louder = 0.5;
+@louder.widget = 1;
+@louder.min = 0;
+@louder.max = 1;
+@louder.label = "Level";
+node a_o osc::simple { freq = 220; amp = (@louder); waveform = 0; };
+node ionode { channels = 1; out0 = (a_o->out); play = 1; };
+io ionode;
+)" },
+
     { "one use: wires bound, a knob left to the patch",
       R"(
 node v voice { note = ionode->note; trigger = ionode->trigger; };
@@ -556,6 +691,71 @@ static const Refusal refusals[] = {
     { "something else in a template",
       "template t { name \"x\"; };\n",
       "a template holds parameters, nodes, ports and its description and tags", 1 },
+    { "a string bound to a parameter that takes none",
+      "template t { @x = 1; node m math::mul { in0 = @x; }; port o = m->out; };\n"
+      "node u t { x = \"s\"; };\n",
+      "`x' takes a number, not a string", 2 },
+    { "a number bound to a string parameter",
+      "template t { @f = \"\"; node s osc::sample { file = @f; }; port o = s->out; };\n"
+      "node u t { f = 3; };\n",
+      "`f' is a string: bind it to one", 2 },
+    { "a string parameter read in arithmetic",
+      "template t { @f = \"\"; node m math::mul { in0 = @f + 1; }; port o = m->out; };\n",
+      "`@f' is a string, read only as a whole value", 1 },
+    { "a string parameter added to",
+      "template t { @f = \"\"; node m math::mul { in0 = 1 + @f; }; port o = m->out; };\n",
+      "`@f' is a string, read only as a whole value", 1 },
+    { "a field given by a string and more",
+      "template t { @f = \"\"; @y = 2; @y.label = @f 1; node m math::mul { in0 = @y; }; "
+      "port o = m->out; };\n",
+      "a field is given by a string parameter, and `@f' is not one", 1 },
+    { "a port's field that reads a parameter",
+      "template t { @f = \"\"; node m math::mul { in0 = 1; }; port o = m->out; "
+      "port o.units = @f; };\n",
+      "a port's fields are constants", 1 },
+    { "two uses giving one knob's field different strings",
+      "template t { @n = \"A\"; @y = 2; @y.group = @n; node m math::mul { in0 = @y; }; "
+      "port o = m->out; };\nnode a t { n = \"A\"; };\nnode b t { n = \"B\"; };\n",
+      "by uses `a' and `b' of template `t'", 3 },
+    { "a string parameter read by a port",
+      "template t { @f = \"\"; node m math::mul { in0 = 1; }; port o = @f; };\n",
+      "`@f' is a string, read only as a whole value", 1 },
+    { "a field given by a parameter that is no string",
+      "template t { @x = 1; @y = 2; @y.label = @x; node m math::mul { in0 = @x; in1 = @y; }; "
+      "port o = m->out; };\n",
+      "a field is given by a string parameter, and `@x' is not one", 1 },
+    { "a string giving a field it cannot",
+      "template t { @f = \"\"; @y = 2; @y.min = @f; node m math::mul { in0 = @y; }; "
+      "port o = m->out; };\n",
+      "a string gives only a label, units, a group or values", 1 },
+    { "a knobs prefix two uses give",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"p\" { };\nnode b t knobs \"p\" { };\n",
+      "`p' is the knobs prefix of `a' too", 3 },
+    { "two prefixes making one knob",
+      "template t { @bc = 1; @c = 2; node m math::mul { in0 = @bc; in1 = @c; }; "
+      "port o = m->out; };\nnode x t knobs \"a\" { };\nnode y t knobs \"ab\" { };\n",
+      "makes `@abc', which `x' makes too", 3 },
+    { "a knobs prefix that makes the channel's level",
+      "template t { @mp = 2; node m math::mul { in0 = @mp; }; port o = m->out; };\n"
+      "node a t knobs \"a\" { };\n",
+      "makes `@amp', the channel's level", 2 },
+    { "a knobs prefix that is not a word",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"a b\" { };\n",
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
+    { "a knobs prefix that starts with a digit",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"1\" { };\n",
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
+    { "a knobs prefix that starts with `_'",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs \"_a\" { };\n",
+      "a knobs prefix is a letter, then letters, digits and `_'", 2 },
+    { "knobs with no prefix",
+      "template t { @y = 2; node m math::mul { in0 = @y; }; port o = m->out; };\n"
+      "node a t knobs { };\n",
+      "a use's knobs are named as `knobs \"PREFIX\"'", 2 },
     { "a parameter named as the channel's level",
       "template t { @amp = 1; node m math::mul { in0 = @amp; }; port o = m->out; };\n",
       "`@amp' is the channel's level, not a template's parameter", 1 },
@@ -2269,6 +2469,164 @@ librariesStandAlone (void)
     report(swept > 0, "the shipped libraries, swept", std::to_string(swept) + " in " + dir);
 }
 
+/* No string parameter is ever a control, under its own name or any: in
+   every fixture written out, no `@name = ...' declares a string. */
+static void
+stringsNeverControls (void)
+{
+    int fixtures = 0, strings = 0, bad = 0;
+    string example;
+
+    for (const Twin &t : twins)
+    {
+        Tokens tk;
+        string why;
+        thLexToken where;
+
+        thLexString(string("name \"t\";\n") + VOICE + t.templated, tk);
+        strings += strstr(t.templated, "= \"") != NULL;
+        if (!thExpandTemplates(tk, why, where))
+            continue;
+        fixtures++;
+        for (size_t k = 0; k + 3 < tk.size(); k++)
+            if (punct(tk[k], "@") && tk[k + 1].kind == thLexToken::WORD &&
+                punct(tk[k + 2], "=") && tk[k + 3].kind == thLexToken::STRING)
+            {
+                bad++;
+                example = string(t.what) + ": @" + tk[k + 1].text;
+            }
+    }
+    report(bad == 0 && fixtures > 0 && strings > 0,
+           "no string parameter is a control, under any name",
+           std::to_string(fixtures) + " written out, " + std::to_string(bad) +
+           " declaring a string" + (example.empty() ? "" : ", as " + example));
+}
+
+/* A use's own knobs, named by its prefix: the patch's to move and to
+   relabel, as any template knob is, and not its to remove or rename. */
+static void
+prefixedKnobsEdit (const string &plugins)
+{
+    const Twin *pre = NULL;
+
+    for (const Twin &t : twins)
+        if (strstr(t.templated, "knobs \"a\""))
+            pre = &t;
+
+    const string start = string("name \"t\";\n") + VOICE + pre->templated;
+    string text = start, why;
+    int refs = 0;
+    NodeEdit::Result r = NodeEdit::Text::setChanArg(text, "alevel", 0.3, why);
+
+    report(r == NodeEdit::OK && controls(plugins, text).find("alevel = 0.3") != string::npos &&
+           controls(plugins, text).find("group 'Op A'") != string::npos,
+           "a prefixed knob moved keeps the template's fields",
+           r != NodeEdit::OK ? why : controls(plugins, text));
+
+    text = start;
+    r = NodeEdit::Text::setControlMeta(text, "blevel", 0, 1, "Level", "Op B", why);
+    report(r == NodeEdit::OK && text == start,
+           "a prefixed knob's own metadata written back moves no byte",
+           r != NodeEdit::OK ? why : text);
+
+    /* A knob two uses bind by one bare name, the patch settling the group
+       their strings disagree on: its metadata written is the patch's. */
+    {
+        const string shared = string("name \"t\";\n") +
+            "template op {\n    @name = \"Op\";\n    @level = 0.5;\n    @level.widget = 1;\n"
+            "    @level.group = @name;\n    node o osc::simple { freq = 220; amp = @level; "
+            "waveform = 0; };\n    port out = o->out;\n};\n"
+            "@both.group = \"X\";\n"
+            "node a op { name = \"A\"; level = @both; };\nnode b op { name = \"B\"; level = @both; };\n"
+            "node m math::add { in0 = a->out; in1 = b->out; };\n"
+            "node ionode { channels = 1; out0 = m->out; play = 1; };\nio ionode;\n";
+
+        text = shared;
+        r = NodeEdit::Text::setControlMeta(text, "both", 0, 1, "Level", "A", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("group 'A'") != string::npos,
+               "a knob two uses share by a bare name takes its metadata as the patch's",
+               r != NodeEdit::OK ? why : controls(plugins, text));
+
+        text = shared;
+        r = NodeEdit::Text::setControlMeta(text, "both", 0, 1, "Level", "", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("group ''") != string::npos,
+               "and its group cleared stays cleared, though its uses' groups differ",
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
+    /* A bare-bound knob moved: the patch's now, its fields with it, under
+       its parameter's name or another. */
+    for (const string knob : { "louder", "level" })
+    {
+        const Twin *bare = NULL;
+
+        for (const Twin &t : twins)
+            if (strstr(t.templated, "level = @louder;"))
+                bare = &t;
+
+        string templated = bare->templated;
+
+        templated.replace(templated.find("@louder;"), 8, "@" + knob + ";");
+        text = string("name \"t\";\n") + VOICE + templated;
+        r = NodeEdit::Text::setChanArg(text, knob, 0.3, why);
+        report(r == NodeEdit::OK &&
+               controls(plugins, text).find(knob + " = 0.3 [0, 1] label 'Level'") != string::npos &&
+               controls(plugins, text).find("widget 1") != string::npos,
+               "a knob a bare binding declared keeps its fields once moved: @" + knob,
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
+    /* A template written without spaces: its string field still the use's. */
+    {
+        const string tight = string("name \"t\";\n") +
+            "template op {\n    @name = \"Op\";\n    @level = 0.5;\n    @level.widget = 1;\n"
+            "    @level.min=0;\n    @level.max=1;\n"
+            "    @level.label=\"Level\";\n    @level.group=@name;\n"
+            "    node o osc::simple { freq = 220; amp = @level; waveform = 0; };\n"
+            "    port out = o->out;\n};\n"
+            "node a op knobs \"a\" { name = \"Op A\"; };\n"
+            "node ionode { channels = 1; out0 = a->out; play = 1; };\nio ionode;\n";
+
+        text = tight;
+        r = NodeEdit::Text::setControlMeta(text, "alevel", 0, 1, "Level", "Op A", why);
+        report(r == NodeEdit::OK && text == tight,
+               "a prefixed knob's metadata written back moves no byte, its template unspaced",
+               r != NodeEdit::OK ? why : text);
+    }
+
+    /* Prefixed uses share nothing; two uses binding one bare name do. */
+    {
+        Tokens t;
+        std::map<string, vector<string> > sh;
+        thLexToken bad;
+
+        thLexString(start, t);
+        thTemplateSharedKnobs(t, sh, why, bad);
+        report(sh.empty(), "prefixed uses share no knob", std::to_string(sh.size()));
+
+        thLexString(string("name \"t\";\n") +
+                    "template lv { @level = 0.5; node o osc::simple { freq = 220; amp = @level; }; "
+                    "port out = o->out; };\n"
+                    "node a lv { level = @both; };\nnode b lv { level = @both; };\n"
+                    "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\nio ionode;\n", t);
+        sh.clear();
+        thTemplateSharedKnobs(t, sh, why, bad);
+        report(sh.count("both") && sh["both"].size() == 2,
+               "two uses binding one bare name share it", why);
+    }
+
+    for (const char *k : { "alevel", "blevel" })
+    {
+        string a = start, b = start;
+
+        report(NodeEdit::Text::removeControl(a, k, refs, why) == NodeEdit::REFUSED &&
+               a == start &&
+               NodeEdit::Text::renameControl(b, k, "zz", why) == NodeEdit::REFUSED &&
+               b == start,
+               string("a prefixed knob is not the patch's to remove or rename: ") + k, why);
+    }
+}
+
 /* Every fixture's text, for the fuzz. */
 static vector<string>
 fixtures (void)
@@ -2286,6 +2644,202 @@ fixtures (void)
     out.push_back(string("name \"e\";\nuse \"edlib\";\n") + (EDITED + 1));
 
     return out;
+}
+
+typedef std::map<string, std::map<string, string> > Knobs;
+
+/* To six places, as a file spells it: a bound through `ms' and back is
+   no other bound. */
+static string
+num (double v)
+{
+    char s[32];
+
+    snprintf(s, sizeof s, "%.6g", v);
+
+    return s;
+}
+
+/* Each control's fields by name, as the patch shows them. */
+static Knobs
+knobFields (const string &plugins, const string &text)
+{
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+    Knobs out;
+
+    if (tree == NULL)
+        return out;
+    for (const auto &c : tree->chanArgs())
+    {
+        thArg *a = c.second;
+        std::map<string, string> &f = out[c.first];
+        for (unsigned i = 0; i < a->len(); i++)
+            f["value"] += (i ? "," : "") + num(a->values()[i]);
+        f["min"] = num(a->min());
+        f["max"] = num(a->max());
+        f["label"] = a->label();
+        f["units"] = a->units();
+        f["group"] = a->group();
+        f["widget"] = std::to_string((int)a->widgetType());
+        f["step"] = std::to_string(a->step());
+        f["text"] = a->text();
+        for (const string &n : a->valueNames())
+            f["names"] += n + ",";
+    }
+    delete tree;
+
+    return out;
+}
+
+static string
+spell (const Knobs &k)
+{
+    string out;
+
+    for (const auto &c : k)
+    {
+        out += c.first + ":";
+        for (const auto &f : c.second)
+            out += " " + f.first + "=" + f.second;
+        out += "\n";
+    }
+
+    return out;
+}
+
+/* One edit of a knob and what it says the knob becomes. */
+struct KnobEdit
+{
+    string what;
+    std::function<NodeEdit::Result (string &, string &)> edit;
+    std::function<void (Knobs &)> says;
+};
+
+static vector<KnobEdit>
+knobEdits (const string &k, const std::map<string, string> &f)
+{
+    const double min = atof(f.at("min").c_str()), max = atof(f.at("max").c_str());
+    const string label = f.at("label"), group = f.at("group");
+    const auto meta = [=](const string &what, double lo, double hi, const string &l,
+                          const string &g) {
+        return KnobEdit{ what + " @" + k,
+                         [=](string &s, string &w) {
+                             return NodeEdit::Text::setControlMeta(s, k, lo, hi, l, g, w); },
+                         [=](Knobs &o) {
+                             o[k]["min"] = num(lo);
+                             o[k]["max"] = num(hi);
+                             o[k]["label"] = l;
+                             o[k]["group"] = g; } };
+    };
+    const double to = min + (max - min) * 0.375;
+
+    return {
+        { "moved @" + k,
+          [=](string &s, string &w) { return NodeEdit::Text::setChanArg(s, k, to, w); },
+          [=](Knobs &o) { o[k]["value"] = num(to); } },
+        meta("widened", min, max + 1, label, group),
+        meta("lowered", min - 1, max, label, group),
+        meta("relabeled", min, max, "Mine", group),
+        meta("unlabeled", min, max, "", group),
+        meta("regrouped", min, max, label, "Mine"),
+        meta("ungrouped", min, max, label, ""),
+        { "renamed @" + k,
+          [=](string &s, string &w) { return NodeEdit::Text::renameControl(s, k, k + "zz", w); },
+          [=](Knobs &o) { o[k + "zz"] = o[k]; o.erase(k); } },
+    };
+}
+
+/* Every knob of every fixture, edited once and twice in each way the
+   editor edits one: refused with no byte changed, or every control just
+   as it was but for what the edits say. */
+static void
+knobEditsSayOnly (const string &plugins)
+{
+    const string op = "template op {\n    @name = \"Op\";\n    @level = 0.5;\n"
+        "    @level.widget = 1;\n    @level.max = 2;\n    @level.label = \"Level\";\n"
+        "    @level.group = @name;\n    @tone = 0.1;\n    @tone.widget = 1;\n"
+        "    node o osc::simple { freq = 220; amp = @level; waveform = @tone; };\n"
+        "    port out = o->out;\n};\n"
+        "template lv {\n    @level = 0.5;\n    @level.widget = 1;\n    @level.units = \"dB\";\n"
+        "    node o osc::simple { freq = 220; amp = @level; };\n    port out = o->out;\n};\n";
+    vector<string> texts = fixtures();
+
+    for (const char *uses : {
+             "node a op { name = \"A\"; level = @both; };\nnode b lv { level = @both; };\n",
+             "@both.group = \"X\";\nnode a op { name = \"A\"; level = @both; tone = @both; };\n"
+             "node b op { name = \"B\"; level = @both; };\n",
+             "node a op knobs \"a\" { name = \"A\"; };\nnode b lv { };\n",
+             "@both .units = \"Hz\";\nnode a lv { level = @both; };\n"
+             "node b op knobs \"b\" { name = \"B\"; };\n" })
+        texts.push_back("name \"t\";\n" + op + string(uses) +
+                        "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
+                        "io ionode;\n");
+    {
+        string spaced = op;
+
+        for (size_t at = 0; (at = spaced.find("@level.", at)) != string::npos; at += 8)
+            spaced.insert(at + 6, " ");
+        texts.push_back("name \"t\";\n" + spaced +
+                        "node a lv { };\nnode b op knobs \"b\" { name = \"B\"; };\n"
+                        "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
+                        "io ionode;\n");
+    }
+
+    int written = 0, wrong = 0;
+    string example;
+
+    const auto tryEdit = [&](const string &text, const Knobs &before, const KnobEdit &e,
+                             const string &path) {
+        string after = text, why;
+        const NodeEdit::Result r = e.edit(after, why);
+
+        if (r != NodeEdit::OK)
+        {
+            if (after != text && example.empty())
+                example = path + ": refused and changed the file";
+            wrong += after != text;
+            return string();
+        }
+
+        Knobs says = before;
+        e.says(says);
+        const Knobs got = knobFields(plugins, after);
+
+        written++;
+        if (got != says)
+        {
+            wrong++;
+            if (example.empty())
+                example = path + ", in\n" + text + "\nis\n" + spell(got) + "not\n" + spell(says);
+            return string();
+        }
+        return after;
+    };
+
+    for (const string &text : texts)
+    {
+        const Knobs before = knobFields(plugins, text);
+
+        for (const auto &k : before)
+            for (const KnobEdit &first : knobEdits(k.first, k.second))
+            {
+                const string once = tryEdit(text, before, first, first.what);
+
+                if (once.empty())
+                    continue;
+
+                const Knobs mid = knobFields(plugins, once);
+
+                for (const auto &k2 : mid)
+                    for (const KnobEdit &then : knobEdits(k2.first, k2.second))
+                        tryEdit(once, mid, then, first.what + ", then " + then.what);
+            }
+    }
+
+    report(written > 0 && wrong == 0,
+           "a knob edited changes that knob as the edit says and nothing else",
+           std::to_string(written) + " written, " + std::to_string(wrong) + " wrong" +
+           (example.empty() ? "" : ", as " + example));
 }
 
 static void
@@ -2441,10 +2995,13 @@ main (int argc, char *argv[])
         libraryIsPasted(plugins);
         librariesFound(plugins);
         librariesStandAlone();
+        stringsNeverControls();
+        prefixedKnobsEdit(plugins);
         warningsSay(plugins);
         docsSay(plugins);
         namesShown(plugins);
         editsStayOut(plugins);
+        knobEditsSayOnly(plugins);
     }
 
     /* Its plugins clean up with it. */
