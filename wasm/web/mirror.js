@@ -52,7 +52,7 @@
  */
 
 import { apply } from './engine.js';
-import { answer, askToHear, createSilent } from './silent.js';
+import { answer, askToHear, createSilent, growWaiting } from './silent.js';
 import { drain } from './tape.js';
 
 /* thinkweb.cpp's CanvasContent::Key. */
@@ -594,9 +594,11 @@ function act (m)
                 held.delete(cmd);
                 stepTo(frame);
                 act(h);
+                growWaiting(M);
             }
 
             stepTo(m.frame);
+            growWaiting(M);
 
             /* An edit moves chains and stages without a load, and the
                sequencer finds its tracks by index. Not `piece', which the

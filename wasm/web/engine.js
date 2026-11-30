@@ -72,6 +72,31 @@ export function asks (M)
                                                    : { type, ask });
 }
 
+/* The growth steps asked of this instance that it can grow now, each with
+ * its answer, in the order asked: none before this instance has installed
+ * as many libraries as the asker had (tw_libraries), or a step asked just
+ * after an edit would read its graph without the templates the edit
+ * brought; a step from a worklet of another build, which says no count,
+ * at once. `waiting' keeps the rest.
+ */
+export function growReady (M, waiting)
+{
+    const out = [];
+
+    while (waiting.length > 0 &&
+           (JSON.parse(waiting[0]).libraries ?? 0) <= M._tw_libraries())
+    {
+        const a = JSON.parse(waiting.shift());
+
+        out.push({ ticket: a.ticket,
+                   ...JSON.parse(M.ccall('tw_grow', 'string',
+                       ['string', 'string', 'number', 'string', 'number'],
+                       [a.text, a.base, a.choice, a.kinds, a.want])) });
+    }
+
+    return out;
+}
+
 /* True if the message was one of these, false if it is somebody else's --
  * `start' and `ping' are the worklet's own, and the mirror has `align' and
  * `step'. A caller that gets false has a message this does not know about,

@@ -25,6 +25,7 @@
  */
 
 import createThinkWeb from './thinkweb.js';
+import { asks, growReady } from './engine.js';
 
 export async function createSilent ({ bytes, windowlen, sampleRate }, log)
 {
@@ -60,6 +61,16 @@ export async function createSilent ({ bytes, windowlen, sampleRate }, log)
     return M;
 }
 
+/* The worklet's growth steps this instance has not grown yet. */
+const waiting = [];
+
+/* Each of them it can grow by now (engine.js, growReady). */
+export function growWaiting (M)
+{
+    for (const r of growReady(M, waiting))
+        postMessage({ type: 'grown', ...r });
+}
+
 /* The worklet's side of things, if `m' is one of them. */
 export function answer (M, m)
 {
@@ -68,17 +79,9 @@ export function answer (M, m)
         /* A growth step the worklet's scheduler asked for, grown here and
            sent back through the page (host.js). */
         case 'growask':
-        {
-            const a = JSON.parse(m.ask);
-            const r = JSON.parse(M.ccall('tw_grow', 'string',
-                                         ['string', 'string', 'number',
-                                          'string', 'number'],
-                                         [a.text, a.base, a.choice,
-                                          a.kinds, a.want]));
-
-            postMessage({ type: 'grown', ticket: a.ticket, ...r });
+            waiting.push(m.ask);
+            growWaiting(M);
             return true;
-        }
 
         /* One for the page itself: an edit of a patch, asked for by hand
            (growui.js). */
@@ -129,12 +132,10 @@ export function answer (M, m)
 }
 
 /* What this instance's scheduler asked to hear, or to breed, after each
-   message. */
+   message. The libraries its edits installed are the worklet's to tell. */
 export function askToHear (M)
 {
-    for (let ask; M !== null && (ask = M.UTF8ToString(M._tw_ear_next())); )
-        postMessage({ type: 'hear', ask });
-
-    for (let ask; M !== null && (ask = M.UTF8ToString(M._tw_graft_next())); )
-        postMessage({ type: 'graft', ask });
+    for (const m of M === null ? [] : asks(M))
+        if (m.type !== 'library')
+            postMessage(m);
 }

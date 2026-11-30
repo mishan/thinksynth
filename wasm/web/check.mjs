@@ -42,7 +42,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { renderDirect } from './render.mjs';
 import { usesOf } from './uses.js';
-import { asks } from './engine.js';
+import { asks, growReady } from './engine.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -877,6 +877,90 @@ for (const name of names)
     else
         fail(`edit library order: loaded ${loaded}, ${asked} asks, told ` +
              `${told.join()} (want first,second)${wrong ? ', ' + wrong : ''}`);
+}
+
+/* The mirror grows the worklet's steps against the libraries the worklet
+ * had when it asked: a step asked just after an edit that renamed a
+ * template waits until the mirror, a tape batch behind, has taken the
+ * edit too, rather than read the new name against the old library. */
+{
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const pieceOf = (op) =>
+        'seed 11;\ninstrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = vca->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n' +
+        'node vca mixer::mul { in0 = op->out; in1 = 1; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.25 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n' +
+        'chain g { stage s gen::grow { every = 0.25 s; depth = 8;\n' +
+        '    shrink = 0; }; sink { instrument = fm; }; };\n';
+    const engine = async (mode) =>
+    {
+        const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+
+        M._tw_create(RATE, 256, 128);
+        M._tw_grow_mode(mode);
+        if (mode === 1)
+            M._tw_silent();
+        M.ccall('tw_instrument', 'number', ['string', 'string'],
+                ['templates/fm.dspt', fm]);
+
+        const ok = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+        M._tw_transport(0, 0, 0);       /* TW_START */
+        M.ccall('tw_edit_file', null, ['string', 'string'],
+                ['templates/fm.dspt',
+                 fm.replace('template fmoperator', 'template renamed')]);
+        M.ccall('tw_edit', null, ['number', 'string', 'number'],
+                [0.7, pieceOf('renamed'), 0]);
+
+        return ok ? M : null;
+    };
+    const worklet = await engine(2);
+    const mirror = await engine(1);
+    const waiting = [];
+    const why = [];
+    let after = 0, mframe = 0;
+
+    for (let done = 0; worklet !== null && mirror !== null && done < 3 * RATE;
+         done += 128)
+    {
+        worklet._tw_render(128);
+
+        for (let ask; (ask = worklet.UTF8ToString(worklet._tw_grow_next())); )
+        {
+            waiting.push(ask);
+            after += /node op renamed/.test(JSON.parse(ask).text);
+        }
+
+        /* The mirror a tape batch behind, about 85 ms. */
+        for (; mframe + 4096 <= done; mframe += 128)
+        {
+            mirror._tw_render(128);
+
+            for (const r of growReady(mirror, waiting))
+            {
+                if (r.why)
+                    why.push(r.why);
+                worklet.ccall('tw_grow_answer', null,
+                              ['number', 'string', 'string', 'string'],
+                              [r.ticket, r.grown, r.what, r.why]);
+            }
+        }
+    }
+
+    if (after > 0 && why.length === 0)
+        process.stdout.write('ok    edit library   the mirror grows a step against ' +
+                             'the libraries it was asked with\n');
+    else
+        fail(`edit library grow: ${after} steps asked after the edit, ` +
+             `${why.length} refused${why.length ? ': ' + why[0] : ''}`);
 }
 
 /* The ear in the browser: three instances as the page has them -- the

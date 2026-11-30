@@ -2735,9 +2735,17 @@ std::vector<std::string> editErrors_;
    went in: what the page keeps its idea of the playing text by (jam.js). */
 std::vector<std::pair<double, int> > editResults_;
 
+/* How many libraries have been installed, by a load or an edit. A growth
+   request carries it, so the instance growing it can wait until it has
+   installed as many (engine.js, growReady). */
+static unsigned int librariesIn_ = 0;
+
 /* A .dsp into the module's files, where an instrument is looked up. */
 bool installDsp (const std::string &name, const std::string &text)
 {
+    if (name.compare(0, 10, "templates/") == 0)
+        librariesIn_++;
+
     const std::string path = std::string(TW_DSP_DIR) + "/" + name;
 
     /* An effect graph is `fx/echo.dsp': a name with a directory in it,
@@ -3051,6 +3059,11 @@ EMSCRIPTEN_KEEPALIVE double tw_ask_seq (void)
     return lastAsk_;
 }
 
+EMSCRIPTEN_KEEPALIVE double tw_libraries (void)
+{
+    return librariesIn_;
+}
+
 /* The next library an applied edit installed, {"name":..., "text":...},
    or "". A refused edit's are never here, nor a dropped one's. */
 EMSCRIPTEN_KEEPALIVE const char *tw_library_next (void)
@@ -3140,6 +3153,7 @@ EMSCRIPTEN_KEEPALIVE void tw_grow_mode (int mode)
             std::string ask = "{\"ticket\":" + std::to_string(ticket) +
                               ",\"choice\":" + std::to_string(choice) +
                               ",\"want\":" + std::to_string(want) +
+                              ",\"libraries\":" + std::to_string(librariesIn_) +
                               ",\"text\":";
 
             jsonString(ask, text);
