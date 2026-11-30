@@ -742,6 +742,62 @@ for (const name of names)
                              + 'answered at once or late: the same champion\n');
 }
 
+/* An edit carrying a library it is written against: the library goes in
+ * before its text is read, and one the edit is refused with is put back,
+ * so a refused edit changes nothing. */
+{
+    const M = await createThinkWeb({ print: () => {}, printErr: () => {} });
+    const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
+    const named = (op) => fm.replace('template fmoperator', `template ${op}`);
+    const pieceOf = (op) =>
+        'instrument fm { dsp {\nuse "fm";\n' +
+        'node ionode { channels = 1; out0 = op->out; play = op->play; };\n' +
+        'io ionode;\n' +
+        'node freq misc::midi2freq { note = ionode->note; };\n' +
+        `node op ${op} knobs "o" { note = ionode->note;\n` +
+        '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+        '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+        '    feedback = 0; };\n}; };\n' +
+        'chain m { stage s gen::eno_line { notes = "A3"; period = 0.5 s;\n' +
+        '    prob = 1; }; sink { instrument = fm; }; };\n';
+    const edit = (text, library) =>
+    {
+        if (library !== undefined)
+            M.ccall('tw_edit_file', null, ['string', 'string'],
+                    ['templates/fm.dspt', library]);
+
+        M.ccall('tw_edit', null, ['number', 'string', 'number'], [-1, text, 0]);
+        M._tw_render(256);
+    };
+
+    M._tw_create(RATE, 256, 128);
+    M._tw_silent();
+    M.ccall('tw_instrument', 'number', ['string', 'string'],
+            ['templates/fm.dspt', fm]);
+
+    const loaded = M.ccall('tw_piece_load', 'number', ['string', 'number'],
+                           [pieceOf('fmoperator'), 1]) !== 0;
+
+    M._tw_transport(0, 0, 0);       /* TW_START */
+    M._tw_render(256);
+    M._tw_edit_results_clear();
+
+    edit(pieceOf('edited'), named('edited'));
+    edit(pieceOf('nowhere'), named('other'));
+    edit(pieceOf('edited'));
+
+    const results = [...Array(M._tw_edit_result_count()).keys()]
+        .map((k) => M._tw_edit_result(k));
+
+    if (loaded && results.join() === '1,0,1')
+        process.stdout.write('ok    edit library   an edit applies against the library ' +
+                             'it carries, and one refused puts it back\n');
+    else
+        fail(`edit library: loaded ${loaded}, edits ${results.join()} ` +
+             '(want 1,0,1: against the library carried, refused, against the ' +
+             'library as it was)');
+}
+
 /* The ear in the browser: three instances as the page has them -- the
  * worklet's, which asks to grow and to hear; the mirror's, which grows;
  * and the ear worker's, which hears -- carried between by hand. A growth

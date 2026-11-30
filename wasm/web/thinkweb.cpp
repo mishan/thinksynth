@@ -66,6 +66,7 @@
 #include <stdlib.h>
 #include <malloc.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <sstream>
@@ -2819,9 +2820,24 @@ void applyEdit (const Scheduled &c)
                            readText(TW_PIECE_FILE) == canvasText_;
     thcGenEdit::Doc now;
 
-    /* The files it carries go in only once its text has loaded: a refused
-       edit leaves every instrument's .dsp as it was, so the next Apply
-       still finds them changed. */
+    /* A library it carries goes in first, since its text is read against
+       it, and is put back if the edit is refused. */
+    struct Was { std::string path; bool there; std::string text; };
+    std::vector<Was> libraries;
+
+    for (const auto &f : c.files)
+        if (f.first.compare(0, 10, "templates/") == 0)
+        {
+            const std::string path = std::string(TW_DSP_DIR) + "/" + f.first;
+            const bool there = access(path.c_str(), F_OK) == 0;
+
+            libraries.push_back({ path, there, there ? readText(path.c_str()) : "" });
+            installDsp(f.first, f.second);
+        }
+
+    /* The other files it carries go in only once its text has loaded: a
+       refused edit leaves every instrument's .dsp as it was, so the next
+       Apply still finds them changed. */
     if (!thcGenDiff::apply(*sched_, plugins_, TW_PIECE_FILE, TW_EDIT_FILE,
                            changed, editErrors_,
                            [&c]
@@ -2831,6 +2847,12 @@ void applyEdit (const Scheduled &c)
                            },
                            described ? &canvasDoc_ : NULL, &now))
     {
+        for (const Was &l : libraries)
+            if (l.there)
+                writeFile(l.path.c_str(), l.text.c_str());
+            else
+                unlink(l.path.c_str());
+
         editResults_.push_back(std::make_pair(c.tie, 0));
         edits_++;
         return;
