@@ -24,9 +24,25 @@
 
 #include "thLexer.h"
 
+/* A name no source spells -- a template's inner node, `v.env', or an
+   array's element, `tone[1]' -- as one a source can: `v_env', `tone_1'. */
+static inline std::string
+dspSpellName (std::string name)
+{
+    std::string out;
+
+    for (char c : name)
+        if (c == '.' || c == '[')
+            out += '_';
+        else if (c != ']')
+            out += c;
+
+    return out;
+}
+
 /* Tokens back into .dsp text a lexer reads as the same tokens: comments
-   and layout gone, a statement a line. A template's inner names, `v.env',
-   which no source spells, come out `v_env' when `underscores' is set. */
+   and layout gone, a statement a line; names spelled by dspSpellName when
+   `underscores' is set. */
 static inline std::string
 dspSpell (const std::vector<thLexToken> &tokens, bool underscores)
 {
@@ -43,9 +59,7 @@ dspSpell (const std::vector<thLexToken> &tokens, bool underscores)
         if (t.kind == thLexToken::STRING)
             text = "\"" + text + "\"";
         else if (t.kind == thLexToken::WORD && underscores)
-            for (char &c : text)
-                if (c == '.')
-                    c = '_';
+            text = dspSpellName(text);
 
         if (!out.empty() && out.back() != '\n')
             out += ' ';

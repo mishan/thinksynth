@@ -44,7 +44,6 @@
 #include "parser.h"
 #include "thDspParser.h"
 #include "thUnits.h"
-#include "thArrays.h"
 #include "thTemplates.h"
 #include "thNearest.h"
 
@@ -1389,7 +1388,7 @@ parseLexed (thSynth *synth, std::vector<thLexToken> &tokens, bool lexed,
     std::string why;
     thLexToken bad;
 
-    if (!thExpandTemplates(tokens, why, bad) || !thExpandArrays(tokens, why, bad))
+    if (!thExpandTemplates(tokens, why, bad))
     {
         fprintf(stderr, "line %d, col %d: error: %s%s%s\n", bad.line, bad.col,
                 why.c_str(), bad.within.empty() ? "" : "; ", bad.within.c_str());
@@ -1430,7 +1429,7 @@ bool thDspCheck (const std::vector<thLexToken> &tokens,
     std::string why;
     thLexToken bad;
 
-    if (!thExpandTemplates(expanded, why, bad) || !thExpandArrays(expanded, why, bad))
+    if (!thExpandTemplates(expanded, why, bad))
     {
         error(bad.line, bad.within.empty() ? why : why + "; " + bad.within);
         return false;

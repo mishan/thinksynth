@@ -56,15 +56,18 @@ fail (const thLexToken &at, const string &what, string &why, thLexToken &bad)
 }
 
 /* One past the `}' that closes the block whose `{' is at or after `from',
-   and past a `;' straight after it. tokens.size() - 1 (the END) if the
-   block never closes, which the grammar then reports. */
+   and past a `;' straight after it; `to' (or the END) if the block never
+   closes before it, which the grammar then reports. `closed' says which. */
 static size_t
-blockEnd (const Tokens &tokens, size_t from)
+blockEnd (const Tokens &tokens, size_t from, size_t to, bool *closed = NULL)
 {
     size_t k = from;
     int depth = 0;
 
-    while (k < tokens.size() && tokens[k].kind != thLexToken::END)
+    if (closed != NULL)
+        *closed = false;
+
+    while (k < to && tokens[k].kind != thLexToken::END)
     {
         if (isPunct(tokens[k], "{"))
             depth++;
@@ -72,8 +75,10 @@ blockEnd (const Tokens &tokens, size_t from)
         {
             k++;
 
-            if (k < tokens.size() && isPunct(tokens[k], ";"))
+            if (k < to && isPunct(tokens[k], ";"))
                 k++;
+            if (closed != NULL)
+                *closed = true;
 
             return k;
         }
@@ -247,47 +252,113 @@ expandIO (const Tokens &in, size_t open, size_t end, const Sizes &sizes,
     return true;
 }
 
-bool
-thExpandArrays (Tokens &tokens, string &why, thLexToken &bad)
+/* `template NAME {' at k, before e. */
+static bool
+templateAt (const Tokens &tokens, size_t k, size_t e)
 {
-    Tokens out;
-    Sizes sizes;
-    size_t k = 0;
+    return isWord(tokens[k], "template") && k + 2 < e &&
+           tokens[k + 1].kind == thLexToken::WORD && isPunct(tokens[k + 2], "{");
+}
 
+/* Every array's size in [b, e), a template's body left to its own; false
+   for a size that is not one, read or not, or an array's name another node
+   in it has too, which written out would hide from the template pass.
+   `templ' is the template whose body it is. */
+static bool
+sizesIn (const Tokens &tokens, size_t b, size_t e, const string &templ,
+         Sizes &sizes, string &why, thLexToken &bad)
+{
+    std::map<string, bool> declared;    /* name, and whether an array's */
+
+    for (size_t j = b; j + 2 < e; j++)
+        if (templ.empty() && templateAt(tokens, j, e))
+            j = blockEnd(tokens, j + 2, e) - 1;
+        else if (isWord(tokens[j], "node") && tokens[j + 1].kind == thLexToken::WORD)
+        {
+            const thLexToken &name = tokens[j + 1];
+            const bool array = isPunct(tokens[j + 2], "[");
+            const auto was = declared.find(name.text);
+
+            if (was != declared.end() && (array || was->second))
+                return fail(name, "`" + name.text + "' " +
+                            (templ.empty() ? string("is already a node or a use")
+                                           : "is two nodes of template `" + templ + "'"),
+                            why, bad);
+            declared[name.text] = array;
+
+            if (!array)
+                continue;
+            if (j + 4 >= e || tokens[j + 3].kind != thLexToken::NUMBER ||
+                !isPunct(tokens[j + 4], "]") ||
+                tokens[j + 3].num != floor(tokens[j + 3].num) ||
+                tokens[j + 3].num < 1 || tokens[j + 3].num > TH_ARRAY_MAX)
+                return fail(name, "`node " + name.text + "[N]' wants a whole "
+                            "number from 1 to " + std::to_string(TH_ARRAY_MAX),
+                            why, bad);
+            sizes[name.text] = (int)tokens[j + 3].num;
+        }
+
+    return true;
+}
+
+/* [b, e) onto `out', its arrays written out: the patch, or the body of
+   template `templ', whose arrays are its own whatever the patch calls its. */
+static bool
+expand (const Tokens &tokens, size_t b, size_t e, const string &templ, Tokens &out,
+        string &why, thLexToken &bad)
+{
     /* Every array's size first, so a `[k]' can be checked whichever comes
        first in the file. */
-    for (size_t j = 0; j + 4 < tokens.size(); j++)
-        if (isWord(tokens[j], "node") &&
-            tokens[j + 1].kind == thLexToken::WORD &&
-            isPunct(tokens[j + 2], "[") &&
-            tokens[j + 3].kind == thLexToken::NUMBER)
-            sizes[tokens[j + 1].text] = (int)tokens[j + 3].num;
+    Sizes sizes;
+    size_t k = b;
 
-    out.reserve(tokens.size());
+    if (!sizesIn(tokens, b, e, templ, sizes, why, bad))
+        return false;
 
-    while (k < tokens.size())
+    while (k < e)
     {
         const thLexToken &t = tokens[k];
 
-        if (!isWord(t, "node") || k + 2 >= tokens.size() ||
+        /* A template's; one inside another is the template pass's to
+           refuse. */
+        if (templ.empty() && templateAt(tokens, k, e))
+        {
+            bool closed;
+            const size_t end = blockEnd(tokens, k + 2, e, &closed);
+            size_t close = end;
+
+            /* Its `}', and a `;' after it; one that never closes is the
+               template pass's to refuse. */
+            if (closed)
+                close -= isPunct(tokens[close - 1], ";") ? 2 : 1;
+
+            out.insert(out.end(), tokens.begin() + k, tokens.begin() + k + 3);
+            if (!expand(tokens, k + 3, close, tokens[k + 1].text, out, why, bad))
+                return false;
+            out.insert(out.end(), tokens.begin() + close, tokens.begin() + end);
+            k = end;
+            continue;
+        }
+
+        if (!isWord(t, "node") || k + 2 >= e ||
             tokens[k + 1].kind != thLexToken::WORD)
         {
             /* One token, or a `name[...]' and its brackets. */
             size_t next = k + 1;
 
-            if (t.kind == thLexToken::WORD && next < tokens.size() &&
+            if (t.kind == thLexToken::WORD && next < e &&
                 isPunct(tokens[next], "["))
             {
-                while (next < tokens.size() && !isPunct(tokens[next], "]") &&
+                while (next < e && !isPunct(tokens[next], "]") &&
                        tokens[next].kind != thLexToken::END)
                     next++;
 
-                if (next < tokens.size() && isPunct(tokens[next], "]"))
+                if (next < e && isPunct(tokens[next], "]"))
                     next++;
 
                 /* And the `=' after it, so an assignment's name is seen
                    as one. */
-                if (next < tokens.size() && isPunct(tokens[next], "="))
+                if (next < e && isPunct(tokens[next], "="))
                     next++;
             }
 
@@ -303,17 +374,13 @@ thExpandArrays (Tokens &tokens, string &why, thLexToken &bad)
         {
             const thLexToken &name = tokens[k + 1];
 
-            if (k + 4 >= tokens.size() ||
-                tokens[k + 3].kind != thLexToken::NUMBER ||
-                !isPunct(tokens[k + 4], "]") ||
-                tokens[k + 3].num != floor(tokens[k + 3].num) ||
-                tokens[k + 3].num < 1 || tokens[k + 3].num > TH_ARRAY_MAX)
-                return fail(name, "`node " + name.text + "[N]' wants a whole "
-                            "number from 1 to " +
-                            std::to_string(TH_ARRAY_MAX), why, bad);
+            /* A template's name, where a plugin's is `kind::name'. */
+            if (k + 6 < e && tokens[k + 5].kind == thLexToken::WORD &&
+                (isPunct(tokens[k + 6], "{") || isWord(tokens[k + 6], "knobs")))
+                return fail(name, "a use of a template is not an array", why, bad);
 
             const int n = (int)tokens[k + 3].num;
-            const size_t end = blockEnd(tokens, k + 5);
+            const size_t end = blockEnd(tokens, k + 5, e);
 
             for (int i = 0; i < n; i++)
             {
@@ -335,7 +402,7 @@ thExpandArrays (Tokens &tokens, string &why, thLexToken &bad)
         /* `node NAME {': a node with no plugin, which is the io node. */
         if (isPunct(tokens[k + 2], "{"))
         {
-            const size_t end = blockEnd(tokens, k + 2);
+            const size_t end = blockEnd(tokens, k + 2, e);
 
             out.push_back(t);
             out.push_back(tokens[k + 1]);
@@ -350,6 +417,19 @@ thExpandArrays (Tokens &tokens, string &why, thLexToken &bad)
         out.push_back(t);
         k++;
     }
+
+    return true;
+}
+
+bool
+thExpandArrays (Tokens &tokens, string &why, thLexToken &bad)
+{
+    Tokens out;
+
+    out.reserve(tokens.size());
+
+    if (!expand(tokens, 0, tokens.size(), "", out, why, bad))
+        return false;
 
     /* Anything bracketed is a name now; a bracket left over was not part
        of one, and the grammar has no other use for it. */

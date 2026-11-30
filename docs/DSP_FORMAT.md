@@ -90,7 +90,8 @@ index is a number on the end of the name, so `ionode->in[]` is `in0` and
 which the block must give as a plain `channels = N;`. Anywhere else `[]` has
 no index and is refused, as is an index past an array's end or on a node that
 is not an array, and `@x[]`: a control has no elements. A size is a whole
-number from 1 to 64.
+number from 1 to 64. A template's arrays are its own, whatever the patch
+names its arrays, and a use of a template is not an array.
 
 The elements share their block, so the editor treats them as one: a value
 edited on `tone[1]` is written in the block and changes both, and rewiring or
@@ -181,7 +182,8 @@ parameter or port is answered with the nearest and the template's list.
 **What it is.** A patch using a template is the patch with the template's
 nodes written out for each use, every binding and port in parentheses. So it
 plays as that patch does, to the bit; `scripts/dspexpand file.dsp` prints it,
-each `v.env` spelled `v_env` so the printout loads as a patch of its own,
+each `v.env` spelled `v_env` and each `tone[1]` `tone_1` so the printout
+loads as a patch of its own,
 and `scripts/dspexpand --catalog file.dsp` prints the templates' docs,
 parameters and ports, and the knobs uses share, as JSON.
 

@@ -28,6 +28,7 @@
 #include <set>
 #include <utility>
 
+#include "thArrays.h"
 #include "thDspParser.h"
 #include "thExpr.h"
 #include "thNearest.h"
@@ -67,6 +68,13 @@ reserved (const string &w)
     return w == "template" || w == "port";
 }
 
+/* An element's array, `tone' of `tone[1]'; any other name itself. */
+string
+arrayOf (const string &name)
+{
+    return name.substr(0, name.find('['));
+}
+
 string
 quote (const string &s)
 {
@@ -86,28 +94,7 @@ fromLibrary (const thLexToken &t)
 bool
 anExpression (const Tokens &t, string &why)
 {
-    /* `w[1]' is one name to the grammar, as the array pass will make it;
-       any other bracket that pass reads, and refuses, itself. */
-    Tokens e;
-
-    for (size_t k = 0; k < t.size(); k++)
-        if (t[k].kind == thLexToken::WORD && k + 3 < t.size() &&
-            isPunct(t[k + 1], "[") && t[k + 2].kind == thLexToken::NUMBER &&
-            isPunct(t[k + 3], "]"))
-        {
-            e.push_back(t[k]);
-            e.back().text += "[" + t[k + 2].text + "]";
-            k += 3;
-        }
-        else if (isPunct(t[k], "[") || isPunct(t[k], "]"))
-        {
-            /* Neither a binding nor a port is inside an array, so `[]'
-               has no index there. */
-            why = "a `" + t[k].text + "' that is not an element, `name[1]'";
-            return false;
-        }
-        else
-            e.push_back(t[k]);
+    Tokens e(t);
 
     thLexToken end = t.empty() ? thLexToken() : t.back();
     size_t pos = 0;
@@ -132,9 +119,9 @@ anExpression (const Tokens &t, string &why)
     return ok && pos + 1 == e.size();
 }
 
-/* True if the word at `k' names a node being read: `x->port', `x[1]->port',
-   `x[1]' -- and not a port's name after `->', a field's after `.', a
-   control's after `@', or the arg a line sets, `in[] = ...'. */
+/* True if the word at `k' names a node being read: `x->port', `x[1]->port'
+   -- and not a port's name after `->', a field's after `.', or a
+   control's after `@'. */
 bool
 readsNode (const Tokens &t, size_t k, size_t from, size_t to)
 {
@@ -143,14 +130,7 @@ readsNode (const Tokens &t, size_t k, size_t from, size_t to)
     if (k > from && (isPunct(t[k - 1], "->") || isPunct(t[k - 1], ".") ||
                      isPunct(t[k - 1], "@") || isWord(t[k - 1], "node")))
         return false;
-    if (isPunct(t[k + 1], "->"))
-        return true;
-    if (!isPunct(t[k + 1], "["))
-        return false;
-
-    const bool sets = k > from && (isPunct(t[k - 1], "{") || isPunct(t[k - 1], ";"));
-
-    return !sets;
+    return isPunct(t[k + 1], "->");
 }
 
 /* One past the `;' that ends the statement starting at `from', braces
@@ -470,13 +450,8 @@ Expander::readTemplate (size_t b, size_t e)
         else if (isWord(head, "node") && s + 2 < end)
         {
             const thLexToken &n = body[s + 1];
-            size_t k = s + 2;
+            const size_t k = s + 2;
 
-            if (isPunct(body[k], "["))
-                while (k < end && !isPunct(body[k], "]"))
-                    k++;
-            if (k < end && isPunct(body[k], "]"))
-                k++;
             if (k >= end)
                 return fail(n, "a node is `node NAME type::plugin { ... };'");
 
@@ -486,8 +461,8 @@ Expander::readTemplate (size_t b, size_t e)
             if (body[k].kind == thLexToken::WORD && k + 1 < end &&
                 !isPunct(body[k + 1], "::"))
                 return fail(n, "a template cannot use a template");
-            if (reserved(n.text))
-                return fail(n, quote(n.text) + " is a word of the language");
+            if (reserved(arrayOf(n.text)))
+                return fail(n, quote(arrayOf(n.text)) + " is a word of the language");
             if (!t.inner.insert(n.text).second)
                 return fail(n, quote(n.text) + " is two nodes of template " +
                             quote(t.name));
@@ -707,9 +682,6 @@ Expander::readUse (size_t b, size_t open, const Template &t, const string &prefi
         {
             if (v[k].kind == thLexToken::STRING && !isString)
                 return fail(v[k], quote(p) + " takes a number, not a string");
-            if (isPunct(v[k], "[") && k + 1 < v.size() && isPunct(v[k + 1], "]"))
-                return fail(v[k], "a `[]' in a binding has no index: a use is not "
-                            "an array");
             v[k].within = u.within;
         }
 
@@ -792,9 +764,6 @@ Expander::resolve (const Tokens &t, const string &within,
             continue;
         }
 
-        if (isPunct(t[k + 1], "["))
-            return fail(t[k], quote(t[k].text) + " is a use of a template, not "
-                        "an array");
         if (k + 2 >= t.size() || t[k + 2].kind != thLexToken::WORD)
             return fail(t[k + 1], "a port is read as `" + t[k].text + "->name'");
 
@@ -1061,20 +1030,13 @@ Expander::run (Tokens &out)
                  in_[s + 1].kind == thLexToken::WORD)
         {
             const thLexToken &n = in_[s + 1];
-            size_t k = s + 2;
-
-            if (isPunct(in_[k], "["))
-            {
-                while (k < e && !isPunct(in_[k], "]"))
-                    k++;
-                k++;
-            }
+            const size_t k = s + 2;
 
             const bool use = k < e && k + 1 < e && in_[k].kind == thLexToken::WORD &&
                              (isPunct(in_[k + 1], "{") || isWord(in_[k + 1], "knobs"));
 
-            if (reserved(n.text))
-                return fail(n, quote(n.text) + " is a word of the language");
+            if (reserved(arrayOf(n.text)))
+                return fail(n, quote(arrayOf(n.text)) + " is a word of the language");
             if (names.count(n.text))
                 return fail(n, quote(n.text) + " is already a node or a use");
             names[n.text] = n;
@@ -1083,8 +1045,6 @@ Expander::run (Tokens &out)
             {
                 const string &tn = in_[k].text;
 
-                if (k != s + 2)
-                    return fail(n, "a use of a template is not an array");
                 if (!templates_.count(tn))
                     return fail(in_[k], defined.count(tn)
                                 ? "template " + quote(tn) + " is used before it is "
@@ -1565,7 +1525,7 @@ thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
     string why;
     thLexToken bad;
 
-    if (!withLibraries(tokens, in, why, bad))
+    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
         return false;
 
     Expander x(in, why, bad);
@@ -1585,7 +1545,7 @@ thTemplateKnobSources (const Tokens &tokens, std::map<string, thTemplateKnob> &o
     string why;
     thLexToken bad;
 
-    if (!withLibraries(tokens, in, why, bad))
+    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
         return false;
 
     Expander x(in, why, bad);
@@ -1605,7 +1565,7 @@ thTemplateSharedKnobs (const Tokens &tokens,
 {
     Tokens expanded, in;
 
-    if (!withLibraries(tokens, in, why, bad))
+    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
         return false;
 
     Expander x(in, why, bad);
@@ -1623,7 +1583,7 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 {
     Tokens expanded, in;
 
-    if (!withLibraries(tokens, in, why, bad))
+    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
         return false;
 
     Expander x(in, why, bad);
@@ -1723,9 +1683,9 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
     for (size_t k = 0; k < tokens.size(); k++)
         any = any || isWord(tokens[k], "template");
 
-    /* With no template, `port' has no place but a controller's name. */
+    /* With no template, `port' has no place but a controller's name --
+       an array's included, before it is written out `port[0]'. */
     if (!any)
-    {
         for (size_t k = 0; k < tokens.size(); k++)
             if (isWord(tokens[k], "port") && !(k > 0 && isWord(tokens[k - 1], "controller")))
             {
@@ -1733,8 +1693,11 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
                 bad = tokens[k];
                 return false;
             }
+
+    if (!thExpandArrays(tokens, why, bad))
+        return false;
+    if (!any)
         return true;
-    }
 
     Tokens out;
     Expander x(tokens, why, bad);

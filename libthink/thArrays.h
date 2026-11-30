@@ -41,13 +41,15 @@
  * Done to the token stream because then nothing after it has to know:
  * units, expressions and folds see ordinary nodes with brackets in their
  * names. The tokens keep their lines and spans, so an error in the third
- * copy of a block points at the block.
+ * copy of a block points at the block. A template's body is read on its
+ * own, so its arrays are its whatever the patch's are called; then the
+ * template pass (thExpandTemplates) sees `tone[1]' as one name.
  *
  * False, with `why' set and `bad' the token at fault, for a malformed
  * array: a size that is not a whole number from 1 to 64, a `[]' with no
  * index to stand for, an index past an array's end or on a node that is not
- * one, a `[]' line in the io node with no plain channel count, or a bracket
- * that is not part of any of these. */
+ * one, a `[]' line in the io node with no plain channel count, an array
+ * of uses of a template, or a bracket that is not part of any of these. */
 bool thExpandArrays (std::vector<thLexToken> &tokens, std::string &why,
                      thLexToken &bad);
 
