@@ -150,7 +150,22 @@ A unit after a parameter (`@p ms`) is refused: put it in the binding.
 
 **Two uses leaving one knob unbound share it.** That is what most patches
 want, and a surprise in a section of two players. Bind one to split them:
-`attack = @attack2;`. dspcheck notes each knob uses share.
+`attack = @attack2;`. A bare `@name` the patch has no line for takes the
+parameter's declaration, its label and range; one the patch declares is
+the patch's own. dspcheck notes each knob uses share.
+
+**A use's own knobs.** `node op1 dxop knobs "o1" { ... };` names every
+knob the use leaves unbound after its prefix -- `@o1ratio`, `@o1level` --
+each the template's knob under that name, merged with whatever lines the
+patch has for it. Six uses of one operator, six sets of knobs. A prefix
+is letters, digits and `_`, one use's only, and cannot make `@amp`.
+
+**String parameters.** A parameter whose default is a string,
+`@file = "";`, is a constant, never a knob: a use binds it to one string
+(`file = "flute/f_60.wav@60";`) or leaves the default. It is read only as
+a whole value, `file = @file;`, never in arithmetic or a port. A field may
+be given by one -- `@ratio.group = @op;` -- for a label, units, a group or
+values.
 
 **Ports are the only way out**, read as `v->out` wherever a wire goes. A port
 is not a node: its expression is written out at every read, so arithmetic in

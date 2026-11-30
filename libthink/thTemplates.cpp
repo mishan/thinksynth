@@ -203,6 +203,7 @@ struct Param
 {
     string name;
     bool hasDefault;
+    bool isString = false;                        /* its default a string     */
     Tokens value;                                 /* `@p = ... ;'            */
     vector<std::pair<string, Tokens> > fields;    /* `@p.f = ... ;', in order */
 };
@@ -229,6 +230,8 @@ struct Use
     thLexToken at;
     std::map<string, Tokens> binds;
     string within;
+    string prefix;                  /* `knobs "o1"' */
+    std::set<string> implied;       /* bound by the prefix, not by a line */
 };
 
 class Expander
@@ -242,6 +245,30 @@ public:
     const std::map<string, Template> &templates (void) const { return templates_; }
     const vector<string> &templateOrder (void) const { return templateOrder_; }
 
+    std::map<string, thTemplateKnob> sources (void) const
+    {
+        std::map<string, thTemplateKnob> out;
+
+        for (const auto &k : knobs_)
+        {
+            const Source &s = k.second.from[0];
+            thTemplateKnob &o = out[k.first];
+
+            o.templ = s.t->name;
+            o.param = s.param;
+            o.sources = k.second.from.size();
+            for (const Param &p : s.t->params)
+                if (p.isString)
+                {
+                    const auto b = s.u->binds.find(p.name);
+
+                    o.strings[p.name] = (b != s.u->binds.end() ? b->second[0]
+                                                               : p.value[3]).text;
+                }
+        }
+        return out;
+    }
+
     /* Each knob two or more uses share, and the uses. */
     std::map<string, vector<string> > shared (void) const;
 
@@ -252,7 +279,7 @@ public:
         std::map<string, string> out;
 
         for (const auto &k : knobs_)
-            out[k.first] = k.second.from[0]->name;
+            out[k.first] = k.second.from[0].t->name;
         return out;
     }
 
@@ -268,11 +295,22 @@ private:
     /* The knobs uses leave to the patch, by name: each template that
        declares one, and the use whose expansion it goes before when the
        patch declares nothing of it. */
+    /* A knob's declaration comes from each parameter it stands for, in
+       the use that leaves it to the patch: renamed to the knob, a field
+       given by a string parameter as that use gives the string. */
+    struct Source
+    {
+        const Template *t;
+        string param;
+        const Use *u;
+    };
     struct Knob
     {
-        vector<const Template *> from;
+        vector<Source> from;
         string firstUse;
     };
+
+    Tokens declared (const Source &s, const Tokens &decl, const string &name) const;
     std::map<string, Knob> knobs_;
     std::map<string, vector<Range> > patchControls_;
 
@@ -314,7 +352,7 @@ private:
 
     bool readTemplate (size_t b, size_t e);
     bool checkTemplate (const Template &t);
-    bool readUse (size_t b, const Template &t);
+    bool readUse (size_t b, size_t open, const Template &t, const string &prefix);
 
     bool merged (const string &name, Tokens &out);
 
@@ -408,6 +446,7 @@ Expander::readTemplate (size_t b, size_t e)
                 if (q.hasDefault)
                 {
                     q.value.assign(body.begin() + s, body.begin() + end);
+                    q.isString = end == s + 5 && body[s + 3].kind == thLexToken::STRING;
                     if (end <= s + 4)
                         return fail(body[s + 1], quote("@" + p) + " = nothing");
                     for (size_t k = s + 3; k < end; k++)
@@ -553,6 +592,13 @@ Expander::checkTemplate (const Template &t)
                     return fail(body[k + 2], "a unit after " + quote("@" + p) +
                                 ": what it means would depend on what a use "
                                 "binds; put the unit in the binding");
+                if (t.params[t.param.at(p)].isString &&
+                    (!(k > r.b && isPunct(body[k - 1], "=") && k + 2 < r.e &&
+                       isPunct(body[k + 2], ";")) ||
+                     std::any_of(t.ports.begin(), t.ports.end(), [&](const auto &q) {
+                         return k >= q.second.b && k < q.second.e; })))
+                    return fail(body[k], quote("@" + p) + " is a string, read only as "
+                                "a whole value");
                 k++;
                 continue;
             }
@@ -567,25 +613,56 @@ Expander::checkTemplate (const Template &t)
             }
         }
 
+    for (const auto &pf : t.portFields)
+        for (const auto &f : pf.second)
+            for (const thLexToken &k : f.second)
+                if (isPunct(k, "@"))
+                    return fail(k, "a port's fields are constants");
+
+    /* A field may be given by a string parameter, `@x.group = @op;', and
+       only a field that takes a string. */
+    for (const Param &q : t.params)
+        for (const auto &f : q.fields)
+        {
+            const Tokens &v = f.second;
+
+            for (size_t k = 5; k + 1 < v.size(); k++)
+            {
+                if (!isPunct(v[k], "@"))
+                    continue;
+
+                const auto x = t.param.find(v[k + 1].text);
+
+                if (x == t.param.end() || !t.params[x->second].isString || v.size() != 8)
+                    return fail(v[k], "a field is given by a string parameter, and " +
+                                quote("@" + v[k + 1].text) + " is not one");
+                if (f.first != "label" && f.first != "units" && f.first != "group" &&
+                    f.first != "values")
+                    return fail(v[k], "a string gives only a label, units, a group or "
+                                "values, not " + quote("." + f.first));
+            }
+        }
+
     return true;
 }
 
 bool
-Expander::readUse (size_t b, const Template &t)
+Expander::readUse (size_t b, size_t open, const Template &t, const string &prefix)
 {
     Use u;
-    const size_t close = closing(in_, b + 3);
+    const size_t close = closing(in_, open);
 
     u.name = in_[b + 1].text;
     u.t = &t;
     u.at = in_[b + 1];
     u.within = "in " + quote(u.name) + ", a use of template " + quote(t.name);
+    u.prefix = prefix;
 
     if (in_[close].kind == thLexToken::END || close + 1 >= in_.size() ||
         !isPunct(in_[close + 1], ";"))
         return fail(in_[close], "a use ends with `};'");
 
-    for (size_t s = b + 4; s < close;)
+    for (size_t s = open + 1; s < close;)
     {
         const size_t end = statementEnd(in_, s, close);
 
@@ -617,10 +694,15 @@ Expander::readUse (size_t b, const Template &t)
         if (v.empty())
             return fail(in_[s], quote(u.name) + " binds " + quote(p) + " to nothing");
 
+        const bool isString = t.params[t.param.at(p)].isString;
+
+        if (isString && !(v.size() == 1 && v[0].kind == thLexToken::STRING))
+            return fail(in_[s], quote(p) + " is a string: bind it to one");
+
         for (size_t k = 0; k < v.size(); k++)
         {
-            if (v[k].kind == thLexToken::STRING)
-                return fail(v[k], "a string cannot be bound to a parameter yet");
+            if (v[k].kind == thLexToken::STRING && !isString)
+                return fail(v[k], quote(p) + " takes a number, not a string");
             if (isPunct(v[k], "[") && k + 1 < v.size() && isPunct(v[k + 1], "]"))
                 return fail(v[k], "a `[]' in a binding has no index: a use is not "
                             "an array");
@@ -636,6 +718,25 @@ Expander::readUse (size_t b, const Template &t)
             return fail(u.at, quote(u.name) + " leaves " + quote(p.name) +
                         " unbound, and template " + quote(t.name) +
                         " gives it no default");
+
+    /* `knobs "o1"': each knob the use leaves to the patch is `@o1NAME',
+       as if bound so, and the template's knob under that name. */
+    if (!prefix.empty())
+        for (const Param &p : t.params)
+            if (p.hasDefault && !p.isString && !u.binds.count(p.name))
+            {
+                thLexToken at = u.at, name = u.at;
+
+                if (prefix + p.name == "amp")
+                    return fail(in_[open - 1], "knobs " + quote(prefix) + " makes " +
+                                quote("@amp") + ", the channel's level");
+                at.kind = thLexToken::PUNCT;
+                at.text = "@";
+                name.text = prefix + p.name;
+                at.within = name.within = u.within;
+                u.binds[p.name] = Tokens{ at, name };
+                u.implied.insert(p.name);
+            }
 
     uses_[u.name] = u;
     useOrder_.push_back(u.name);
@@ -739,6 +840,25 @@ Expander::rename (const Template &t, Range r, const Use &u,
         if (isPunct(tok, "@") && k + 1 < r.e && body[k + 1].kind == thLexToken::WORD)
         {
             const auto b = u.binds.find(body[k + 1].text);
+            const auto pi = t.param.find(body[k + 1].text);
+
+            /* A string, bound or left at its default, is written bare: the
+               grammar takes one only so. */
+            if (pi != t.param.end() && t.params[pi->second].isString)
+            {
+                thLexToken str = asWrittenFor(t.params[pi->second].value[3], u);
+
+                if (b != u.binds.end())
+                    str = b->second[0];
+                str.off = tok.off;
+                str.end = tok.end;
+                str.line = tok.line;
+                str.col = tok.col;
+                str.within = tok.within;
+                out.push_back(str);
+                k++;
+                continue;
+            }
 
             if (b != u.binds.end())
             {
@@ -765,6 +885,38 @@ Expander::rename (const Template &t, Range r, const Use &u,
     }
 
     return true;
+}
+
+/* A line of a parameter's declaration as knob `name''s: `@ratio' spelled
+   `@o1ratio', a field given by a string parameter that use's string. */
+Tokens
+Expander::declared (const Source &s, const Tokens &decl, const string &name) const
+{
+    Tokens out(decl);
+
+    if (out.size() > 1)
+        out[1].text = name;
+    for (size_t k = 2; k + 1 < out.size(); k++)
+    {
+        const auto x = isPunct(out[k], "@") ? s.t->param.find(out[k + 1].text)
+                                            : s.t->param.end();
+
+        if (x == s.t->param.end() || !s.t->params[x->second].isString)
+            continue;
+
+        const auto b = s.u->binds.find(x->first);
+        thLexToken str = b != s.u->binds.end() ? b->second[0]
+                                               : s.t->params[x->second].value[3];
+
+        str.off = out[k].off;
+        str.end = out[k].end;
+        str.line = out[k].line;
+        str.col = out[k].col;
+        str.within = out[k].within;
+        out[k] = str;
+        out.erase(out.begin() + k + 1);
+    }
+    return out;
 }
 
 /* A knob's one declaration: the patch's own lines and its templates',
@@ -801,32 +953,40 @@ Expander::merged (const string &name, Tokens &out)
                 return false;
         return true;
     };
-    const auto differ = [&](const string &what, const Template *a, const Template *b) {
+    const auto differ = [&](const string &what, const Source &a, const Source &b) {
         return fail(uses_.at(k.firstUse).at, quote("@" + name) + " is declared "
-                    "differently by templates " + quote(a->name) + " and " +
-                    quote(b->name) + " (" + what + "); the patch's own " +
-                    quote("@" + name) + " lines would settle it");
+                    "differently " +
+                    (a.t == b.t ? "by uses " + quote(a.u->name) + " and " + quote(b.u->name) +
+                                  " of template " + quote(a.t->name)
+                                : "by templates " + quote(a.t->name) + " and " +
+                                  quote(b.t->name)) +
+                    " (" + what + "); the patch's own " + quote("@" + name) +
+                    " lines would settle it");
+    };
+
+    const auto param = [](const Source &s) -> const Param & {
+        return s.t->params[s.t->param.at(s.param)];
     };
 
     /* The value. */
-    const Param *first = &k.from[0]->params[k.from[0]->param.at(name)];
+    const Tokens first = declared(k.from[0], param(k.from[0]).value, name);
 
     if (!patchValue.empty())
         out.insert(out.end(), patchValue.begin(), patchValue.end());
     else
     {
-        for (const Template *t : k.from)
-            if (!same(t->params[t->param.at(name)].value, first->value))
-                return differ("its default", k.from[0], t);
-        out.insert(out.end(), first->value.begin(), first->value.end());
+        for (const Source &s : k.from)
+            if (!same(declared(s, param(s).value, name), first))
+                return differ("its default", k.from[0], s);
+        out.insert(out.end(), first.begin(), first.end());
     }
 
     /* Each field the templates give, in the first's order, then the
        patch's own. */
     std::set<string> done;
 
-    for (const Template *t : k.from)
-        for (const auto &f : t->params[t->param.at(name)].fields)
+    for (const Source &s : k.from)
+        for (const auto &f : param(s).fields)
         {
             /* A parameter's description is the template's docs, not a
                control field. */
@@ -841,12 +1001,14 @@ Expander::merged (const string &name, Tokens &out)
                 continue;
             }
 
-            for (const Template *o : k.from)
-                for (const auto &g : o->params[o->param.at(name)].fields)
-                    if (g.first == f.first && !same(g.second, f.second))
-                        return differ("its ." + f.first, t, o);
+            const Tokens given = declared(s, f.second, name);
 
-            out.insert(out.end(), f.second.begin(), f.second.end());
+            for (const Source &o : k.from)
+                for (const auto &g : param(o).fields)
+                    if (g.first == f.first && !same(declared(o, g.second, name), given))
+                        return differ("its ." + f.first, s, o);
+
+            out.insert(out.end(), given.begin(), given.end());
         }
 
     for (const string &f : patchOrder)
@@ -896,7 +1058,7 @@ Expander::run (Tokens &out)
             }
 
             const bool use = k < e && k + 1 < e && in_[k].kind == thLexToken::WORD &&
-                             isPunct(in_[k + 1], "{");
+                             (isPunct(in_[k + 1], "{") || isWord(in_[k + 1], "knobs"));
 
             if (reserved(n.text))
                 return fail(n, quote(n.text) + " is a word of the language");
@@ -917,7 +1079,29 @@ Expander::run (Tokens &out)
                                 : "no template called " + quote(tn) +
                                   thNearest(tn, vector<string>(defined.begin(),
                                                                defined.end())));
-                if (!readUse(s, templates_[tn]))
+                size_t open = k + 1;
+                string prefix;
+
+                if (isWord(in_[k + 1], "knobs"))
+                {
+                    if (!(k + 3 < e && in_[k + 2].kind == thLexToken::STRING &&
+                          isPunct(in_[k + 3], "{")))
+                        return fail(in_[k + 1], "a use's knobs are named as "
+                                    "`knobs \"PREFIX\"'");
+                    prefix = in_[k + 2].text;
+                    if (prefix.empty() ||
+                        prefix.find_first_not_of("abcdefghijklmnopqrstuvwxyz"
+                                                 "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") !=
+                            string::npos)
+                        return fail(in_[k + 2], "a knobs prefix is letters, digits and "
+                                    "`_', not " + quote(prefix));
+                    for (const auto &other : uses_)
+                        if (other.second.prefix == prefix)
+                            return fail(in_[k + 2], quote(prefix) + " is the knobs "
+                                        "prefix of " + quote(other.first) + " too");
+                    open = k + 3;
+                }
+                if (!readUse(s, open, templates_[tn], prefix))
                     return false;
                 st.kind = USE;
                 st.name = n.text;
@@ -951,6 +1135,26 @@ Expander::run (Tokens &out)
             return fail(in_[st.b + 1], quote(in_[st.b + 1].text) + " is a use of a "
                         "template, not the io node");
 
+    /* What a bare `@name' binding reads rather than declares: a control
+       the patch gives a value line, or a knob another parameter already
+       is, unbound or named by a prefix. */
+    std::set<string> taken;
+
+    for (const auto &c : patchControls_)
+        for (const Range &r : c.second)
+            if (!(r.e > r.b + 2 && isPunct(in_[r.b + 2], ".")))
+                taken.insert(c.first);
+    for (const string &name : useOrder_)
+    {
+        const Use &u = uses_.at(name);
+
+        for (const Param &p : u.t->params)
+            if (p.hasDefault && !p.isString && !u.binds.count(p.name))
+                taken.insert(p.name);
+            else if (u.implied.count(p.name))
+                taken.insert(u.binds.at(p.name)[1].text);
+    }
+
     /* The knobs uses leave unbound, in use order. */
     for (const Statement &st : order)
     {
@@ -961,33 +1165,42 @@ Expander::run (Tokens &out)
 
         for (const Param &p : u.t->params)
         {
-            if (!p.hasDefault || u.binds.count(p.name))
+            if (!p.hasDefault || p.isString)
                 continue;
 
-            Knob &k = knobs_[p.name];
+            /* Left unbound, the knob is the parameter's name; bound to a
+               bare `@name' a prefix gave, or the patch declares nothing
+               of, it is that name. */
+            string name = p.name;
+            const auto b = u.binds.find(p.name);
+
+            if (b != u.binds.end())
+            {
+                const Tokens &v = b->second;
+
+                if (v.size() != 2 || !isPunct(v[0], "@") || v[1].kind != thLexToken::WORD)
+                    continue;
+                name = v[1].text;
+                if (name == "amp" || (!u.implied.count(p.name) && taken.count(name)))
+                    continue;
+            }
+
+            Knob &k = knobs_[name];
 
             if (k.firstUse.empty())
                 k.firstUse = u.name;
+            k.from.push_back(Source{ u.t, p.name, &u });
 
-            bool have = false;
+            Tokens probe;
 
-            for (const Template *t : k.from)
-                have = have || t == u.t;
-            if (!have)
+            if (k.from.size() > 1)
             {
-                k.from.push_back(u.t);
+                Knob saved = k;
 
-                Tokens probe;
-
-                if (k.from.size() > 1)
-                {
-                    Knob saved = k;
-
-                    k.firstUse = u.name;
-                    if (!merged(p.name, probe))
-                        return false;
-                    k = saved;
-                }
+                k.firstUse = u.name;
+                if (!merged(name, probe))
+                    return false;
+                k = saved;
             }
         }
     }
@@ -1006,6 +1219,10 @@ Expander::run (Tokens &out)
         for (const auto &b : u.binds)
         {
             Tokens scratch;
+
+            /* A string reads as itself, and only where a string is read. */
+            if (b.second.size() == 1 && b.second[0].kind == thLexToken::STRING)
+                continue;
 
             if (!resolve(b.second, u.within, stack, scratch))
                 return false;
@@ -1074,17 +1291,16 @@ Expander::shared (void) const
 {
     std::map<string, vector<string> > out;
 
-    for (const string &name : useOrder_)
+    for (const auto &k : knobs_)
     {
-        const Use &u = uses_.at(name);
+        vector<string> uses;
 
-        for (const Param &p : u.t->params)
-            if (p.hasDefault && !u.binds.count(p.name))
-                out[p.name].push_back(name);
+        for (const Source &s : k.second.from)
+            if (std::find(uses.begin(), uses.end(), s.u->name) == uses.end())
+                uses.push_back(s.u->name);
+        if (uses.size() > 1)
+            out[k.first] = uses;
     }
-
-    for (auto i = out.begin(); i != out.end();)
-        i = i->second.size() < 2 ? out.erase(i) : std::next(i);
 
     return out;
 }
@@ -1345,6 +1561,26 @@ thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
         return false;
 
     out = x.knobs();
+
+    return true;
+}
+
+bool
+thTemplateKnobSources (const Tokens &tokens, std::map<string, thTemplateKnob> &out)
+{
+    Tokens expanded, in;
+    string why;
+    thLexToken bad;
+
+    if (!withLibraries(tokens, in, why, bad))
+        return false;
+
+    Expander x(in, why, bad);
+
+    if (!x.run(expanded))
+        return false;
+
+    out = x.sources();
 
     return true;
 }

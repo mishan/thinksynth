@@ -1275,6 +1275,45 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     for (const string &b : libraryBlocks(source))
         declared.push_back(b);
 
+    /* The knob's lines as its template gives them: a use's prefix and
+       strings applied, `@level.group = @op;' spelled `@alevel.group =
+       "Op A";'. */
+    thTemplateKnob src;
+    vector<string> theirs;
+
+    if (knob != NULL && !from.empty())
+    {
+        vector<thLexToken> t;
+        std::map<string, thTemplateKnob> all;
+
+        if (thLexString(source, t) && thTemplateKnobSources(t, all) && all.count(*knob))
+            src = all[*knob];
+        const string param = src.param.empty() ? *knob : src.param;
+
+        for (string line : knobLines(declared, from, param))
+        {
+            line = "@" + *knob + line.substr(line.find(param) + param.size());
+
+            /* `= @op', however spaced, is the use's string. */
+            const size_t eq = line.find('=');
+            const size_t at = eq == string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
+
+            if (at != string::npos && line[at] == '@')
+            {
+                size_t end = at + 1;
+
+                while (end < line.size() && isWordChar(line[end]))
+                    end++;
+
+                const auto str = src.strings.find(line.substr(at + 1, end - at - 1));
+
+                if (str != src.strings.end())
+                    line.replace(at, end - at, "\"" + str->second + "\"");
+            }
+            theirs.push_back(line);
+        }
+    }
+
     /* A knob the patch has a value line for: the template's fields the
        patch has none of copied in beside it first, so the edit writes them
        as the template spells them (`5 ms', not folded) and the ones it
@@ -1294,7 +1333,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             const string indent = leadingSpaceOf(lines[value]);
             vector<string> fields;
 
-            for (const string &line : knobLines(declared, from, *knob))
+            for (const string &line : theirs)
             {
                 vector<thLexToken> lt;
 
@@ -1317,7 +1356,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 
     if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty() && copied.empty())
     {
-        copied = knobLines(declared, from, *knob);
+        copied = theirs;
 
         string decl;
 
@@ -1352,7 +1391,14 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
        back. */
     vector<string> given;
 
-    if (knob != NULL && !from.empty())
+    /* A renamed knob's lines are its template's in one use; shared by two,
+       which one a line agrees with is not the patch's to say. */
+    if (knob != NULL && !from.empty() && src.param != *knob && !src.param.empty())
+    {
+        if (src.sources == 1)
+            given = theirs;
+    }
+    else if (knob != NULL && !from.empty())
         for (const string &block : declared)
         {
             vector<thLexToken> t;
