@@ -258,6 +258,7 @@ public:
             o.param = s.param;
             o.sources = k.second.from.size();
             o.implied = s.u->implied.count(s.param) > 0;
+            o.bound = s.u->binds.count(s.param) > 0 && !o.implied;
             for (const Param &p : s.t->params)
                 if (p.isString)
                 {

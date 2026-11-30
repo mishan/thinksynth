@@ -1381,7 +1381,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     /* A knob a bare binding declared is the patch's once the edit writes
        its first value line, and keeps every field: a value line stops the
        parameter declaring it. */
-    const bool owned = first && src.param != *knob && !src.param.empty() && !src.implied;
+    const bool owned = first && src.bound;
 
     /* The patch keeps of a knob's copied lines only what the edit changed:
        a field it did not touch stays the template's. */

@@ -2546,7 +2546,9 @@ prefixedKnobsEdit (const string &plugins)
                r != NodeEdit::OK ? why : controls(plugins, text));
     }
 
-    /* A bare-bound knob moved: the patch's now, its fields with it. */
+    /* A bare-bound knob moved: the patch's now, its fields with it, under
+       its parameter's name or another. */
+    for (const string knob : { "louder", "level" })
     {
         const Twin *bare = NULL;
 
@@ -2554,12 +2556,15 @@ prefixedKnobsEdit (const string &plugins)
             if (strstr(t.templated, "level = @louder;"))
                 bare = &t;
 
-        text = string("name \"t\";\n") + VOICE + bare->templated;
-        r = NodeEdit::Text::setChanArg(text, "louder", 0.3, why);
+        string templated = bare->templated;
+
+        templated.replace(templated.find("@louder;"), 8, "@" + knob + ";");
+        text = string("name \"t\";\n") + VOICE + templated;
+        r = NodeEdit::Text::setChanArg(text, knob, 0.3, why);
         report(r == NodeEdit::OK &&
-               controls(plugins, text).find("louder = 0.3 [0, 1] label 'Level'") != string::npos &&
+               controls(plugins, text).find(knob + " = 0.3 [0, 1] label 'Level'") != string::npos &&
                controls(plugins, text).find("widget 1") != string::npos,
-               "a knob a bare binding declared keeps its fields once moved",
+               "a knob a bare binding declared keeps its fields once moved: @" + knob,
                r != NodeEdit::OK ? why : controls(plugins, text));
     }
 
