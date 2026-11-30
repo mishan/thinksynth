@@ -1401,8 +1401,12 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
             for (size_t b = 0, e; b < at; b = e + 1)
             {
                 e = std::min(work.find('\n', b), work.size());
-                if (trim(codeOf(work.substr(b, e - b))).compare(0, knob->size() + 2,
-                                                                "@" + *knob + ".") == 0)
+                string head = codeOf(work.substr(b, e - b));
+
+                head.erase(std::remove_if(head.begin(), head.end(),
+                                          [](char c) { return c == ' ' || c == '\t'; }),
+                           head.end());
+                if (head.compare(0, knob->size() + 2, "@" + *knob + ".") == 0)
                     at = b;
             }
 
@@ -2280,48 +2284,37 @@ static bool findDecl (const vector<string> &lines, const string &want,
 
         if (depth == 0)
         {
-            const string t = trim(code);
+            /* What stands before the `=', spaces or none: `@x .label' is
+               `@x.label'. */
+            const string::size_type eq = code.find('=');
+            string lhs;
 
-            if (t.compare(0, want.size(), want) == 0)
+            for (size_t k = 0; eq != string::npos && k < eq; k++)
+                if (code[k] != ' ' && code[k] != '\t')
+                    lhs += code[k];
+
+            if (eq != string::npos && lhs == want)
             {
-                string::size_type p = want.size();
+                const string::size_type semi = code.find(';', eq);
 
-                if (p >= t.size() || !isWordChar(t[p]))
-                {
-                    while (p < t.size() && (t[p] == ' ' || t[p] == '\t'))
-                        p++;
+                if (semi == string::npos)
+                    return false;
 
-                    if (p < t.size() && t[p] == '=')
-                    {
-                        /* back to an offset in the original line */
-                        const string::size_type base =
-                            code.find_first_not_of(" \t");
+                string::size_type s = code.find_first_not_of(" \t", eq + 1);
 
-                        const string::size_type eq = base + p;
-                        const string::size_type semi = code.find(';', eq);
+                if (s == string::npos || s > semi)
+                    return false;
 
-                        if (semi == string::npos)
-                            return false;
+                string::size_type e = semi;
 
-                        string::size_type s =
-                            code.find_first_not_of(" \t", eq + 1);
+                while (e > s && (code[e - 1] == ' ' || code[e - 1] == '\t'))
+                    e--;
 
-                        if (s == string::npos || s > semi)
-                            return false;
+                line = i;
+                rhsFrom = s;
+                rhsTo = e;
 
-                        string::size_type e = semi;
-
-                        while (e > s &&
-                               (code[e - 1] == ' ' || code[e - 1] == '\t'))
-                            e--;
-
-                        line = i;
-                        rhsFrom = s;
-                        rhsTo = e;
-
-                        return true;
-                    }
-                }
+                return true;
             }
         }
 

@@ -2768,7 +2768,9 @@ knobEditsSayOnly (const string &plugins)
              "node a op { name = \"A\"; level = @both; };\nnode b lv { level = @both; };\n",
              "@both.group = \"X\";\nnode a op { name = \"A\"; level = @both; tone = @both; };\n"
              "node b op { name = \"B\"; level = @both; };\n",
-             "node a op knobs \"a\" { name = \"A\"; };\nnode b lv { };\n" })
+             "node a op knobs \"a\" { name = \"A\"; };\nnode b lv { };\n",
+             "@both .units = \"Hz\";\nnode a lv { level = @both; };\n"
+             "node b op knobs \"b\" { name = \"B\"; };\n" })
         texts.push_back("name \"t\";\n" + op + string(uses) +
                         "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
                         "io ionode;\n");
