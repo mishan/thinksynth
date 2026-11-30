@@ -1098,6 +1098,9 @@ static const Refusal refusals[] = {
       "template a { @s = \"x.wav\"; node m osc::sample { file = @s; }; port o = m->out; };\n"
       "template b { @t = \"y.wav\"; node u a { s = @t; }; port o = u->o; };\n",
       "`s' is a string: bind it to one", 2 },
+    { "templates nested past the most a patch is written out to",
+      "template t0 { node m math::mul { in0 = 1; }; port o = m->out; };\ntemplate t1 { node u0 t0 { }; node u1 t0 { }; node u2 t0 { }; node u3 t0 { }; node u4 t0 { }; node u5 t0 { }; node u6 t0 { }; node u7 t0 { }; node u8 t0 { }; node u9 t0 { }; port o = u0->o; };\ntemplate t2 { node u0 t1 { }; node u1 t1 { }; node u2 t1 { }; node u3 t1 { }; node u4 t1 { }; node u5 t1 { }; node u6 t1 { }; node u7 t1 { }; node u8 t1 { }; node u9 t1 { }; port o = u0->o; };\ntemplate t3 { node u0 t2 { }; node u1 t2 { }; node u2 t2 { }; node u3 t2 { }; node u4 t2 { }; node u5 t2 { }; node u6 t2 { }; node u7 t2 { }; node u8 t2 { }; node u9 t2 { }; port o = u0->o; };\ntemplate t4 { node u0 t3 { }; node u1 t3 { }; node u2 t3 { }; node u3 t3 { }; node u4 t3 { }; node u5 t3 { }; node u6 t3 { }; node u7 t3 { }; node u8 t3 { }; node u9 t3 { }; port o = u0->o; };\ntemplate t5 { node u0 t4 { }; node u1 t4 { }; node u2 t4 { }; node u3 t4 { }; node u4 t4 { }; node u5 t4 { }; node u6 t4 { }; node u7 t4 { }; node u8 t4 { }; node u9 t4 { }; port o = u0->o; };\nnode big t5 { };\n",
+      "template `t5' written out is more than 200000 tokens", 6 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -2414,7 +2417,14 @@ libraries (void)
                     "    port o = m->out;\n};\n");
     library("tlib2", "template t2 {\n    node m math::mul { in0 = 2; };\n"
                      "    port o = m->out;\n};\n");
-    library("uses", "use \"tlib\";\n");
+    library("uses", "use \"tlib\";\n"
+                    "template u { node a t2 { }; port o = a->o; };\n");
+    library("self", "use \"self\";\n");
+    library("cyca", "use \"cycb\";\n");
+    library("cycb", "use \"cyca\";\n");
+    library("late", "template z { node m math::mul { in0 = 1; }; port o = m->out; };\n"
+                    "use \"tlib\";\n");
+    library("nest", "use \"nolib\";\n");
     library("notonly", "node x math::mul { in0 = 1; };\n");
     library("badlex", "template q {\n    description \"no end\n};\n");
     library("broken", "template b {\n    node m math::mul { in0 = zz->out; };\n"
@@ -2452,8 +2462,18 @@ static const LibraryRefusal libraryRefusals[] = {
     { "a library used after a template",
       "template x { node m math::mul { in0 = 1; }; port o = m->out; };\nuse \"tlib\";\n",
       "`use' comes before the file's templates and nodes", "", 2 },
-    { "a library that uses a library", "use \"uses\";\n",
-      "a library cannot use another yet", "templates/uses.dspt 11:1", 1 },
+    { "a library using itself", "use \"self\";\n",
+      "libraries using each other: self uses self", "", 1 },
+    { "two libraries using each other", "use \"cyca\";\n",
+      "libraries using each other: cyca uses cycb uses cyca", "", 1 },
+    { "a library's `use' after its templates", "use \"late\";\n",
+      "`use' comes before the library's templates", "templates/late.dspt 12:1", 1 },
+    { "a library using one there is none of", "use \"nest\";\n",
+      "templates/nest.dspt, using `nolib'", "no template library `nolib'", 1 },
+    { "a template of a library reached only through another",
+      "use \"uses\";\nnode a t2 { };\n",
+      "template `t2' is library `tlib''s, which this file reaches only through "
+      "another: add `use \"tlib\";'", "", 2 },
     { "a library holding a node", "use \"notonly\";\n",
       "a library holds templates only", "templates/notonly.dspt 11:1", 1 },
     { "a library that does not lex", "use \"badlex\";\n",
@@ -2506,6 +2526,25 @@ libraryRefusalsSay (void)
                found && inside ? "" : "want line " + std::to_string(1 + r.line) + " `" +
                                       r.says + "' `" + r.also + "', got " +
                                       (all.empty() ? "nothing" : all));
+    }
+
+    /* A library's template built on one it uses, and one library reached
+       both ways, in either order. */
+    for (const char *uses : { "use \"uses\";\nnode a u { };\n",
+                              "use \"uses\";\nuse \"tlib\";\nnode a t2 { };\nnode b u { };\n",
+                              "use \"tlib\";\nuse \"uses\";\nnode a t2 { };\nnode b u { };\n" })
+    {
+        const string text = string("name \"t\";\n") + uses +
+                            "node ionode { channels = 1; out0 = a->o; };\nio ionode;\n";
+        vector<thLexToken> tokens;
+        string first;
+
+        thLexString(text, tokens);
+        report(thDspCheck(tokens, [&](int line, const string &msg) {
+                   if (first.empty())
+                       first = "line " + std::to_string(line) + ": " + msg;
+               }),
+               string("loads: ") + uses, first);
     }
 
     string text, why;
@@ -3269,6 +3308,50 @@ arrayEditsSayOnly (const string &plugins)
            (example.empty() ? "" : ", as " + example));
 }
 
+/* A knob's heading names the use its node is in, the innermost; where two
+   such would head alike, each takes its whole path. Two knobs a node, so
+   no heading is a group of one, which the panel dissolves. */
+static void
+nestedHeadings (const string &plugins)
+{
+    const string text =
+        "name \"t\";\n"
+        "template oa { @ag = 0.5; @ag.widget = 1; @af = 330; @af.widget = 1;\n"
+        "              node o osc::simple { freq = @af; amp = @ag; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template ob { @bg = 0.5; @bg.widget = 1; @bf = 330; @bf.widget = 1;\n"
+        "              node o osc::simple { freq = @bf; amp = @bg; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template od { @dg = 0.5; @dg.widget = 1; @df = 330; @df.widget = 1;\n"
+        "              node o osc::simple { freq = @df; amp = @dg; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template wa { node w oa { }; port out = w->out; };\n"
+        "template wb { node w ob { }; port out = w->out; };\n"
+        "template vd { node v od { }; port out = v->out; };\n"
+        "node b1 wa { };\n"
+        "node b2 wb { };\n"
+        "node d vd { };\n"
+        "node m math::add { in0 = b1->out + b2->out; in1 = d->out; };\n"
+        "node ionode { channels = 1; out0 = m->out; play = 1; };\n"
+        "io ionode;\n";
+    ArgPanel panel;
+    thPanel drawn;
+    std::map<string, string> got;
+
+    /* The panel reads thSynth::instance(), the first synth made. */
+    parser(plugins).loadTreeText("templatecheck.dsp", text, 0, 100);
+    panel.setChannel(0);
+    panel.build(drawn);
+    for (const char *k : { "ag", "bg", "dg" })
+        if (const thPanelRow *row = drawn.find(k))
+            got[k] = row->group;
+
+    report(got["ag"] == "o (b1.w)" && got["bg"] == "o (b2.w)" && got["dg"] == "o (v)",
+           "a knob inside a use inside a use is headed by the innermost use, or "
+           "the whole path where two would head alike",
+           "ag `" + got["ag"] + "', bg `" + got["bg"] + "', dg `" + got["dg"] + "'");
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -3575,6 +3658,7 @@ main (int argc, char *argv[])
         editsStayOut(plugins);
         knobEditsSayOnly(plugins);
         nestedKnobsEdit(plugins);
+        nestedHeadings(plugins);
         arrayEditsSayOnly(plugins);
     }
 

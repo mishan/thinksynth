@@ -60,6 +60,31 @@ export function usesOf (text)
     return [...names];
 }
 
+/* The libraries a text uses, and those they use, each once: a library
+   may use others (docs/DSP_FORMAT.md). `read(name)' is a file's text, or
+   null where there is none; one that uses itself is read once. */
+export function librariesOf (text, read)
+{
+    const out = new Set();
+    const todo = usesOf(text);
+
+    while (todo.length > 0)
+    {
+        const lib = todo.shift();
+
+        if (out.has(lib))
+            continue;
+        out.add(lib);
+
+        const libText = read(lib);
+
+        if (libText !== null)
+            todo.push(...usesOf(libText));
+    }
+
+    return [...out];
+}
+
 /* The samples a graph names, under the name dsp/ holds them by. */
 export function samplesOf (text)
 {
@@ -74,11 +99,12 @@ export function samplesOf (text)
 }
 
 /* Every file of dsp/ a piece needs but its samples: the graphs it names,
-   the libraries they use and the libraries its own inline graphs use.
+   the libraries they use, the libraries its own inline graphs use, and
+   the libraries those use.
    `read(name)' is a file's text, or null where there is none. */
 export function filesFor (genText, read)
 {
-    const out = new Set(usesOf(genText));
+    const out = new Set(librariesOf(genText, read));
 
     for (const name of dspNames(uncommented(genText)))
     {
@@ -87,7 +113,7 @@ export function filesFor (genText, read)
         const text = read(name);
 
         if (text !== null)
-            for (const lib of usesOf(text))
+            for (const lib of librariesOf(text, read))
                 out.add(lib);
     }
 

@@ -2385,8 +2385,9 @@ static bool instrumentText (const thcInstrument &inst, std::string &text)
     return graphFileText(inst.dsp, text);
 }
 
-/* True if the graph `name' uses a library `changed' names: an edit of
-   templates/NAME.dspt is an edit of every graph using it. */
+/* True if the graph `name' uses a library `changed' names, itself or
+   through another: an edit of templates/NAME.dspt is an edit of every
+   graph using it. */
 static bool libraryChanged (const std::string &name,
                             const std::set<std::string> &changed)
 {
@@ -2397,7 +2398,13 @@ static bool libraryChanged (const std::string &name,
             return f.compare(0, 10, "templates/") == 0; }) ||
         !graphFileText(name, text) || !thLexString(text, t))
         return false;
-    for (const std::string &lib : thTemplateUses(t))
+    std::vector<std::string> libs;
+    std::string why;
+
+    /* One it cannot read is changed as far as it can tell. */
+    if (!thTemplateUsesAll(t, libs, why))
+        return true;
+    for (const std::string &lib : libs)
         if (changed.count("templates/" + lib + ".dspt"))
             return true;
     return false;

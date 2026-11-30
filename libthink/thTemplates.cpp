@@ -279,6 +279,14 @@ public:
 
     /* Read a template's body, as `run' reads a patch, for template
        `outer': its uses written out, and the flat body left in `out'. */
+    /* The libraries the file names in its own `use' lines: a template
+       of one it reaches only through another is not the file's to use. */
+    void naming (const vector<string> &libraries)
+    {
+        named_.insert(libraries.begin(), libraries.end());
+        naming_ = true;
+    }
+
     void inside (const string &outer, const std::map<string, Template> &templates,
                  const std::set<string> &later)
     {
@@ -339,7 +347,8 @@ private:
     /* Reading a template's body, not a patch: the template's name, and
        every template the file defines, here or after. */
     string outer_;
-    std::set<string> later_;
+    std::set<string> later_, named_;
+    bool naming_ = false;
 
     Tokens declared (const Source &s, const Tokens &decl, const string &name) const;
     std::map<string, Knob> knobs_;
@@ -1128,6 +1137,18 @@ Expander::run (Tokens &out)
 
                 if (tn == outer_)
                     return fail(in_[k], "template " + quote(tn) + " cannot use itself");
+                if (naming_ && templates_.count(tn))
+                {
+                    const string &w = templates_.at(tn).at.within;
+                    const size_t lb = w.find("templates/"), le = w.find(".dspt");
+                    const string lib = lb == string::npos || le == string::npos
+                                     ? string() : w.substr(lb + 10, le - lb - 10);
+
+                    if (!lib.empty() && !named_.count(lib))
+                        return fail(in_[k], "template " + quote(tn) + " is library " +
+                                    quote(lib) + "'s, which this file reaches only "
+                                    "through another: add `use \"" + lib + "\";'");
+                }
                 if (!templates_.count(tn))
                     return fail(in_[k], later_.count(tn)
                                 ? "template " + quote(tn) + " is used before it is "
@@ -1360,7 +1381,9 @@ Expander::run (Tokens &out)
                 if (!rename(*u.t, r, u, stack, out))
                     return false;
             if (out.size() > TH_TEMPLATE_TOKENS)
-                return fail(u.at, "the patch written out is more than " +
+                return fail(u.at, (outer_.empty() ? string("the patch")
+                                                  : "template " + quote(outer_)) +
+                            " written out is more than " +
                             std::to_string(TH_TEMPLATE_TOKENS) + " tokens: "
                             "templates used inside templates multiply at each "
                             "level");
@@ -1464,12 +1487,99 @@ where (const string &name, const thLexToken &t)
            std::to_string(t.col);
 }
 
-/* `in' with each `use "NAME";' its library's templates, each token at the
-   `use' and its own place in `within', so every line said is the patch's. */
+/* Library `name', which `at' uses, onto `out' after every library it
+   uses itself, each once: `loaded' holds those already out, `chain' the
+   ones being loaded, so two using each other are refused. Each token at
+   `at', its own place in `within'. */
+bool
+loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
+             vector<string> &chain, Tokens &out, string &why, thLexToken &bad)
+{
+    const auto fail = [&](const string &what) {
+        why = (chain.empty() ? string() : "templates/" + chain.back() + ".dspt, "
+               "using " + quote(name) + ": ") + what;
+        bad = at;
+        return false;
+    };
+
+    if (std::find(chain.begin(), chain.end(), name) != chain.end())
+    {
+        string loop;
+
+        for (const string &c : chain)
+            loop += c + " uses ";
+        return fail("libraries using each other: " + loop + name);
+    }
+    if (loaded.count(name))
+        return true;
+
+    string text, said;
+    Tokens lib;
+
+    if (!thTemplateLibrary(name, text, said))
+        return fail(said);
+    if (!thLexString(text, lib))
+    {
+        for (const thLexToken &t : lib)
+            if (t.kind == thLexToken::ERROR)
+                return fail(where(name, t) + ": " + t.text);
+        return fail("templates/" + name + ".dspt does not read");
+    }
+
+    bool late = false;
+
+    chain.push_back(name);
+    for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
+        if ((e = statementEnd(lib, b, lib.size())) == b || !isPunct(lib[e - 1], ";"))
+            return fail(where(name, lib[b]) + ": a template in a library ends "
+                        "with `};'");
+        else if (isWord(lib[b], "use"))
+        {
+            if (e != b + 3 || lib[b + 1].kind != thLexToken::STRING)
+                return fail(where(name, lib[b]) + ": a library is used as "
+                            "`use \"name\";'");
+            if (late)
+                return fail(where(name, lib[b]) + ": `use' comes before the "
+                            "library's templates");
+            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, why, bad))
+                return false;
+        }
+        else if (!isWord(lib[b], "template"))
+            return fail(where(name, lib[b]) + ": a library holds templates only, "
+                        "not " + quote(lib[b].text));
+        else
+            late = true;
+    chain.pop_back();
+
+    for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
+    {
+        e = statementEnd(lib, b, lib.size());
+        if (isWord(lib[b], "use"))
+            continue;
+        for (size_t k = b; k < e; k++)
+        {
+            thLexToken t = lib[k];
+
+            t.within = where(name, t);
+            t.line = at.line;
+            t.col = at.col;
+            t.off = at.off;
+            t.end = at.end;
+            out.push_back(t);
+        }
+    }
+    loaded.insert(name);
+
+    return true;
+}
+
+/* `in' with each `use "NAME";' its library's templates, and theirs, each
+   token at the `use' and its own place in `within', so every line said is
+   the patch's. */
 bool
 withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
 {
-    std::set<string> used;
+    std::set<string> used, loaded;
     bool late = false;
     const auto fail = [&](const thLexToken &at, const string &what) {
         why = what;
@@ -1495,44 +1605,12 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
             return fail(in[s], "`use' comes before the file's templates and nodes");
 
         const string &name = in[s + 1].text;
+        vector<string> chain;
 
         if (!used.insert(name).second)
             return fail(in[s + 1], "library " + quote(name) + " is used twice");
-
-        string text, said;
-        Tokens lib;
-
-        if (!thTemplateLibrary(name, text, said))
-            return fail(in[s + 1], said);
-        if (!thLexString(text, lib))
-        {
-            for (const thLexToken &t : lib)
-                if (t.kind == thLexToken::ERROR)
-                    return fail(in[s + 1], where(name, t) + ": " + t.text);
-            return fail(in[s + 1], "templates/" + name + ".dspt does not read");
-        }
-
-        for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
-            if ((e = statementEnd(lib, b, lib.size())) == b || !isPunct(lib[e - 1], ";"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a template in a library "
-                            "ends with `};'");
-            else if (isWord(lib[b], "use"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a library cannot use "
-                            "another yet");
-            else if (!isWord(lib[b], "template"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a library holds "
-                            "templates only, not " + quote(lib[b].text));
-
-        for (thLexToken t : lib)
-            if (t.kind != thLexToken::END)
-            {
-                t.within = where(name, t);
-                t.line = in[s].line;
-                t.col = in[s].col;
-                t.off = in[s].off;
-                t.end = in[s].end;
-                out.push_back(t);
-            }
+        if (!loadLibrary(name, in[s + 1], loaded, chain, out, why, bad))
+            return false;
         s = e;
     }
     out.push_back(in.empty() ? thLexToken() : in.back());
@@ -1637,6 +1715,34 @@ thTemplateUses (const Tokens &tokens)
 }
 
 bool
+thTemplateUsesAll (const Tokens &tokens, vector<string> &out, string &why)
+{
+    std::set<string> seen;
+    vector<string> todo = thTemplateUses(tokens);
+
+    out.clear();
+    for (size_t i = 0; i < todo.size(); i++)
+    {
+        string text, said;
+        Tokens lib;
+
+        if (!seen.insert(todo[i]).second)
+            continue;
+        if (!thTemplateLibrary(todo[i], text, said) || !thLexString(text, lib))
+        {
+            why = "library " + quote(todo[i]) + " does not read" +
+                  (said.empty() ? string() : ": " + said);
+            return false;
+        }
+        out.push_back(todo[i]);
+        for (const string &n : thTemplateUses(lib))
+            todo.push_back(n);
+    }
+
+    return true;
+}
+
+bool
 thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
 {
     Tokens expanded, in;
@@ -1647,6 +1753,8 @@ thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
         return false;
 
     Expander x(in, why, bad);
+
+    x.naming(thTemplateUses(tokens));
 
     if (!x.run(expanded))
         return false;
@@ -1668,6 +1776,8 @@ thTemplateKnobSources (const Tokens &tokens, std::map<string, thTemplateKnob> &o
 
     Expander x(in, why, bad);
 
+    x.naming(thTemplateUses(tokens));
+
     if (!x.run(expanded))
         return false;
 
@@ -1688,6 +1798,8 @@ thTemplateSharedKnobs (const Tokens &tokens,
 
     Expander x(in, why, bad);
 
+    x.naming(thTemplateUses(tokens));
+
     if (!x.run(expanded))
         return false;
 
@@ -1705,6 +1817,8 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
         return false;
 
     Expander x(in, why, bad);
+
+    x.naming(thTemplateUses(tokens));
 
     if (!x.run(expanded))
         return false;
@@ -1785,6 +1899,8 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 bool
 thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 {
+    const vector<string> names = thTemplateUses(tokens);
+
     /* Most files use no library: those are not copied. */
     if (std::any_of(tokens.begin(), tokens.end(),
                     [](const thLexToken &t) { return isWord(t, "use"); }))
@@ -1819,6 +1935,8 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 
     Tokens out;
     Expander x(tokens, why, bad);
+
+    x.naming(names);
 
     if (!x.run(out))
         return false;

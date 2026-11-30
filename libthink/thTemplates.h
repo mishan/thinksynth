@@ -70,6 +70,11 @@ THINK_API bool thTemplateLibrary (const std::string &name, std::string &text,
 /* The libraries a file's `use' lines name, in order. */
 THINK_API std::vector<std::string> thTemplateUses (const std::vector<thLexToken> &tokens);
 
+/* Every library `tokens' uses, and every one those use, each once; false,
+   with `why', if one cannot be read. */
+THINK_API bool thTemplateUsesAll (const std::vector<thLexToken> &tokens,
+                                  std::vector<std::string> &out, std::string &why);
+
 /* What a file's templates say of themselves, as JSON, for whoever finds
  * and uses a template as it does a node: each one's description and tags,
  * its parameters with defaults and fields, its ports with what each reads
