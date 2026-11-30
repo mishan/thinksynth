@@ -3736,6 +3736,10 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
             why += "instrument '" + ni.name + "': " + err + "; ";
             ok = false;
         }
+
+        /* Whatever grew on its channel grew on the graph that is gone. */
+        if (!same)
+            forgetGrowth(ni.channel);
     }
 
     /* The master effect by the same rule: a changed declaration, or its
