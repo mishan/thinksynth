@@ -3730,8 +3730,11 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
         }
 
         std::string err;
+        const thMidiChan *before =
+            synth_ != NULL ? synth_->getChannel(ni.channel) : NULL;
 
-        /* Whatever grew on its channel grew on the graph that is gone. */
+        /* Whatever grew on its channel grew on the graph that is gone: on
+           one applied, or refused after it went on and came off again. */
         if (same)
             ;
         else if (applyInstrument(n, err))
@@ -3740,6 +3743,8 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
         {
             why += "instrument '" + ni.name + "': " + err + "; ";
             ok = false;
+            if ((synth_ != NULL ? synth_->getChannel(ni.channel) : NULL) != before)
+                forgetGrowth(ni.channel);
         }
     }
 
