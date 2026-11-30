@@ -1757,6 +1757,14 @@ find_program(THINK_NODE node)
 # What a room, the relay and the SDK gather of each piece against what the
 # native loader opens (gatherercheck.mjs). wasm/web/uses.js imports nothing,
 # so node alone runs it.
+# --files is an output of its own, quiet or not.
+add_test(NAME genwav.files
+         COMMAND genwav -p "${PROJECT_BINARY_DIR}/plugins/" -q -s 0.1 --files -
+                 "${PROJECT_SOURCE_DIR}/gen/airports.gen")
+set_tests_properties(genwav.files PROPERTIES
+                     PASS_REGULAR_EXPRESSION "\"amb01.dsp\""
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
+
 if(THINK_NODE)
   add_test(NAME gatherercheck
            COMMAND ${THINK_NODE} "${PROJECT_SOURCE_DIR}/scripts/gatherercheck.mjs"

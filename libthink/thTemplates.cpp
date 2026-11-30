@@ -373,6 +373,12 @@ Expander::readTemplate (size_t b, size_t e)
             const bool field = s + 2 < end && isPunct(body[s + 2], ".");
             const auto known = t.param.find(p);
 
+            /* A use leaving it unbound would make it the patch's control,
+               and the channel's own level takes that name's place. */
+            if (p == "amp")
+                return fail(body[s + 1], quote("@amp") + " is the channel's level, "
+                            "not a template's parameter");
+
             if (field)
             {
                 const string f = s + 3 < end && body[s + 3].kind == thLexToken::WORD

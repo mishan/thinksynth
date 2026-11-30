@@ -792,7 +792,7 @@ int main (int argc, char **argv)
 
     if (wavFile.empty() && tapeFile.empty() && midiFile.empty() && quiet &&
         !levels && !nodeLevels && !sections && !checkOnly && !listStages &&
-        stemsDir.empty() && videoFile.empty())
+        stemsDir.empty() && videoFile.empty() && filesFile.empty())
     {
         fprintf(stderr, "%s: nothing to write and nothing to say\n", argv[0]);
         return 2;
