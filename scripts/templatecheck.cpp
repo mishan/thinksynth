@@ -890,6 +890,14 @@ static const Refusal refusals[] = {
     { "an array named by a word of the language",
       "node port[2] osc::simple { freq = 440; };\n",
       "`port' is a word of the language", 1 },
+    { "an array's size past the largest, read before it is declared",
+      "node m math::mul { in0 = x[3]->out; in1 = 1; };\n"
+      "node x[2147483648] osc::simple { freq = 440; };\n",
+      "`node x[N]' wants a whole number from 1 to 64", 2 },
+    { "a template inside a template",
+      "template a {\n    template b { node o osc::simple { freq = 1; }; port p = o->out; };\n"
+      "    node o osc::simple { freq = 1; };\n    port p = o->out;\n};\n",
+      "a template holds parameters, nodes, ports", 2 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -2022,6 +2030,22 @@ io ionode;
                     "    node o[2] osc::simple { freq = 440; waveform = 1; };\n", open);
         report(!thExpandTemplates(open, why, bad) && why.find("does not close") != string::npos,
                "a template left open, its last node an array, is refused", why);
+    }
+
+    /* Nested deep, refused at the first: not a reader's stack's worth. */
+    {
+        vector<thLexToken> deep;
+        string text;
+
+        for (int k = 0; k < 20000; k++)
+            text += "template a { ";
+        for (int k = 0; k < 20000; k++)
+            text += "}; ";
+        why.clear();
+        thLexString(text + "\nnode ionode { channels = 1; out0 = 0; };\nio ionode;\n", deep);
+        report(!thExpandTemplates(deep, why, bad) &&
+               why.find("a template holds") != string::npos,
+               "templates nested deep are refused at the first", why);
     }
 
     /* A tab in a description is JSON's `\t', not a raw one. */

@@ -261,8 +261,9 @@ templateAt (const Tokens &tokens, size_t k, size_t e)
 }
 
 /* Every array's size in [b, e), a template's body left to its own; false
-   for an array's name another node in it has too, which written out would
-   hide from the template pass. `templ' is the template whose body it is. */
+   for a size that is not one, read or not, or an array's name another node
+   in it has too, which written out would hide from the template pass.
+   `templ' is the template whose body it is. */
 static bool
 sizesIn (const Tokens &tokens, size_t b, size_t e, const string &templ,
          Sizes &sizes, string &why, thLexToken &bad)
@@ -270,7 +271,7 @@ sizesIn (const Tokens &tokens, size_t b, size_t e, const string &templ,
     std::map<string, bool> declared;    /* name, and whether an array's */
 
     for (size_t j = b; j + 2 < e; j++)
-        if (templateAt(tokens, j, e))
+        if (templ.empty() && templateAt(tokens, j, e))
             j = blockEnd(tokens, j + 2, e) - 1;
         else if (isWord(tokens[j], "node") && tokens[j + 1].kind == thLexToken::WORD)
         {
@@ -285,8 +286,16 @@ sizesIn (const Tokens &tokens, size_t b, size_t e, const string &templ,
                             why, bad);
             declared[name.text] = array;
 
-            if (array && j + 3 < e && tokens[j + 3].kind == thLexToken::NUMBER)
-                sizes[name.text] = (int)tokens[j + 3].num;
+            if (!array)
+                continue;
+            if (j + 4 >= e || tokens[j + 3].kind != thLexToken::NUMBER ||
+                !isPunct(tokens[j + 4], "]") ||
+                tokens[j + 3].num != floor(tokens[j + 3].num) ||
+                tokens[j + 3].num < 1 || tokens[j + 3].num > TH_ARRAY_MAX)
+                return fail(name, "`node " + name.text + "[N]' wants a whole "
+                            "number from 1 to " + std::to_string(TH_ARRAY_MAX),
+                            why, bad);
+            sizes[name.text] = (int)tokens[j + 3].num;
         }
 
     return true;
@@ -310,7 +319,9 @@ expand (const Tokens &tokens, size_t b, size_t e, const string &templ, Tokens &o
     {
         const thLexToken &t = tokens[k];
 
-        if (templateAt(tokens, k, e))
+        /* A template's; one inside another is the template pass's to
+           refuse. */
+        if (templ.empty() && templateAt(tokens, k, e))
         {
             bool closed;
             const size_t end = blockEnd(tokens, k + 2, e, &closed);
@@ -362,15 +373,6 @@ expand (const Tokens &tokens, size_t b, size_t e, const string &templ, Tokens &o
         if (isPunct(tokens[k + 2], "["))
         {
             const thLexToken &name = tokens[k + 1];
-
-            if (k + 4 >= e ||
-                tokens[k + 3].kind != thLexToken::NUMBER ||
-                !isPunct(tokens[k + 4], "]") ||
-                tokens[k + 3].num != floor(tokens[k + 3].num) ||
-                tokens[k + 3].num < 1 || tokens[k + 3].num > TH_ARRAY_MAX)
-                return fail(name, "`node " + name.text + "[N]' wants a whole "
-                            "number from 1 to " +
-                            std::to_string(TH_ARRAY_MAX), why, bad);
 
             /* A template's name, where a plugin's is `kind::name'. */
             if (k + 6 < e && tokens[k + 5].kind == thLexToken::WORD &&
