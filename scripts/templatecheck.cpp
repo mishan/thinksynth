@@ -623,6 +623,77 @@ node ionode { channels = 2; out0 = ((g_0->out) + (g_1->out)) * (0 + 1) + m->out;
 io ionode;
 )" },
 
+    { "a template using a template, twice, a knob both leave unbound shared",
+      R"(
+template inner {
+    @f;
+    @g = 0.5;
+    @g.widget = 1;
+    @g.min = 0;
+    @g.max = 1;
+    @g.label = "Gain";
+    node o osc::simple { freq = @f; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template outer {
+    @f;
+    node a inner { f = @f; };
+    node b inner { f = @f * 2; };
+    node m math::add { in0 = a->out; in1 = b->out; };
+    port out = m->out;
+};
+node x outer { f = 220; };
+node ionode { channels = 1; out0 = x->out; play = 1; };
+io ionode;
+)",
+      R"(
+@g = 0.5;
+@g.widget = 1;
+@g.min = 0;
+@g.max = 1;
+@g.label = "Gain";
+node x_a_o osc::simple { freq = ((220)); amp = @g; waveform = 1; };
+node x_b_o osc::simple { freq = ((220) * 2); amp = @g; waveform = 1; };
+node x_m math::add { in0 = (x_a_o->out); in1 = (x_b_o->out); };
+node ionode { channels = 1; out0 = (x_m->out); play = 1; };
+io ionode;
+)" },
+
+    { "three levels, the middle use's knobs prefixed, an outer port reading an "
+      "inner port",
+      R"(
+template l1 {
+    @g = 0.5;
+    @g.widget = 1;
+    @g.label = "Gain";
+    node o osc::simple { freq = 330; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template l2 {
+    node p l1 knobs "p" { };
+    port out = p->out * 0.5;
+};
+template l3 {
+    @h = 2;
+    node q l2 { };
+    node r math::mul { in0 = q->out; in1 = @h; };
+    port out = r->out;
+};
+node z l3 { };
+node ionode { channels = 1; out0 = z->out; play = 1; };
+io ionode;
+)",
+      R"(
+@pg = 0.5;
+@pg.widget = 1;
+@pg.label = "Gain";
+@h = 2;
+node z_q_p_o osc::simple { freq = 330; amp = @pg; waveform = 1; };
+node z_r math::mul { in0 = ((z_q_p_o->out) * 0.5); in1 = @h; };
+node ionode { channels = 1; out0 = (z_r->out); play = 1; };
+io ionode;
+)" },
+
     { "names after `->' and arg names before `[' are not nodes, whatever "
       "the template calls its nodes",
       R"(
@@ -797,9 +868,6 @@ static const Refusal refusals[] = {
     { "a node with no plugin in a template",
       "template t { node io2 { channels = 1; }; };\n",
       "a node with no plugin", 1 },
-    { "a template using a template",
-      "template t { node v voice { note = 1; trigger = 1; }; };\n",
-      "a template cannot use a template", 1 },
     { "something else in a template",
       "template t { name \"x\"; };\n",
       "a template holds parameters, nodes, ports and its description and tags", 1 },
@@ -1011,6 +1079,25 @@ static const Refusal refusals[] = {
     { "a sum of more terms than an array has elements",
       "node m math::mul { in0 = sum([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]); in1 = 1; };\n",
       "a sum of 65 terms: at most 64", 1 },
+    { "a template using one defined after it",
+      "template a { node u b { }; port o = u->o; };\n"
+      "template b { node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `b' is used before it is defined", 1 },
+    { "a template using itself",
+      "template a { node u a { }; node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `a' cannot use itself", 1 },
+    { "a template declaring a knob a use inside it leaves unbound",
+      "template a { @g = 1; node m math::mul { in0 = @g; }; port o = m->out; };\n"
+      "template b {\n    @g = 2;\n    node u a { };\n    port o = u->o;\n};\n",
+      "`@g' is left to template `b' by `u'", 3 },
+    { "a template reading a knob a use inside it leaves unbound, with no default",
+      "template a { @g = 1; node m math::mul { in0 = @g; }; port o = m->out; };\n"
+      "template b {\n    @g;\n    node u a { };\n    port o = u->o;\n};\n",
+      "`@g' is left to template `b' by `u'", 3 },
+    { "a string bound inside a template to a parameter",
+      "template a { @s = \"x.wav\"; node m osc::sample { file = @s; }; port o = m->out; };\n"
+      "template b { @t = \"y.wav\"; node u a { s = @t; }; port o = u->o; };\n",
+      "`s' is a string: bind it to one", 2 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -3182,6 +3269,58 @@ arrayEditsSayOnly (const string &plugins)
            (example.empty() ? "" : ", as " + example));
 }
 
+/* A knob a use inside a template leaves unbound is the patch's knob like
+   any other: moved and relabeled, and the rest of it as its template
+   declares it. Refused would pass the general check, so it is held to
+   taking the edit here. */
+static void
+nestedKnobsEdit (const string &plugins)
+{
+    int edited = 0, wrong = 0;
+    string example;
+
+    for (const Twin &t : twins)
+    {
+        const string text = string("name \"t\";\n") + VOICE + t.templated;
+
+        if (strstr(t.what, "a template using a template") == NULL &&
+            strstr(t.what, "three levels") == NULL)
+            continue;
+
+        const Knobs before = knobFields(plugins, text);
+        std::map<string, string> made;
+        Tokens tk;
+
+        thLexString(text, tk);
+        thTemplateKnobs(tk, made);
+
+        for (const auto &k : before)
+            for (const KnobEdit &e : knobEdits(k.first, k.second))
+            {
+                if (!made.count(k.first) || e.what.compare(0, 7, "renamed") == 0)
+                    continue;
+
+                string after = text, why;
+                Knobs says = before;
+
+                e.says(says);
+                edited++;
+                if (e.edit(after, why) != NodeEdit::OK ||
+                    knobFields(plugins, after) != says)
+                {
+                    wrong++;
+                    if (example.empty())
+                        example = e.what + ": " + why + "\n" + after;
+                }
+            }
+    }
+
+    report(edited > 0 && wrong == 0,
+           "a knob a use inside a template leaves unbound takes every edit",
+           std::to_string(edited) + " edits, " + std::to_string(wrong) + " wrong" +
+           (example.empty() ? "" : ", as " + example));
+}
+
 /* Every knob of every fixture, edited once and twice in each way the
    editor edits one: refused with no byte changed, or every control just
    as it was but for what the edits say. */
@@ -3435,6 +3574,7 @@ main (int argc, char *argv[])
         namesShown(plugins);
         editsStayOut(plugins);
         knobEditsSayOnly(plugins);
+        nestedKnobsEdit(plugins);
         arrayEditsSayOnly(plugins);
     }
 
