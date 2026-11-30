@@ -179,10 +179,7 @@ class Engine
         for (const [name, t] of [['', text], ...texts])
         {
             if (name !== '')
-            {
-                this.sent.add(name);
                 this.synth.instrument(name, t);
-            }
 
             for (const sample of samplesOf(t))
                 if (this.index.has(sample) && !this.sent.has(sample))
@@ -197,6 +194,11 @@ class Engine
             this.sent.add(name);
             this.synth.sample(name, new Uint8Array(bytes));
         }));
+
+        /* Only once their samples are in: a load that failed on one is
+           asked again, texts and all. */
+        for (const name of texts.keys())
+            this.sent.add(name);
     }
 
     async get (path)

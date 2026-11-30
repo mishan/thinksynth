@@ -1044,15 +1044,25 @@ corpus (const string &plugins, int argc, char **argv, int first)
         if (!thTemplateUses(tokens).empty())
         {
             string twin = text, why;
+            Tokens again;
 
-            for (const string &lib : thTemplateUses(tokens))
-            {
-                string libText;
+            /* Each `use' statement's own span, last first, however it is
+               laid out. */
+            for (size_t k = tokens.size(); k-- > 0;)
+                if (tokens[k].kind == thLexToken::WORD && tokens[k].text == "use" &&
+                    k + 2 < tokens.size() && tokens[k + 1].kind == thLexToken::STRING &&
+                    punct(tokens[k + 2], ";") && (k == 0 || punct(tokens[k - 1], ";")))
+                {
+                    string libText;
 
-                thTemplateLibrary(lib, libText, why);
-                twin = pasted(twin, lib, libText);
-            }
-            if (!render(plugins, twin, got) || got != want ||
+                    thTemplateLibrary(tokens[k + 1].text, libText, why);
+                    twin.replace(tokens[k].off, tokens[k + 2].end - tokens[k].off, libText);
+                }
+            thLexString(twin, again);
+            if (!thTemplateUses(again).empty())
+                report(false, string(argv[i]) + ": its libraries pasted in",
+                       "a `use' is left in the twin");
+            else if (!render(plugins, twin, got) || got != want ||
                 controls(plugins, twin) != ownControls ||
                 warnings(plugins, twin, false) != warnings(plugins, text, false))
                 report(false, string(argv[i]) + ": its libraries pasted in",
