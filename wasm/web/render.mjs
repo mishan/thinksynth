@@ -33,7 +33,8 @@ import { drain, loadErrors, tapeLine } from '../tape.mjs';
 export async function renderDirect (createThinkWeb,
                                     { rate = 48000, windowlen = 256,
                                       block = 128, text, events = [],
-                                      samples = {}, capture = null, frames })
+                                      samples = {}, instruments = {},
+                                      capture = null, frames })
 {
     const log = [];
     const M = await createThinkWeb({
@@ -49,6 +50,11 @@ export async function renderDirect (createThinkWeb,
     for (const [name, bytes] of Object.entries(samples))
         M.ccall('tw_sample', 'number', ['string', 'array', 'number'],
                 [name, bytes, bytes.length]);
+
+    /* And the files of dsp/ the graph reads beside its own text -- the
+       template libraries it uses -- under the name the index has. */
+    for (const [name, t] of Object.entries(instruments))
+        M.ccall('tw_instrument', 'number', ['string', 'string'], [name, t]);
 
     const ok = M.ccall('tw_load', 'number', ['number', 'string'],
                        [0, text]) !== 0;

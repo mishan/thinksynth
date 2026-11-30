@@ -185,6 +185,9 @@ its templates and nodes:
 use "breath";
 ```
 
+`dsp/templates/breath.dspt` is a player's breath -- an envelope, a tongued
+start and a late vibrato that moves the breath with the pitch -- and the
+tail a bore rings on with, which trumpet, trombone, horn and tuba share.
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,

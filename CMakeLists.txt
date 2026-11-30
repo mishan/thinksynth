@@ -471,7 +471,13 @@ endif()
 #
 # The check below is what keeps it that way.
 install(DIRECTORY dsp/     DESTINATION "${THINK_PKG_DATA_DIR}/dsp"
-        FILES_MATCHING PATTERN "*.dsp" PATTERN "samples/*.wav")
+        FILES_MATCHING PATTERN "*.dsp" PATTERN "samples/*.wav"
+                       PATTERN "templates/*.dspt")
+
+# The template libraries `use' reads (docs/DSP_FORMAT.md), for the check
+# below to find installed.
+file(GLOB _think_libraries RELATIVE "${PROJECT_SOURCE_DIR}/dsp" CONFIGURE_DEPENDS
+     "${PROJECT_SOURCE_DIR}/dsp/templates/*.dspt")
 
 # And then check the install did what it was told.
 #
@@ -482,6 +488,9 @@ install(DIRECTORY dsp/     DESTINATION "${THINK_PKG_DATA_DIR}/dsp"
 #      against a list of directories and does not recurse, which is why
 #      a piece writes `effect "fx/echo.dsp"' with the subdirectory in
 #      the name. A DSP installed any deeper is one nothing can open.
+#
+#   every template library is there.  `use "breath";' reads
+#      templates/breath.dspt; a patch installed without it does not load.
 #
 #   no two share a basename.  There were three collisions while the
 #      drawers installed -- bd10.dsp, rpiano1.dsp and supersaw.dsp each
@@ -520,6 +529,12 @@ install(CODE "
       list(APPEND _dupes \"\${_base}\")
     endif()
     list(APPEND _seen \"\${_base}\")
+  endforeach()
+
+  foreach(_lib ${_think_libraries})
+    if(NOT EXISTS \"\${_dsp}/\${_lib}\")
+      message(FATAL_ERROR \"the template library \${_lib} did not install\")
+    endif()
   endforeach()
 
   if(_deep)

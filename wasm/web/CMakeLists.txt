@@ -412,7 +412,7 @@ set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.j
                 growui.js bandchords.js bandideas.js bandkey.js bandview.js canvasview.js composerview.js
                 seqview.js sessionview.js nodeview.js rollview.js tapediff.js offline.js
                 layouts.js packs.js takes.js history.js manifest.json
-                silent.js horizon.js lookahead.js thinksynth.js)
+                silent.js horizon.js lookahead.js thinksynth.js uses.js)
 set(SITE_OUTPUTS "")
 
 foreach(f IN LISTS SITE_SOURCES)
@@ -561,6 +561,23 @@ foreach(f IN LISTS SHIPPED_SAMPLES)
       DEPENDS "${f}")
   list(APPEND SITE_OUTPUTS "${PROJECT_BINARY_DIR}/dsp/samples/${name}")
   list(APPEND dsp_names "\"samples/${name}\"")
+endforeach()
+
+# And the template libraries -- dsp/templates/*.dspt -- as
+# `templates/<name>', which is how `use' finds one (thTemplateLibrary under
+# `templates/'). Text, handed to the worklet as the graphs are; the patch
+# menu and check.mjs skip them, as a library is not a graph.
+file(GLOB SHIPPED_LIBRARIES "${THINK_TOP}/dsp/templates/*.dspt")
+list(SORT SHIPPED_LIBRARIES)
+
+foreach(f IN LISTS SHIPPED_LIBRARIES)
+  get_filename_component(name "${f}" NAME)
+  add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/dsp/templates/${name}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+              "${f}" "${PROJECT_BINARY_DIR}/dsp/templates/${name}"
+      DEPENDS "${f}")
+  list(APPEND SITE_OUTPUTS "${PROJECT_BINARY_DIR}/dsp/templates/${name}")
+  list(APPEND dsp_names "\"templates/${name}\"")
 endforeach()
 
 list(JOIN dsp_names ", " dsp_names)
@@ -853,6 +870,17 @@ foreach(f IN LISTS SHIPPED_FX)
 endforeach()
 install(FILES ${DIST_FX_FILES} DESTINATION dsp/fx PERMISSIONS ${SITE_FILE_MODE})
 
+set(DIST_LIBRARY_FILES "")
+foreach(f IN LISTS SHIPPED_LIBRARIES)
+  get_filename_component(name "${f}" NAME)
+  list(APPEND DIST_LIBRARY_FILES "${PROJECT_BINARY_DIR}/dsp/templates/${name}")
+endforeach()
+
+if(DIST_LIBRARY_FILES)
+  install(FILES ${DIST_LIBRARY_FILES}
+          DESTINATION dsp/templates PERMISSIONS ${SITE_FILE_MODE})
+endif()
+
 # And the kit. dsp/index.json names these the same way it names a graph, so
 # the page asks the server for every one of them whatever is installed --
 # and fetch() does not reject on a 404, so a missing wav arrives as the
@@ -955,7 +983,7 @@ add_dependencies(dist site thinkweb thinkevolve)
 # directory a game serves or installs as a package. Copied from the site
 # above rather than built again, so the two cannot differ.
 set(SDK_DIR "${PROJECT_BINARY_DIR}/sdk")
-set(SDK_FILES thinksynth.js host.js horizon.js lookahead.js silent.js
+set(SDK_FILES thinksynth.js uses.js host.js horizon.js lookahead.js silent.js
               engine.js worklet.js mirror.js ear.js evolve.js tape.js
               thinkweb.js thinkweb.wasm thinkevolve.js thinkevolve.wasm)
 list(TRANSFORM SDK_FILES PREPEND "${PROJECT_BINARY_DIR}/")

@@ -90,7 +90,7 @@ engine.tape = (m) =>
 };
 
 await engine.load(await piece('outrun.gen'),
-                  { voices: { lead: 'dsp "analog.dsp"; amp = 18;' } });
+                  { voices: { lead: 'dsp "trumpet.dsp"; amp = 18;' } });
 engine.on('ahead', (n) => ahead.push(...n));
 engine.on('played', (n) => played.push(...n));
 
@@ -194,6 +194,8 @@ try
 
     check(graphs.length > 0 && graphs.length < 20,
           `only the graphs the piece names are fetched: ${graphs.length}`);
+    check(r.fetched.some((u) => u.endsWith('/dsp/templates/breath.dspt')),
+          'and the template library a graph uses, the lead\'s');
 }
 finally
 {

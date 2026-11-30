@@ -9,29 +9,24 @@
 # held slides to it over `Slide', as a trombone's slide does between
 # positions, and a note after a rest is tongued afresh.
 #
-# THE BREATH is an envelope over `Breath', pushed past it at the start
-# as far as the node's full breath, the tongue letting the air go,
-# softer for a softer note: more breath is louder and brighter, as brass
-# is.
+# THE BREATH and THE VIBRATO are the breath library's
+# (dsp/templates/breath.dspt): an envelope over `Breath', a tongued
+# start, and a late vibrato that moves the breath with the pitch.
 #
 # THE LIP. `Lip' bends the lips around the note; at its ends it slurs to
 # the partial above or below.
 #
 # THE MUTE. `Mute' blends in a band-pass at 900 Hz after the bell, a
 # mute's narrow, nasal voice.
-#
-# THE VIBRATO comes late, and moves the breath with the pitch.
 
 name "Trombone";
 author "Misha Nasledov";
 description "A blown trombone: waveguide lips and bore, its slide gliding between overlapping notes.";
 category "Leads and stabs";
 
+use "breath";
+
     @breath = 0.8;
-    @breath.widget = 1;
-    @breath.min = 0.3;
-    @breath.max = 1;
-    @breath.label = "Breath";
 
     @lip = 0;
     @lip.widget = 1;
@@ -52,16 +47,7 @@ category "Leads and stabs";
     @noise.label = "Noise";
 
     @vibrato = 0;
-    @vibrato.widget = 1;
-    @vibrato.min = 0;
-    @vibrato.max = 60;
-    @vibrato.label = "Vibrato (cents)";
-
     @vibrate = 5;
-    @vibrate.widget = 1;
-    @vibrate.min = 0.5;
-    @vibrate.max = 10;
-    @vibrate.label = "Vibrato Rate (Hz)";
 
     @slide = 80 ms;
     @slide.widget = 1;
@@ -70,16 +56,7 @@ category "Leads and stabs";
     @slide.label = "Slide";
 
     @attack = 5 ms;
-    @attack.widget = 1;
-    @attack.min = 5ms;
-    @attack.max = 1000ms;
-    @attack.label = "Attack";
-
     @release = 80 ms;
-    @release.widget = 1;
-    @release.min = 20ms;
-    @release.max = 2000ms;
-    @release.label = "Release";
 
     @level = 1;
     @level.widget = 1;
@@ -105,28 +82,15 @@ node glide misc::slew {
     time = @slide;
 };
 
-node vib misc::vibrato {
-    in = glide->out;
-    rate = @vibrate;
-    depth = @vibrato;
-    delay = 400 ms;
-    rise = 400 ms;
-};
-
-node env env::adsr {
-    a = @attack;
-    d = 120 ms;
-    s = 1;
-    r = @release;
-    p = 1.4;
+node wind breath {
+    pitch = glide->out;
     trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
-# The breath follows the vibrato's bend, 4% each way at 20 cents.
 node lips osc::lip {
-    freq = vib->out;
-    pressure = @breath * (0.6 + 0.4 * ionode->velocity) * env->out *
-               (1 + (vib->out / glide->out - 1) * 3.5);
+    freq = wind->freq;
+    pressure = wind->pressure;
     lip = @lip;
     pedal = 58.3;
     noise = @noise;
@@ -138,16 +102,7 @@ node muted filt::svf {
     res = 0.7;
 };
 
-# The bore rings on after the breath stops, so the voice ends on this,
-# which fades the sound out over three times the release.
-node tail env::adsr {
-    a = 0;
-    d = 0;
-    s = 1;
-    r = @release * 3;
-    p = 1;
-    trigger = ionode->trigger;
-};
+node tail tail { trigger = ionode->trigger; };
 
 node mix math::mul {
     in0 = lips->out * (1 - @mute) + muted->out_band * @mute * 2;

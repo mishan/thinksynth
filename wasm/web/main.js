@@ -4887,7 +4887,8 @@ let genGroups = [];
 function playableDsps ()
 {
     return dspNames.filter((n) => !n.startsWith('fx/') &&
-                                  !n.startsWith('samples/'));
+                                  !n.startsWith('samples/') &&
+                                  !n.startsWith('templates/'));
 }
 
 /* The index carries the kit too, as `samples/<name>' -- the wavs

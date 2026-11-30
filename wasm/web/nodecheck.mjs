@@ -170,9 +170,16 @@ const dspDir = path.join(build, 'dsp');
    effect is a real .dsp with a real graph in it, which is the difference.
    Without this the wavs come back as `stray character' and seven patches
    that are not patches fail to build. */
-const names = JSON.parse(fs.readFileSync(path.join(dspDir, 'index.json'),
-                                         'utf8'))
-    .filter((n) => !n.startsWith('samples/'));
+const index = JSON.parse(fs.readFileSync(path.join(dspDir, 'index.json'), 'utf8'));
+
+/* A template library is no graph: it goes to the module, as the page hands
+   it over, for the graphs that use one. */
+for (const name of index.filter((n) => n.startsWith('templates/')))
+    M.ccall('tw_instrument', 'number', ['string', 'string'],
+            [name, fs.readFileSync(path.join(dspDir, name), 'utf8')]);
+
+const names = index.filter((n) => !n.startsWith('samples/') &&
+                                  !n.startsWith('templates/'));
 
 let graphs = 0, boxes = 0, edits = 0;
 
