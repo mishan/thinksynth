@@ -933,7 +933,7 @@ for (const name of names)
     const waiting = [];
     const why = [];
     const asked = new Map();    /* ticket, the template its graph uses */
-    let between = 0, mframe = 0;
+    let between = 0, mframe = 0, last = null;
 
     for (let done = 0; worklet !== null && mirror !== null && done < 3 * RATE;
          done += 128)
@@ -945,6 +945,7 @@ for (const name of names)
             const a = JSON.parse(ask);
 
             waiting.push(ask);
+            last = ask;
             asked.set(a.ticket, /node op (\w+)/.exec(a.text)[1]);
         }
 
@@ -965,6 +966,24 @@ for (const name of names)
             }
         }
     }
+
+    /* Asked against libraries further back than the installs it keeps:
+       refused, said, never grown against others. */
+    const count = mirror === null ? 0 : mirror._tw_libraries();
+
+    for (let k = 0; mirror !== null && k < 70; k++)
+        mirror.ccall('tw_instrument', 'number', ['string', 'string'],
+                     [`templates/spare${k}.dspt`, '']);
+
+    const a = JSON.parse(last ?? '{}');
+    const far = mirror === null || last === null ? {} :
+        JSON.parse(mirror.ccall('tw_grow_at', 'string',
+            ['number', 'string', 'string', 'number', 'string', 'number'],
+            [count, a.text, a.base, a.choice, a.kinds, a.want]));
+
+    if (last === null || !/further back/.test(far.why ?? ''))
+        fail('edit library grow: a step asked against libraries further back ' +
+             `than the installs kept: ${far.why || 'grown'}`);
 
     if (between > 0 && why.length === 0)
         process.stdout.write('ok    edit library   the mirror grows a step against ' +

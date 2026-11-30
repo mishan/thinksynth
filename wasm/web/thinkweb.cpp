@@ -3252,7 +3252,8 @@ EMSCRIPTEN_KEEPALIVE const char *tw_grow (const char *text, const char *base,
 /* tw_grow against the libraries as they were once `libraries' had been
    installed: each install since put back, newest first, while it grows,
    then every file as it is now. A request asked between two edits in one
-   batch the mirror steps reads its graph against the first. */
+   batch the mirror steps reads its graph against the first. One asked
+   further back than the installs kept is refused. */
 EMSCRIPTEN_KEEPALIVE const char *tw_grow_at (unsigned int libraries,
                                              const char *text, const char *base,
                                              unsigned int choice,
@@ -3260,6 +3261,15 @@ EMSCRIPTEN_KEEPALIVE const char *tw_grow_at (unsigned int libraries,
 {
     struct Now { std::string path; bool there; std::string text; };
     std::vector<Now> now;
+
+    /* Every install since is needed to put them back. */
+    if (libraries < librariesIn_ &&
+        (installed_.empty() || installed_.front().count > libraries + 1))
+    {
+        growJson_ = "{\"grown\":\"\",\"what\":\"\",\"why\":\"the libraries it was "
+                    "asked with are further back than the installs kept\"}";
+        return growJson_.c_str();
+    }
 
     for (auto i = installed_.rbegin(); i != installed_.rend() && i->count > libraries; ++i)
     {
