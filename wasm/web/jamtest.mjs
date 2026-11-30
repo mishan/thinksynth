@@ -1633,24 +1633,28 @@ async function libraryApplied (pages)
         '}; };\n' +
         'chain m { stage s gen::eno_line { notes = "A3"; period = 0.5 s;\n' +
         '    prob = 1; }; sink { instrument = pad; }; };\n';
-    const applied = async (op, before) =>
+    const applied = async (op, from, to, tail = '') =>
     {
-        await A.page.evaluate(([n, t, lib]) =>
+        const before = await A.page.evaluate(() => window.jam.edits());
+
+        await A.page.evaluate(([n, t, f, o]) =>
         {
-            if (lib)
+            if (f)
                 window.jam.setFile('templates/fm.dspt', window.jam.file('templates/fm.dspt')
-                    .replace('template fmoperator', 'template edited'));
+                    .replace('template ' + f, 'template ' + o));
             window.jam.setFile(n, t);
             window.jam.apply();
-        }, [name, pieceOf(op), op === 'edited']);
-        await A.page.waitForFunction((n) => window.jam.edits() > n,
-                                     before, { timeout: 20000 }).catch(() => {});
+        }, [name, pieceOf(op) + tail, from, to]);
+        return A.page.waitForFunction((n) => window.jam.edits() > n,
+                                      before, { timeout: 20000 }).then(() => true, () => false);
     };
 
     /* The shipped library, brought in by the first Apply; its edit, by the
-       second. */
-    await applied('fmoperator', await A.page.evaluate(() => window.jam.edits()));
-    await applied('edited', await A.page.evaluate(() => window.jam.edits()));
+       second; another edit, in an Apply the worklet refuses, by the third. */
+    await applied('fmoperator');
+    await applied('edited', 'fmoperator', 'edited');
+    if (!await applied('edited', 'edited', 'refused', 'chain {\n'))
+        fail('an Apply the worklet refuses never reached it');
 
     await A.page.evaluate(() =>
     {
@@ -1675,7 +1679,7 @@ async function libraryApplied (pages)
 
     if (/dB/.test(state) && !/does not|could not|failed/.test(state))
         ok('Evolve toward an instrument written against the room\'s edit of ' +
-           'a library hears it');
+           'a library hears it, and not an edit refused');
     else
         fail(`Evolve toward an instrument on an edited library: ${state}`);
 

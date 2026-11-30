@@ -197,6 +197,7 @@ export async function createSynth (ctx, { windowlen = 128,
     let earId = 0;
     const sounds = new Map();
     const libraries = new Map();    /* templates/NAME.dspt -> text       */
+    const editFiles = new Map();    /* tie -> each sent edit's files     */
     let libraryRev = 0;
     const asking = new Map();       /* id -> { key, waiters }            */
     const outFor = new Map();       /* key -> id                         */
@@ -472,6 +473,17 @@ export async function createSynth (ctx, { windowlen = 128,
                 break;
 
             case 'edited':
+                /* A library an edit brought is the workers' once the
+                   worklet has taken the edit, and never if it refused it. */
+                for (const { tie, went } of m.results ?? [])
+                {
+                    const files = editFiles.get(tie)?.shift();
+
+                    if (editFiles.get(tie)?.length === 0)
+                        editFiles.delete(tie);
+                    for (const [name, t] of Object.entries(went ? files ?? {} : {}))
+                        library(name, t);
+                }
                 onEdited(m);
                 break;
             case 'recorded':
@@ -1029,9 +1041,7 @@ export async function createSynth (ctx, { windowlen = 128,
            piece is afterwards. */
         edit: (at, text, files = {}, tie = 0) =>
         {
-            for (const [name, t] of Object.entries(files))
-                library(name, t);
-
+            editFiles.set(tie, [...editFiles.get(tie) ?? [], files]);
             post({ type: 'edit', at, text, files, tie });
         },
 
