@@ -120,212 +120,71 @@ node ionode {
     channels = 2;
     out0 = outl->out;
     out1 = outr->out;
-    play = max(max(env1->play, env2->play), max(env3->play, env4->play));
+    play = max(max(env[0]->play, env[1]->play), max(env[2]->play, env[3]->play));
 };
 
 node freq misc::midi2freq {
     note = ionode->note;
 };
 
-# Player 1.
-# Player 1 comes in `Stagger' times 0.0 after the key: a timer that
-# opens its gate then, and shuts it with the key.
-node wait1 env::adsr {
-    a = @stagger * 0.0;  d = 0;  s = 1;  r = 0;
+# Four players, an array each of them reads by its element: they come in
+# `Stagger' times 0.0, 0.6, 0.25 and 0.9 after the key, a timer that opens
+# its gate then and shuts it with the key, and sit across the field.
+node wait[4] env::adsr {
+    a = @stagger * [0.0, 0.6, 0.25, 0.9];  d = 0;  s = 1;  r = 0;
     trigger = ionode->trigger;
 };
-node gate1 math::clamp { in = (wait1->out - 0.999) * 1000; lo = 0; hi = 1; };
-node drift1 misc::drift {
-    rate = 0.3;  depth = @drift;  seed = ionode->note + 1000;
+node gate[4] math::clamp { in = (wait[]->out - 0.999) * 1000; lo = 0; hi = 1; };
+node drift[4] misc::drift {
+    rate = 0.3;  depth = @drift;  seed = ionode->note + [1000, 2000, 3000, 4000];
 };
 # From `Scoop' cents flat to the note over `Scoop Time', from the entry.
 # A sustain just over 0, since an env::adsr that decays to 0 restarts.
-node scoop1 env::adsr {
+node scoop[4] env::adsr {
     a = 0;  d = @scooptime;  s = 0.001;  r = 0;
-    trigger = gate1->out;
+    trigger = gate[]->out;
 };
-node vib1 misc::vibrato {
-    in = freq->out * exp2((drift1->out + @detune * -1.0 -
-                           @scoop * scoop1->out) / 1200);
-    rate = @vibrate * 0.94;
+node vib[4] misc::vibrato {
+    in = freq->out * exp2((drift[]->out + @detune * [-1.0, -0.33, 0.33, 1.0] -
+                           @scoop * scoop[]->out) / 1200);
+    rate = @vibrate * [0.94, 1.03, 0.98, 1.07];
     depth = @vibrato;
-    delay = @vibdelay + @stagger * 0.0;
+    delay = @vibdelay + @stagger * [0.0, 0.6, 0.25, 0.9];
     rise = @vibdelay;
 };
-node osc1 osc::blep { freq = vib1->out; waveform = 0; phase = 0.0; };
-node fenv1 env::adsr {
+node osc[4] osc::blep { freq = vib[]->out; waveform = 0; phase = [0.0, 0.6, 0.25, 0.9]; };
+node fenv[4] env::adsr {
     a = @a;
     d = @d;
     s = 0.6;
     r = @r;
-    trigger = gate1->out;
+    trigger = gate[]->out;
 };
-node tone1 filt::svf {
-    in = osc1->out;
-    cutoff = min(freq->out * (1 + fenv1->out * @bite * ionode->velocity), 16000);
+node tone[4] filt::svf {
+    in = osc[]->out;
+    cutoff = min(freq->out * (1 + fenv[]->out * @bite * ionode->velocity), 16000);
     res = 0.2;
 };
-node env1 env::adsr {
+node env[4] env::adsr {
     a = @a;
     d = @d;
     s = @s * ionode->velocity;
     r = @r;
     p = ionode->velocity;
-    trigger = gate1->out;
+    trigger = gate[]->out;
 };
-node seat1 mixer::pan { in = tone1->out_low * env1->out; pan = -0.8 * @width; };
-
-# Player 2.
-# Player 2 comes in `Stagger' times 0.6 after the key: a timer that
-# opens its gate then, and shuts it with the key.
-node wait2 env::adsr {
-    a = @stagger * 0.6;  d = 0;  s = 1;  r = 0;
-    trigger = ionode->trigger;
+node seat[4] mixer::pan {
+    in = tone[]->out_low * env[]->out;
+    pan = [-0.8, -0.3, 0.3, 0.8] * @width;
 };
-node gate2 math::clamp { in = (wait2->out - 0.999) * 1000; lo = 0; hi = 1; };
-node drift2 misc::drift {
-    rate = 0.3;  depth = @drift;  seed = ionode->note + 2000;
-};
-# From `Scoop' cents flat to the note over `Scoop Time', from the entry.
-# A sustain just over 0, since an env::adsr that decays to 0 restarts.
-node scoop2 env::adsr {
-    a = 0;  d = @scooptime;  s = 0.001;  r = 0;
-    trigger = gate2->out;
-};
-node vib2 misc::vibrato {
-    in = freq->out * exp2((drift2->out + @detune * -0.33 -
-                           @scoop * scoop2->out) / 1200);
-    rate = @vibrate * 1.03;
-    depth = @vibrato;
-    delay = @vibdelay + @stagger * 0.6;
-    rise = @vibdelay;
-};
-node osc2 osc::blep { freq = vib2->out; waveform = 0; phase = 0.6; };
-node fenv2 env::adsr {
-    a = @a;
-    d = @d;
-    s = 0.6;
-    r = @r;
-    trigger = gate2->out;
-};
-node tone2 filt::svf {
-    in = osc2->out;
-    cutoff = min(freq->out * (1 + fenv2->out * @bite * ionode->velocity), 16000);
-    res = 0.2;
-};
-node env2 env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
-    trigger = gate2->out;
-};
-node seat2 mixer::pan { in = tone2->out_low * env2->out; pan = -0.3 * @width; };
-
-# Player 3.
-# Player 3 comes in `Stagger' times 0.25 after the key: a timer that
-# opens its gate then, and shuts it with the key.
-node wait3 env::adsr {
-    a = @stagger * 0.25;  d = 0;  s = 1;  r = 0;
-    trigger = ionode->trigger;
-};
-node gate3 math::clamp { in = (wait3->out - 0.999) * 1000; lo = 0; hi = 1; };
-node drift3 misc::drift {
-    rate = 0.3;  depth = @drift;  seed = ionode->note + 3000;
-};
-# From `Scoop' cents flat to the note over `Scoop Time', from the entry.
-# A sustain just over 0, since an env::adsr that decays to 0 restarts.
-node scoop3 env::adsr {
-    a = 0;  d = @scooptime;  s = 0.001;  r = 0;
-    trigger = gate3->out;
-};
-node vib3 misc::vibrato {
-    in = freq->out * exp2((drift3->out + @detune * 0.33 -
-                           @scoop * scoop3->out) / 1200);
-    rate = @vibrate * 0.98;
-    depth = @vibrato;
-    delay = @vibdelay + @stagger * 0.25;
-    rise = @vibdelay;
-};
-node osc3 osc::blep { freq = vib3->out; waveform = 0; phase = 0.25; };
-node fenv3 env::adsr {
-    a = @a;
-    d = @d;
-    s = 0.6;
-    r = @r;
-    trigger = gate3->out;
-};
-node tone3 filt::svf {
-    in = osc3->out;
-    cutoff = min(freq->out * (1 + fenv3->out * @bite * ionode->velocity), 16000);
-    res = 0.2;
-};
-node env3 env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
-    trigger = gate3->out;
-};
-node seat3 mixer::pan { in = tone3->out_low * env3->out; pan = 0.3 * @width; };
-
-# Player 4.
-# Player 4 comes in `Stagger' times 0.9 after the key: a timer that
-# opens its gate then, and shuts it with the key.
-node wait4 env::adsr {
-    a = @stagger * 0.9;  d = 0;  s = 1;  r = 0;
-    trigger = ionode->trigger;
-};
-node gate4 math::clamp { in = (wait4->out - 0.999) * 1000; lo = 0; hi = 1; };
-node drift4 misc::drift {
-    rate = 0.3;  depth = @drift;  seed = ionode->note + 4000;
-};
-# From `Scoop' cents flat to the note over `Scoop Time', from the entry.
-# A sustain just over 0, since an env::adsr that decays to 0 restarts.
-node scoop4 env::adsr {
-    a = 0;  d = @scooptime;  s = 0.001;  r = 0;
-    trigger = gate4->out;
-};
-node vib4 misc::vibrato {
-    in = freq->out * exp2((drift4->out + @detune * 1.0 -
-                           @scoop * scoop4->out) / 1200);
-    rate = @vibrate * 1.07;
-    depth = @vibrato;
-    delay = @vibdelay + @stagger * 0.9;
-    rise = @vibdelay;
-};
-node osc4 osc::blep { freq = vib4->out; waveform = 0; phase = 0.9; };
-node fenv4 env::adsr {
-    a = @a;
-    d = @d;
-    s = 0.6;
-    r = @r;
-    trigger = gate4->out;
-};
-node tone4 filt::svf {
-    in = osc4->out;
-    cutoff = min(freq->out * (1 + fenv4->out * @bite * ionode->velocity), 16000);
-    res = 0.2;
-};
-node env4 env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
-    trigger = gate4->out;
-};
-node seat4 mixer::pan { in = tone4->out_low * env4->out; pan = 0.8 * @width; };
 
 node suml math::add {
-    in0 = seat1->out0 + seat2->out0;
-    in1 = seat3->out0 + seat4->out0;
+    in0 = seat[0]->out0 + seat[1]->out0;
+    in1 = seat[2]->out0 + seat[3]->out0;
 };
 node sumr math::add {
-    in0 = seat1->out1 + seat2->out1;
-    in1 = seat3->out1 + seat4->out1;
+    in0 = seat[0]->out1 + seat[1]->out1;
+    in1 = seat[2]->out1 + seat[3]->out1;
 };
 
 node outl math::mul { in0 = suml->out; in1 = 0.18; };
