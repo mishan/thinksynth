@@ -1288,29 +1288,43 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 
         if (thLexString(source, t) && thTemplateKnobSources(t, all) && all.count(*knob))
             src = all[*knob];
-        const string param = src.param.empty() ? *knob : src.param;
 
-        for (string line : knobLines(declared, from, param))
+        /* Each field from the first parameter giving it, as the knob's one
+           declaration takes it. */
+        std::set<string> have;
+
+        for (const thTemplateKnob &s : src.from.empty() ? vector<thTemplateKnob>(1, src)
+                                                        : src.from)
         {
-            line = "@" + *knob + line.substr(line.find(param) + param.size());
+            const string param = s.param.empty() ? *knob : s.param;
 
-            /* `= @op', however spaced, is the use's string. */
-            const size_t eq = line.find('=');
-            const size_t at = eq == string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
-
-            if (at != string::npos && line[at] == '@')
+            for (string line : knobLines(declared, s.templ.empty() ? from : s.templ, param))
             {
-                size_t end = at + 1;
+                line = "@" + *knob + line.substr(line.find(param) + param.size());
 
-                while (end < line.size() && isWordChar(line[end]))
-                    end++;
+                /* `= @op', however spaced, is the use's string. */
+                const size_t eq = line.find('=');
+                const size_t at = eq == string::npos ? eq : line.find_first_not_of(" \t", eq + 1);
 
-                const auto str = src.strings.find(line.substr(at + 1, end - at - 1));
+                if (at != string::npos && line[at] == '@')
+                {
+                    size_t end = at + 1;
 
-                if (str != src.strings.end())
-                    line.replace(at, end - at, "\"" + str->second + "\"");
+                    while (end < line.size() && isWordChar(line[end]))
+                        end++;
+
+                    const auto str = s.strings.find(line.substr(at + 1, end - at - 1));
+
+                    if (str != s.strings.end())
+                        line.replace(at, end - at, "\"" + str->second + "\"");
+                }
+
+                vector<thLexToken> lt;
+
+                thLexString(line, lt);
+                if (have.insert(lt.size() > 4 && lt[2].text == "." ? lt[3].text : "").second)
+                    theirs.push_back(line);
             }
-            theirs.push_back(line);
         }
     }
 
@@ -1357,7 +1371,21 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 
     if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty() && copied.empty())
     {
-        copied = theirs;
+        /* A field the patch gives already is its own. */
+        vector<string> lines;
+        bool nl;
+        size_t ln;
+        string::size_type f, t;
+
+        splitLines(work, lines, nl);
+        for (const string &line : theirs)
+        {
+            vector<thLexToken> lt;
+
+            if (!thLexString(line, lt) || lt.size() <= 4 || lt[2].text != "." ||
+                !findDecl(lines, "@" + *knob + "." + lt[3].text, ln, f, t))
+                copied.push_back(line);
+        }
         first = true;
 
         string decl;
@@ -1367,6 +1395,16 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
         if (!decl.empty())
         {
             size_t at = patchLineAt(work);
+
+            /* Above the patch's own fields, which a value line after them
+               would reset. */
+            for (size_t b = 0, e; b < at; b = e + 1)
+            {
+                e = std::min(work.find('\n', b), work.size());
+                if (trim(codeOf(work.substr(b, e - b))).compare(0, knob->size() + 2,
+                                                                "@" + *knob + ".") == 0)
+                    at = b;
+            }
 
             if (at == work.size() && !work.empty() && work.back() != '\n')
             {
@@ -1453,7 +1491,7 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
 
     /* A renamed knob two uses share, or one the patch owns: which line
        agrees with a template is not the patch's to drop. */
-    const bool twoUses = src.sources > 1 && src.param != *knob && !src.param.empty();
+    const bool twoUses = src.from.size() > 1 && src.param != *knob && !src.param.empty();
 
     for (const string &line : owned || twoUses ? vector<string>() : given)
     {

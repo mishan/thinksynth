@@ -2638,6 +2638,190 @@ fixtures (void)
     return out;
 }
 
+typedef std::map<string, std::map<string, string> > Knobs;
+
+/* To six places, as a file spells it: a bound through `ms' and back is
+   no other bound. */
+static string
+num (double v)
+{
+    char s[32];
+
+    snprintf(s, sizeof s, "%.6g", v);
+
+    return s;
+}
+
+/* Each control's fields by name, as the patch shows them. */
+static Knobs
+knobFields (const string &plugins, const string &text)
+{
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+    Knobs out;
+
+    if (tree == NULL)
+        return out;
+    for (const auto &c : tree->chanArgs())
+    {
+        thArg *a = c.second;
+        std::map<string, string> &f = out[c.first];
+        for (unsigned i = 0; i < a->len(); i++)
+            f["value"] += (i ? "," : "") + num(a->values()[i]);
+        f["min"] = num(a->min());
+        f["max"] = num(a->max());
+        f["label"] = a->label();
+        f["units"] = a->units();
+        f["group"] = a->group();
+        f["widget"] = std::to_string((int)a->widgetType());
+        f["step"] = std::to_string(a->step());
+        f["text"] = a->text();
+        for (const string &n : a->valueNames())
+            f["names"] += n + ",";
+    }
+    delete tree;
+
+    return out;
+}
+
+static string
+spell (const Knobs &k)
+{
+    string out;
+
+    for (const auto &c : k)
+    {
+        out += c.first + ":";
+        for (const auto &f : c.second)
+            out += " " + f.first + "=" + f.second;
+        out += "\n";
+    }
+
+    return out;
+}
+
+/* One edit of a knob and what it says the knob becomes. */
+struct KnobEdit
+{
+    string what;
+    std::function<NodeEdit::Result (string &, string &)> edit;
+    std::function<void (Knobs &)> says;
+};
+
+static vector<KnobEdit>
+knobEdits (const string &k, const std::map<string, string> &f)
+{
+    const double min = atof(f.at("min").c_str()), max = atof(f.at("max").c_str());
+    const string label = f.at("label"), group = f.at("group");
+    const auto meta = [=](const string &what, double lo, double hi, const string &l,
+                          const string &g) {
+        return KnobEdit{ what + " @" + k,
+                         [=](string &s, string &w) {
+                             return NodeEdit::Text::setControlMeta(s, k, lo, hi, l, g, w); },
+                         [=](Knobs &o) {
+                             o[k]["min"] = num(lo);
+                             o[k]["max"] = num(hi);
+                             o[k]["label"] = l;
+                             o[k]["group"] = g; } };
+    };
+    const double to = min + (max - min) * 0.375;
+
+    return {
+        { "moved @" + k,
+          [=](string &s, string &w) { return NodeEdit::Text::setChanArg(s, k, to, w); },
+          [=](Knobs &o) { o[k]["value"] = num(to); } },
+        meta("widened", min, max + 1, label, group),
+        meta("lowered", min - 1, max, label, group),
+        meta("relabeled", min, max, "Mine", group),
+        meta("unlabeled", min, max, "", group),
+        meta("regrouped", min, max, label, "Mine"),
+        meta("ungrouped", min, max, label, ""),
+        { "renamed @" + k,
+          [=](string &s, string &w) { return NodeEdit::Text::renameControl(s, k, k + "zz", w); },
+          [=](Knobs &o) { o[k + "zz"] = o[k]; o.erase(k); } },
+    };
+}
+
+/* Every knob of every fixture, edited once and twice in each way the
+   editor edits one: refused with no byte changed, or every control just
+   as it was but for what the edits say. */
+static void
+knobEditsSayOnly (const string &plugins)
+{
+    const string op = "template op {\n    @name = \"Op\";\n    @level = 0.5;\n"
+        "    @level.widget = 1;\n    @level.max = 2;\n    @level.label = \"Level\";\n"
+        "    @level.group = @name;\n    @tone = 0.1;\n    @tone.widget = 1;\n"
+        "    node o osc::simple { freq = 220; amp = @level; waveform = @tone; };\n"
+        "    port out = o->out;\n};\n"
+        "template lv {\n    @level = 0.5;\n    @level.widget = 1;\n    @level.units = \"dB\";\n"
+        "    node o osc::simple { freq = 220; amp = @level; };\n    port out = o->out;\n};\n";
+    vector<string> texts = fixtures();
+
+    for (const char *uses : {
+             "node a op { name = \"A\"; level = @both; };\nnode b lv { level = @both; };\n",
+             "@both.group = \"X\";\nnode a op { name = \"A\"; level = @both; tone = @both; };\n"
+             "node b op { name = \"B\"; level = @both; };\n",
+             "node a op knobs \"a\" { name = \"A\"; };\nnode b lv { };\n" })
+        texts.push_back("name \"t\";\n" + op + string(uses) +
+                        "node ionode { channels = 1; out0 = a->out + b->out; play = 1; };\n"
+                        "io ionode;\n");
+
+    int written = 0, wrong = 0;
+    string example;
+
+    const auto tryEdit = [&](const string &text, const Knobs &before, const KnobEdit &e,
+                             const string &path) {
+        string after = text, why;
+        const NodeEdit::Result r = e.edit(after, why);
+
+        if (r != NodeEdit::OK)
+        {
+            if (after != text && example.empty())
+                example = path + ": refused and changed the file";
+            wrong += after != text;
+            return string();
+        }
+
+        Knobs says = before;
+        e.says(says);
+        const Knobs got = knobFields(plugins, after);
+
+        written++;
+        if (got != says)
+        {
+            wrong++;
+            if (example.empty())
+                example = path + ", in\n" + text + "\nis\n" + spell(got) + "not\n" + spell(says);
+            return string();
+        }
+        return after;
+    };
+
+    for (const string &text : texts)
+    {
+        const Knobs before = knobFields(plugins, text);
+
+        for (const auto &k : before)
+            for (const KnobEdit &first : knobEdits(k.first, k.second))
+            {
+                const string once = tryEdit(text, before, first, first.what);
+
+                if (once.empty())
+                    continue;
+
+                const Knobs mid = knobFields(plugins, once);
+
+                for (const auto &k2 : mid)
+                    for (const KnobEdit &then : knobEdits(k2.first, k2.second))
+                        tryEdit(once, mid, then, first.what + ", then " + then.what);
+            }
+    }
+
+    report(written > 0 && wrong == 0,
+           "a knob edited changes that knob as the edit says and nothing else",
+           std::to_string(written) + " written, " + std::to_string(wrong) + " wrong" +
+           (example.empty() ? "" : ", as " + example));
+}
+
 static void
 fuzz (int n)
 {
@@ -2797,6 +2981,7 @@ main (int argc, char *argv[])
         docsSay(plugins);
         namesShown(plugins);
         editsStayOut(plugins);
+        knobEditsSayOnly(plugins);
     }
 
     /* Its plugins clean up with it. */

@@ -250,24 +250,26 @@ public:
         std::map<string, thTemplateKnob> out;
 
         for (const auto &k : knobs_)
-        {
-            const Source &s = k.second.from[0];
-            thTemplateKnob &o = out[k.first];
+            for (const Source &s : k.second.from)
+            {
+                thTemplateKnob o;
 
-            o.templ = s.t->name;
-            o.param = s.param;
-            o.sources = k.second.from.size();
-            o.implied = s.u->implied.count(s.param) > 0;
-            o.bound = s.u->binds.count(s.param) > 0 && !o.implied;
-            for (const Param &p : s.t->params)
-                if (p.isString)
-                {
-                    const auto b = s.u->binds.find(p.name);
+                o.templ = s.t->name;
+                o.param = s.param;
+                o.implied = s.u->implied.count(s.param) > 0;
+                o.bound = s.u->binds.count(s.param) > 0 && !o.implied;
+                for (const Param &p : s.t->params)
+                    if (p.isString)
+                    {
+                        const auto b = s.u->binds.find(p.name);
 
-                    o.strings[p.name] = (b != s.u->binds.end() ? b->second[0]
-                                                               : p.value[3]).text;
-                }
-        }
+                        o.strings[p.name] = (b != s.u->binds.end() ? b->second[0]
+                                                                   : p.value[3]).text;
+                    }
+                if (out.count(k.first) == 0)
+                    out[k.first] = o;
+                out[k.first].from.push_back(o);
+            }
         return out;
     }
 
