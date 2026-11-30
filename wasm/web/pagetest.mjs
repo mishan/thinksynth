@@ -6084,6 +6084,68 @@ try
               '...and Keep writes it into the piece');
     }
 
+    /* The page's workers have the libraries a graph uses, as the worklet
+       does: an instrument written with `use' is bred by gen::graft in the
+       ear worker and heard as a target by Evolve's. */
+    {
+        const PIECE =
+            'name "uses";\n' +
+            'instrument fm { dsp {\nuse "fm";\n' +
+            'node ionode { channels = 1; out0 = vca->out; play = op->play; };\n' +
+            'io ionode;\n' +
+            'node freq misc::midi2freq { note = ionode->note; };\n' +
+            'node vca mixer::mul { in0 = op->out; in1 = 0.5; };\n' +
+            'node op fmoperator knobs "o" { note = ionode->note;\n' +
+            '    trigger = ionode->trigger; velocity = ionode->velocity;\n' +
+            '    freq = freq->out; ratescale = 0; mod = 0; index = 0;\n' +
+            '    feedback = 0; };\n}; };\n' +
+            'instrument pad { dsp {\n' +
+            'node ionode { channels = 1; out0 = osc->out; };\n' +
+            'io ionode;\n' +
+            'node freq misc::midi2freq { note = ionode->note; };\n' +
+            'node osc osc::simple { freq = freq->out; amp = ionode->velocity; };\n' +
+            '}; };\n' +
+            'chain m { stage s gen::eno_line { notes = "A3 C4"; period = 0.5 s;\n' +
+            '    prob = 1; }; sink { instrument = fm; }; };\n' +
+            'chain g { stage s gen::graft { every = 1 s; population = 3;\n' +
+            '    depth = 2; kinds = "splice"; }; sink { instrument = fm; }; };\n';
+
+        await page.evaluate((text) =>
+        {
+            document.getElementById('gen').value = text;
+        }, PIECE);
+        await page.click('#loadpiece');
+        await page.evaluate(() => window.solo.settled());
+        await page.click('#play');
+
+        let bred = '';
+
+        for (const end = Date.now() + 60000; bred === '' && Date.now() < end; )
+        {
+            bred = await page.evaluate(() => window.solo.grownText('fm'));
+            await new Promise((r) => setTimeout(r, 200));
+        }
+
+        await page.click('#stop');
+        check(bred.includes('ionode'),
+              'gen::graft breeds an instrument written with a library, ' +
+              'the ear worker given the library');
+
+        await page.selectOption('#evolvewhat', 'pad');
+        await page.selectOption('#evolvetoward', 'fm');
+        await page.click('#evolvego');
+        await page.waitForFunction(
+            () => /dB|found nothing|failed|could not|does not/.test(
+                document.getElementById('evolvestate').textContent),
+            null, { timeout: 120000 }).catch(() => {});
+
+        const state = await page.textContent('#evolvestate');
+
+        await page.click('#evolvestop').catch(() => {});
+        check(/dB/.test(state) && !/does not|could not|failed/.test(state),
+              `Evolve toward an instrument written with a library hears it: ${state}`);
+    }
+
     /* A patch, growing: Grow adds an edit as a row and plays it, the first
        row puts the patch back, a search toward another patch adds what it
        found, the target can be heard in its place and back, and Keep

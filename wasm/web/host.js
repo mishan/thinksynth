@@ -196,6 +196,7 @@ export async function createSynth (ctx, { windowlen = 128,
     let earDead = false;
     let earId = 0;
     const sounds = new Map();
+    const libraries = new Map();    /* templates/NAME.dspt -> text       */
     const asking = new Map();       /* id -> { key, waiters }            */
     const outFor = new Map();       /* key -> id                         */
     const answers = new Map();      /* key -> answer, the latest few     */
@@ -266,6 +267,9 @@ export async function createSynth (ctx, { windowlen = 128,
 
             for (const [name, bytes] of sounds)
                 ear.postMessage({ type: 'sample', name, bytes });
+
+            for (const [name, text] of libraries)
+                ear.postMessage({ type: 'instrument', name, text });
         }
 
         if (ear === null || earDead)
@@ -560,7 +564,18 @@ export async function createSynth (ctx, { windowlen = 128,
 
         /* A .dsp under the name a piece's `instrument { dsp = ... }' will
            ask for. A worklet cannot fetch, so the page hands these over. */
-        instrument: (name, text) => post({ type: 'instrument', name, text }),
+        /* A library too, to the workers that read graphs: a graph that
+           uses one does not parse without it. */
+        instrument: (name, text) =>
+        {
+            if (name.startsWith('templates/'))
+            {
+                libraries.set(name, text);
+                ear?.postMessage({ type: 'instrument', name, text });
+            }
+
+            post({ type: 'instrument', name, text });
+        },
 
         /* One of the shipped pieces, under the name the menu lists it by.
            Nothing plays from these -- a piece is played by handing its text
@@ -862,7 +877,9 @@ export async function createSynth (ctx, { windowlen = 128,
                    a kit, a pack -- sounds of nothing without it. */
                 w.postMessage({ windowlen: info.windowlen,
                                 sampleRate: info.sampleRate, spec, sound,
-                                sounds: [...sounds], ...message }, transfer);
+                                sounds: [...sounds],
+                                libraries: [...libraries], ...message },
+                               transfer);
                 started.push(w);
             };
 
