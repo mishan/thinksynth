@@ -567,7 +567,7 @@ endforeach()
 # `templates/<name>', which is how `use' finds one (thTemplateLibrary under
 # `templates/'). Text, handed to the worklet as the graphs are; the patch
 # menu and check.mjs skip them, as a library is not a graph.
-file(GLOB SHIPPED_LIBRARIES "${THINK_TOP}/dsp/templates/*.dspt")
+file(GLOB SHIPPED_LIBRARIES CONFIGURE_DEPENDS "${THINK_TOP}/dsp/templates/*.dspt")
 list(SORT SHIPPED_LIBRARIES)
 
 foreach(f IN LISTS SHIPPED_LIBRARIES)
