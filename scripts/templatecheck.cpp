@@ -55,6 +55,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -174,17 +175,22 @@ controls (const string &plugins, const string &text)
     return out.str();
 }
 
+typedef std::map<string, std::map<string, string> > GraphArgs;
+
 /* The graph itself: each node and each of its args, a wire as where it
    reads, so a binding or a port built into more nodes than its twin's,
    or a wire turned into an expression, shows. Names lose `strip' and
-   have their dots and brackets written `_', as dspexpand prints them. */
-static string
-graph (const string &plugins, const string &text, const string &strip = "")
+   have their dots and brackets written `_', as dspexpand prints them.
+   False if the text does not parse. */
+static bool
+graphArgs (const string &plugins, const string &text, GraphArgs &out,
+           const string &strip = "")
 {
     thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
 
+    out.clear();
     if (tree == NULL)
-        return "(does not parse)";
+        return false;
 
     const auto name = [&](string n) {
         if (!strip.empty() && n.compare(0, strip.size(), strip) == 0)
@@ -194,37 +200,51 @@ graph (const string &plugins, const string &text, const string &strip = "")
         n.erase(std::remove(n.begin(), n.end(), ']'), n.end());
         return n;
     };
-    vector<string> lines;
 
     for (const auto &n : tree->nodes())
     {
-        string line = name(n.first) + ":";
+        auto &node = out[name(n.first)];
 
         for (const auto &a : n.second->args())
         {
             thArg *arg = a.second;
+            string &v = node[a.first];
 
-            line += " " + a.first + "=";
             if (arg->type() == thArg::ARG_POINTER)
-                line += name(arg->nodePtrName()) + "->" + arg->argPtrName();
+                v = name(arg->nodePtrName()) + "->" + arg->argPtrName();
             else if (arg->type() == thArg::ARG_CHANNEL)
-                line += "@" + arg->argPtrName();
+                v = "@" + arg->argPtrName();
             else if (arg->type() == thArg::ARG_TEXT)
-                line += "'" + arg->text() + "'";
+                v = "'" + arg->text() + "'";
             else
                 for (unsigned i = 0; i < arg->len(); i++)
-                    line += (i ? "," : "") + std::to_string(arg->values()[i]);
+                    v += (i ? "," : "") + std::to_string(arg->values()[i]);
         }
-        lines.push_back(line);
     }
 
     delete tree;
-    std::sort(lines.begin(), lines.end());
+
+    return true;
+}
+
+/* graphArgs as text, a node a line. */
+static string
+graph (const string &plugins, const string &text, const string &strip = "")
+{
+    GraphArgs g;
+
+    if (!graphArgs(plugins, text, g, strip))
+        return "(does not parse)";
 
     string out;
 
-    for (const string &l : lines)
-        out += l + "\n";
+    for (const auto &n : g)
+    {
+        out += n.first + ":";
+        for (const auto &a : n.second)
+            out += " " + a.first + "=" + a.second;
+        out += "\n";
+    }
 
     return out;
 }
@@ -549,6 +569,57 @@ node v_s math::add { in0 = v_tone[0]->out; in1 = v_tone[2]->out; };
 node tone[2] osc::simple { freq = 100 * ([] + 1); waveform = 1; };
 node m math::add { in0 = (v_s->out); in1 = tone[1]->out; };
 node ionode { channels = 1; out0 = m->out; play = 1; };
+io ionode;
+)" },
+
+    { "lists in an array's block and an io node's line: an expression, a "
+      "call with commas, a string and a lone control each an element's",
+      R"(
+@a1 = 0.3;
+@a2 = 0.6;
+node osc[3] osc::simple { freq = [110, 220 * 2, min(330, 400)]; amp = [@a1, @a2, 0.5];
+                          waveform = 1; };
+node s[2] osc::sample { file = ["a.wav", "b.wav"]; trigger = 1; freq = 440; root = 440; };
+node m math::add { in0 = osc[0]->out + osc[1]->out; in1 = s[0]->out + s[1]->out; };
+node ionode { channels = 2; out[] = [m->out, osc[2]->out * -1]; play = 1; };
+io ionode;
+)",
+      R"(
+@a1 = 0.3;
+@a2 = 0.6;
+node osc_0 osc::simple { freq = (110); amp = @a1; waveform = 1; };
+node osc_1 osc::simple { freq = (220 * 2); amp = @a2; waveform = 1; };
+node osc_2 osc::simple { freq = (min(330, 400)); amp = (0.5); waveform = 1; };
+node s_0 osc::sample { file = "a.wav"; trigger = 1; freq = 440; root = 440; };
+node s_1 osc::sample { file = "b.wav"; trigger = 1; freq = 440; root = 440; };
+node m math::add { in0 = osc_0->out + osc_1->out; in1 = s_0->out + s_1->out; };
+node ionode { channels = 2; out0 = (m->out); out1 = (osc_2->out * -1); play = 1; };
+io ionode;
+)" },
+
+    { "a sum over an array, with a list in it, inside another array's block, "
+      "of a list alone, and in the io node on a line of its own and per channel",
+      R"(
+node osc[3] osc::simple { freq = 100 * ([] + 1); waveform = 1; };
+node m math::mul { in0 = sum(osc[]->out * [0.5, 0.25, 0.125]); in1 = sum([1, 2, 3]) / 6; };
+node g[2] math::mul { in0 = sum(osc[]->out - []) * ([] + 1); in1 = 1; };
+node ionode { channels = 2; out[] = sum(g[]->out) * ([] + 1) + m->out;
+              play = 1 + 0 * sum(osc[]->out); };
+io ionode;
+)",
+      R"(
+node osc_0 osc::simple { freq = 100 * (0 + 1); waveform = 1; };
+node osc_1 osc::simple { freq = 100 * (1 + 1); waveform = 1; };
+node osc_2 osc::simple { freq = 100 * (2 + 1); waveform = 1; };
+node m math::mul { in0 = ((osc_0->out * (0.5)) + (osc_1->out * (0.25)) + (osc_2->out * (0.125)));
+                   in1 = (((1)) + ((2)) + ((3))) / 6; };
+node g_0 math::mul { in0 = ((osc_0->out - 0) + (osc_1->out - 1) + (osc_2->out - 2)) * (0 + 1);
+                     in1 = 1; };
+node g_1 math::mul { in0 = ((osc_0->out - 0) + (osc_1->out - 1) + (osc_2->out - 2)) * (1 + 1);
+                     in1 = 1; };
+node ionode { channels = 2; out0 = ((g_0->out) + (g_1->out)) * (0 + 1) + m->out;
+              out1 = ((g_0->out) + (g_1->out)) * (1 + 1) + m->out;
+              play = 1 + 0 * ((osc_0->out) + (osc_1->out) + (osc_2->out)); };
 io ionode;
 )" },
 
@@ -898,13 +969,55 @@ static const Refusal refusals[] = {
       "template a {\n    template b { node o osc::simple { freq = 1; }; port p = o->out; };\n"
       "    node o osc::simple { freq = 1; };\n    port p = o->out;\n};\n",
       "a template holds parameters, nodes, ports", 2 },
+    { "a list outside an array",
+      "node o osc::simple { freq = [1, 2]; };\n",
+      "a list is read in an array node's block", 1 },
+    { "a list of another length than its array",
+      "node o[2] osc::simple { freq = [1, 2, 3]; };\n",
+      "a list of 3 in an array of 2", 1 },
+    { "a list inside a list",
+      "node o[2] osc::simple { freq = [[1, 2], 3]; };\n",
+      "a list inside a list", 1 },
+    { "a list with an empty entry",
+      "node o[2] osc::simple { freq = [1, ]; };\n",
+      "an entry of a list is empty", 1 },
+    { "a sum over nothing",
+      "node m math::mul { in0 = sum(1 + 2); in1 = 1; };\n",
+      "a sum reads no array or list", 1 },
+    { "a sum over arrays of two sizes",
+      "node a[2] osc::simple { };\nnode b[3] osc::simple { };\n"
+      "node m math::mul { in0 = sum(a[]->out * b[]->out); in1 = 1; };\n",
+      "a sum over arrays of 2 and 3", 3 },
+    { "a sum inside a sum",
+      "node a[2] osc::simple { };\n"
+      "node m math::mul { in0 = sum(sum(a[]->out) + a[]->out); in1 = 1; };\n",
+      "a sum inside a sum", 2 },
+    { "a list of another length than its sum",
+      "node a[2] osc::simple { };\n"
+      "node m math::mul { in0 = sum(a[]->out * [1, 2, 3]); in1 = 1; };\n",
+      "a list of 3 in a sum of 2", 2 },
+    { "a list closed by a parenthesis",
+      "node o[2] osc::simple { freq = [440, 880); };\n",
+      "a list's `[' is closed by `)'", 1 },
+    { "a sum closed by a bracket",
+      "node a[2] osc::simple { };\nnode m math::mul { in0 = sum(a[]->out]; in1 = 1; };\n",
+      "a `sum(' is closed by `]'", 2 },
+    { "a list that never closes",
+      "node o[2] osc::simple {\n    freq = [440, 880;\n};\n",
+      "a list's `[' never closes", 2 },
+    { "a sum that never closes",
+      "node a[2] osc::simple { };\nnode m math::mul { in0 = sum(a[]->out; in1 = 1; };\n",
+      "a `sum(' never closes", 2 },
+    { "a sum of more terms than an array has elements",
+      "node m math::mul { in0 = sum([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]); in1 = 1; };\n",
+      "a sum of 65 terms: at most 64", 1 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
       "a template is `template NAME", 1 },
     { "a port with a bracket that is no element",
       "template t { node m math::mul { in0 = 1; }; port p = [] + ; };\nnode u t { };\n",
-      "a `[' that is not part of an array's name or index", 1 },
+      "`[]' is outside an array node", 1 },
     { "an error in an expansion names the use",
       "node v voice { note = 1; trigger = 1; attack = 5 + ; };\n",
       "in `v', a use of template `voice'", 1 },
@@ -2852,6 +2965,223 @@ knobEdits (const string &k, const std::map<string, string> &f)
     };
 }
 
+/* The entry of `node', an element `base[k]' of the patch's own array,
+   where its block writes `arg' as a list and nothing else: read from the
+   tokens, owing nothing to the editor. False for anything else. */
+static bool
+listEntryOf (const string &text, const string &node, const string &arg,
+             Tokens &entry)
+{
+    const string::size_type b = node.find('[');
+    Tokens t;
+
+    if (b == string::npos || node.find('.') != string::npos || !thLexString(text, t))
+        return false;
+
+    const string base = node.substr(0, b);
+    const int k = atoi(node.c_str() + b + 1);
+
+    for (size_t n = 0; n + 4 < t.size(); n++)
+    {
+        if (!(t[n].kind == thLexToken::WORD && t[n].text == "node" &&
+              t[n + 1].text == base && punct(t[n + 2], "[")))
+            continue;
+
+        int depth = 0;
+
+        for (size_t a = n; a + 2 < t.size(); a++)
+        {
+            if (punct(t[a], "{"))
+                depth++;
+            else if (punct(t[a], "}") && --depth == 0)
+                return false;
+            if (depth != 1 || t[a].text != arg || !punct(t[a + 1], "=") ||
+                !punct(t[a + 2], "[") || !(punct(t[a - 1], "{") || punct(t[a - 1], ";")))
+                continue;
+
+            vector<Tokens> entries(1);
+            int d = 0;
+            size_t e = a + 3;
+
+            for (; e < t.size() && t[e].kind != thLexToken::END; e++)
+            {
+                if (d == 0 && punct(t[e], "]"))
+                    break;
+                if (punct(t[e], "(") || punct(t[e], "["))
+                    d++;
+                else if (punct(t[e], ")") || punct(t[e], "]"))
+                    d--;
+                if (d == 0 && punct(t[e], ","))
+                    entries.emplace_back();
+                else
+                    entries.back().push_back(t[e]);
+            }
+            if (e + 1 >= t.size() || !punct(t[e + 1], ";") || k >= (int)entries.size())
+                return false;
+            entry = entries[k];
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/* Every arg of every node of every fixture with arrays, set, disconnected
+   and given arithmetic: refused with no byte changed, or the graph as it
+   was but for that arg -- of that element where its block writes a list,
+   of every element where the block writes one line for all -- holding
+   what the edit says. A plain number in a list is always its element's
+   to set. */
+static void
+arrayEditsSayOnly (const string &plugins)
+{
+    vector<string> texts;
+
+    for (const Twin &t : twins)
+        if (strchr(t.templated, '[') != NULL)
+            texts.push_back(string("name \"t\";\n") + VOICE + t.templated);
+
+    const string lists =
+        "name \"t\";\n@a1 = 0.3;\n"
+        "node ionode {\n    channels = 2;\n    out[] = [sum(osc[]->out), osc[0]->out];\n"
+        "    play = 1;\n};\n"
+        "node osc[3] osc::simple {\n"
+        "    freq = [110,   # low\n            220 * 2,\n            330];  # high\n"
+        "    amp = 0.5 * [1, 2, 3];\n    phase = [@a1, 0, 0];\n    waveform = 1;\n};\n"
+        "node m math::mul { in0 = osc[1]->out; in1 = 2; };\n"
+        "io ionode;\n";
+    string crlf;
+
+    texts.push_back(lists);
+    for (const char *p = lists.c_str(); *p; p++)
+        crlf += *p == '\n' ? string("\r\n") : string(1, *p);
+    texts.push_back(crlf);
+
+    const double v = 0.375;
+    int written = 0, wrong = 0, entries = 0;
+    string example;
+
+    for (const string &text : texts)
+    {
+        thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+
+        if (tree == NULL)
+        {
+            wrong++;
+            example = "a fixture does not load:\n" + text;
+            continue;
+        }
+
+        vector<std::pair<string, string> > args;
+
+        for (const auto &n : tree->nodes())
+            for (const auto &a : n.second->args())
+                args.push_back(std::make_pair(n.first, a.first));
+        delete tree;
+
+        GraphArgs before;
+
+        graphArgs(plugins, text, before);
+
+        for (const auto &na : args)
+            for (int kind = 0; kind < 3; kind++)
+            {
+                const string &node = na.first, &arg = na.second;
+                Tokens entry;
+                const bool own = listEntryOf(text, node, arg, entry);
+                const bool number = own && !entry.empty() &&
+                                    entry[0].kind == thLexToken::NUMBER &&
+                                    (entry.size() == 1 ||
+                                     (entry.size() == 2 && entry[1].kind == thLexToken::WORD));
+                string after = text, why;
+                const NodeEdit::Result r =
+                    kind == 0 ? NodeEdit::Text::setValue(after, node, arg, v, why)
+                    : kind == 1 ? NodeEdit::Text::disconnect(after, node, arg, v, why)
+                                : NodeEdit::Text::setExpression(after, node, arg,
+                                                                "1 + 1", why);
+                const string what = string(kind == 0 ? "set" : kind == 1
+                                           ? "disconnected" : "given arithmetic") +
+                                    " " + node + "." + arg;
+                string bad;
+                GraphArgs got;
+
+                if (r != NodeEdit::OK)
+                {
+                    if (after != text)
+                        bad = "refused and changed the file";
+                    else if (kind == 0 && number)
+                        bad = "refused a plain number in its list: " + why;
+                }
+                else if (!graphArgs(plugins, after, got))
+                    bad = "the edited file does not parse";
+                else
+                {
+                    const string::size_type b = node.find('[');
+                    const string base = dspSpellName(node.substr(0, b)) + "_";
+                    const auto addressed = [&](const string &n) {
+                        return n == dspSpellName(node) ||
+                               (b != string::npos && !own &&
+                                n.compare(0, base.size(), base) == 0 &&
+                                n.find_first_not_of("0123456789", base.size()) ==
+                                    string::npos);
+                    };
+
+                    written++;
+                    entries += kind == 0 && own;
+
+                    /* A node nothing reads any more is not built, so one
+                       may go; none may come. */
+                    for (const auto &n : got)
+                    {
+                        const auto w = before.find(n.first);
+
+                        if (w == before.end() && bad.empty())
+                            bad = n.first + " came";
+                        for (const auto &a : n.second)
+                            if (w != before.end() && !w->second.count(a.first) &&
+                                bad.empty())
+                                bad = n.first + "." + a.first + " came";
+                    }
+                    for (const auto &n : before)
+                        for (const auto &a : n.second)
+                        {
+                            const auto g = got.find(n.first);
+
+                            if (g == got.end())
+                                continue;
+
+                            const string now = !g->second.count(a.first)
+                                               ? "(gone)" : g->second.at(a.first);
+                            const bool mine = addressed(n.first) && a.first == arg;
+                            const bool wired = a.second.find("->") != string::npos ||
+                                               a.second[0] == '@';
+                            const double want = kind == 2 ? 2 : v;
+
+                            if (now != a.second && !mine && bad.empty())
+                                bad = n.first + "." + a.first + " changed too";
+                            if (mine && (kind != 1 || wired) && bad.empty() &&
+                                fabs(atof(now.c_str()) - want) > 1e-4)
+                                bad = n.first + "." + a.first + " is " + now;
+                        }
+                }
+
+                if (!bad.empty())
+                {
+                    wrong++;
+                    if (example.empty())
+                        example = what + ": " + bad + ", in\n" + text + "\ngiving\n" + after;
+                }
+            }
+    }
+
+    report(written > 0 && entries > 0 && wrong == 0,
+           "an edit of an array's element changes what it says, on the elements "
+           "it says, and nothing else",
+           std::to_string(written) + " written, " + std::to_string(entries) +
+           " of them entries, " + std::to_string(wrong) + " wrong" +
+           (example.empty() ? "" : ", as " + example));
+}
+
 /* Every knob of every fixture, edited once and twice in each way the
    editor edits one: refused with no byte changed, or every control just
    as it was but for what the edits say. */
@@ -3105,6 +3435,7 @@ main (int argc, char *argv[])
         namesShown(plugins);
         editsStayOut(plugins);
         knobEditsSayOnly(plugins);
+        arrayEditsSayOnly(plugins);
     }
 
     /* Its plugins clean up with it. */

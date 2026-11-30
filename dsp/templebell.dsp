@@ -84,11 +84,10 @@ node e6 env::ad { a = 2 ms; d = 88200 * @ring; };
 node m0  osc::simple { freq = freq->out;                       waveform = 0; };
 node m0b osc::simple { freq = freq->out + @beat;               waveform = 0; };
 node m1  osc::simple { freq = freq->out * 1.40;                waveform = 0; };
-node m1b osc::simple { freq = freq->out * 1.40 + @beat * 1.62; waveform = 0; };
 node m2  osc::simple { freq = freq->out * 2.44;                waveform = 0; };
-node m2b osc::simple { freq = freq->out * 2.44 + @beat * 0.73; waveform = 0; };
 node m3  osc::simple { freq = freq->out * 2.57;                waveform = 0; };
-node m3b osc::simple { freq = freq->out * 2.57 + @beat * 2.31; waveform = 0; };
+node twin[3] osc::simple { freq = freq->out * [1.40, 2.44, 2.57] +
+                                  @beat * [1.62, 0.73, 2.31]; waveform = 0; };
 node m4  osc::simple { freq = freq->out * 4.59;                waveform = 0; };
 node m5  osc::simple { freq = freq->out * 7.68;                waveform = 0; };
 node m6  osc::simple { freq = freq->out * 13.1;                waveform = 0; };
@@ -114,9 +113,9 @@ node beam filt::svf {
 # canceling.
 node mix mixer::add {
     in0 = ((m0->out + m0b->out * 0.8) * 0.12 * e0->out * e0->out * e0->out +
-           (m1->out + m1b->out * 0.7) * 0.15 * e1->out * e1->out * e1->out +
-           (m2->out + m2b->out * 0.8) * 0.25 * e2->out * e2->out * e2->out +
-           (m3->out + m3b->out * 0.6) * 0.1 * e3->out * e3->out * e3->out) *
+           (m1->out + twin[0]->out * 0.7) * 0.15 * e1->out * e1->out * e1->out +
+           (m2->out + twin[1]->out * 0.8) * 0.25 * e2->out * e2->out * e2->out +
+           (m3->out + twin[2]->out * 0.6) * 0.1 * e3->out * e3->out * e3->out) *
           ionode->velocity;
     in1 = (m4->out * 0.22 * e4->out * e4->out * e4->out +
            m5->out * 0.1 * e5->out * e5->out * e5->out +

@@ -173,33 +173,15 @@ node freq misc::midi2freq {
     note = ionode->note;
 };
 
-# One wheel per drawbar. A footage over the top wheel's 5920 Hz plays an
-# octave down: `clamp((x - 5920) * 1000, 0, 1)' is "x is over 5920".
+# One wheel per drawbar: 16', 5 1/3' and 8', then the six above, 4' to
+# 1'. A footage over the top wheel's 5920 Hz plays an octave down:
+# `clamp((x - 5920) * 1000, 0, 1)' is "x is over 5920".
 node w16  osc::simple { freq = freq->out * 0.5; waveform = 0; };
 node w513 osc::simple { freq = freq->out * 1.5; waveform = 0; };
 node w8   osc::simple { freq = freq->out; waveform = 0; };
-node w4   osc::simple {
-    freq = freq->out * 2 / (1 + clamp((freq->out * 2 - 5920) * 1000, 0, 1));
-    waveform = 0;
-};
-node w223 osc::simple {
-    freq = freq->out * 3 / (1 + clamp((freq->out * 3 - 5920) * 1000, 0, 1));
-    waveform = 0;
-};
-node w2   osc::simple {
-    freq = freq->out * 4 / (1 + clamp((freq->out * 4 - 5920) * 1000, 0, 1));
-    waveform = 0;
-};
-node w135 osc::simple {
-    freq = freq->out * 5 / (1 + clamp((freq->out * 5 - 5920) * 1000, 0, 1));
-    waveform = 0;
-};
-node w113 osc::simple {
-    freq = freq->out * 6 / (1 + clamp((freq->out * 6 - 5920) * 1000, 0, 1));
-    waveform = 0;
-};
-node w1   osc::simple {
-    freq = freq->out * 8 / (1 + clamp((freq->out * 8 - 5920) * 1000, 0, 1));
+node high[6] osc::simple {
+    freq = freq->out * [2, 3, 4, 5, 6, 8] /
+           (1 + clamp((freq->out * [2, 3, 4, 5, 6, 8] - 5920) * 1000, 0, 1));
     waveform = 0;
 };
 
@@ -208,12 +190,9 @@ node bars math::add {
     in0 = w16->out  * (pow(10, (@db16  - 8) * 0.15) * min(@db16,  1) + @leak) +
           w513->out * (pow(10, (@db513 - 8) * 0.15) * min(@db513, 1) + @leak) +
           w8->out   * (pow(10, (@db8   - 8) * 0.15) * min(@db8,   1) + @leak);
-    in1 = w4->out   * (pow(10, (@db4   - 8) * 0.15) * min(@db4,   1) + @leak) +
-          w223->out * (pow(10, (@db223 - 8) * 0.15) * min(@db223, 1) + @leak) +
-          w2->out   * (pow(10, (@db2   - 8) * 0.15) * min(@db2,   1) + @leak) +
-          w135->out * (pow(10, (@db135 - 8) * 0.15) * min(@db135, 1) + @leak) +
-          w113->out * (pow(10, (@db113 - 8) * 0.15) * min(@db113, 1) + @leak) +
-          w1->out   * (pow(10, (@db1   - 8) * 0.15) * min(@db1,   1) + @leak);
+    in1 = sum(high[]->out *
+              (pow(10, ([@db4, @db223, @db2, @db135, @db113, @db1] - 8) * 0.15) *
+               min([@db4, @db223, @db2, @db135, @db113, @db1], 1) + @leak));
 };
 
 node percwheel osc::simple {

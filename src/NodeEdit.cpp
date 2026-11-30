@@ -1797,6 +1797,155 @@ static bool insertAssign (vector<string> &lines, size_t open, size_t close,
     return false;
 }
 
+/* ---- lists --------------------------------------------------------------- */
+
+/* One entry of a list, as the lines hold it. */
+struct ListEntry
+{
+    size_t line, last;
+    string::size_type from, to;
+};
+
+/* The entries of the right-hand side at (line, from) .. (last, to) if it
+   is a list and nothing else, `[a, b, ...]', comments and layout as they
+   are; false for anything else. */
+static bool listEntries (const vector<string> &lines, size_t line,
+                         string::size_type from, size_t last,
+                         string::size_type to, vector<ListEntry> &entries)
+{
+    int depth = 0;
+    bool done = false, quoted = false, open = false;
+    ListEntry e = { 0, 0, 0, 0 };
+
+    entries.clear();
+
+    for (size_t l = line; l <= last; l++)
+    {
+        const string code = codeOf(lines[l]);
+        const string::size_type a = l == line ? from : 0;
+        const string::size_type b = std::min(l == last ? to : code.size(), code.size());
+
+        for (string::size_type c = a; c < b; c++)
+        {
+            const char ch = code[c];
+
+            if (quoted)
+            {
+                quoted = ch != '"';
+                e.last = l;
+                e.to = c + 1;
+                continue;
+            }
+            if (ch == ' ' || ch == '\t' || ch == '\r')
+                continue;
+            if (done || (depth == 0 && ch != '['))
+                return false;
+
+            if (depth == 1 && (ch == ',' || ch == ']'))
+            {
+                if (!open)
+                    return false;
+                entries.push_back(e);
+                open = false;
+                if (ch == ']')
+                {
+                    depth = 0;
+                    done = true;
+                }
+                continue;
+            }
+
+            if (depth > 0 && !open)
+            {
+                open = true;
+                e.line = l;
+                e.from = c;
+            }
+            if (ch == '(' || ch == '[')
+                depth++;
+            else if (ch == ')' || ch == ']')
+                depth--;
+            else if (ch == '"')
+                quoted = true;
+            e.last = l;
+            e.to = c + 1;
+        }
+    }
+
+    return done;
+}
+
+/* True if `rhs' holds a list: a `[' that is not a name's index, `x[1]',
+   nor a bare `[]'. */
+static bool holdsList (const string &rhs)
+{
+    for (size_t i = 0; i < rhs.size(); i++)
+    {
+        if (rhs[i] != '[')
+            continue;
+
+        size_t p = i, n = i + 1;
+
+        while (p > 0 && (rhs[p - 1] == ' ' || rhs[p - 1] == '\t'))
+            p--;
+        while (n < rhs.size() && (rhs[n] == ' ' || rhs[n] == '\t'))
+            n++;
+        if ((p == 0 || !isWordChar(rhs[p - 1])) && (n >= rhs.size() || rhs[n] != ']'))
+            return true;
+    }
+
+    return false;
+}
+
+static int elementIndex (const string &node);
+
+/* (line, from) .. (last, to), a right-hand side, narrowed to `node''s own
+   entry where `node' is an element and it a list. False, with `why', where
+   it has no such entry or the entry is on more than one line. */
+static bool ownEntry (const vector<string> &lines, const string &node,
+                      const string &arg, size_t &line, string::size_type &from,
+                      size_t &last, string::size_type &to, string &why)
+{
+    const int element = elementIndex(node);
+    vector<ListEntry> entries;
+
+    if (element < 0 || !listEntries(lines, line, from, last, to, entries))
+        return true;
+    if ((size_t)element >= entries.size())
+    {
+        why = "`" + node + "." + arg + "' is past the list's " +
+              std::to_string(entries.size()) + " entries";
+        return false;
+    }
+    if (entries[element].line != entries[element].last)
+    {
+        why = "`" + node + "." + arg + "' is an entry of a list laid over "
+              "lines; edit the list in the text";
+        return false;
+    }
+    line = last = entries[element].line;
+    from = entries[element].from;
+    to = entries[element].to;
+
+    return true;
+}
+
+
+static int elementIndex (const string &node)
+{
+    const string::size_type b = node.find('[');
+
+    if (b == string::npos || node.empty() || node[node.size() - 1] != ']' ||
+        node.size() < b + 3)
+        return -1;
+
+    for (size_t i = b + 1; i + 1 < node.size(); i++)
+        if (!isdigit((unsigned char)node[i]))
+            return -1;
+
+    return atoi(node.c_str() + b + 1);
+}
+
 /* ---- the edits --------------------------------------------------------- */
 
 /* Why writtenPerChannel refused `arg'. */
@@ -1818,11 +1967,35 @@ static bool writtenPerChannel (const vector<string> &lines, size_t open,
 {
     if (arg == "channels")
     {
-        for (size_t i = open; i <= close && i < lines.size(); i++)
-            if (codeOf(lines[i]).find("[]") != string::npos)
-                return true;
+        /* A sum's `[]' is its own, not a channel's. */
+        string code;
 
-        return false;
+        for (size_t i = open; i <= close && i < lines.size(); i++)
+            code += codeOf(lines[i]) + " ";
+
+        for (string::size_type at = 0; (at = code.find("sum", at)) != string::npos;)
+        {
+            string::size_type p = code.find_first_not_of(" \t", at + 3);
+
+            if ((at > 0 && isWordChar(code[at - 1])) || p == string::npos ||
+                code[p] != '(')
+            {
+                at += 3;
+                continue;
+            }
+
+            int depth = 0;
+            string::size_type e = p;
+
+            for (; e < code.size(); e++)
+                if (code[e] == '(')
+                    depth++;
+                else if (code[e] == ')' && --depth == 0)
+                    break;
+            code.erase(at, e + 1 - at);
+        }
+
+        return code.find("[]") != string::npos;
     }
 
     size_t d = arg.size();
@@ -1855,11 +2028,16 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
     splitLines(saved, was, wasNewline);
     splitLines(source, lines, endsWithNewline);
 
+    string unused;
+
+    /* An element's entry of a list, against the same entry saved. */
     if (!findNodeBlock(was, node, wasOpen, wasClose) ||
         !findAssign(was, wasOpen, wasClose, arg, wasLine, wasFrom, wasLast, wasTo) ||
+        !ownEntry(was, node, arg, wasLine, wasFrom, wasLast, wasTo, unused) ||
         !findNodeBlock(lines, node, open, close) ||
         writtenPerChannel(lines, open, close, arg) ||
         !findAssign(lines, open, close, arg, line, from, last, to) ||
+        !ownEntry(lines, node, arg, line, from, last, to, unused) ||
         wasLine != wasLast || line != last ||
         !parseRhs(rhsOf(was, wasLine, wasFrom, wasLast, wasTo), savedValue) ||
         !sameValue(savedValue, value))
@@ -1917,6 +2095,18 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
 
     if (findAssign(lines, open, close, arg, line, from, last, to))
     {
+        /* An element's own entry of a list, edited by the rules a whole
+           right-hand side is; any other edit of one element of a line
+           holding a list would be every element's. */
+        if (!ownEntry(lines, node, arg, line, from, last, to, why))
+            return REFUSED;
+        if (elementIndex(node) >= 0 && holdsList(rhsOf(lines, line, from, last, to)))
+        {
+            why = "`" + node + "." + arg + "' reads a list in arithmetic; edit "
+                  "the list in the text";
+            return REFUSED;
+        }
+
         const string oldRhs = rhsOf(lines, line, from, last, to);
 
         /* An expression is a graph, not a number with a spelling. Typing
@@ -2235,6 +2425,15 @@ bool NodeEdit::Text::shared (const string &source, const string &node,
     splitLines(source, lines, endsWithNewline);
 
     if (!findNodeBlock(lines, node, open, close, &element))
+        return false;
+
+    /* An element's entry of a list is its own. */
+    size_t line = 0, last = 0;
+    string::size_type from = 0, to = 0;
+    vector<ListEntry> entries;
+
+    if (element && findAssign(lines, open, close, arg, line, from, last, to) &&
+        listEntries(lines, line, from, last, to, entries))
         return false;
 
     return element || writtenPerChannel(lines, open, close, arg);
