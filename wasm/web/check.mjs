@@ -41,6 +41,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { renderDirect } from './render.mjs';
+import { usesOf } from './uses.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -120,6 +121,13 @@ for (const name of names)
         continue;
     }
 
+    /* A template library is read by the graphs that use it, not played. */
+    if (name.startsWith('templates/'))
+    {
+        process.stdout.write(`skip  ${name}: a template library, not a graph\n`);
+        continue;
+    }
+
     const text = fs.readFileSync(path.join(dspDir, name), 'utf8');
 
     /* A sampled instrument plays a pack the site downloads when asked
@@ -135,10 +143,12 @@ for (const name of names)
         { on: true, frame: 0, ...NOTE },
         { on: false, frame: RATE / 2, note: NOTE.note },
     ];
+    const instruments = Object.fromEntries(usesOf(text).map(
+        (lib) => [lib, fs.readFileSync(path.join(dspDir, lib), 'utf8')]));
 
     const a = await renderDirect(createThinkWeb,
                                  { rate: RATE, text, events, samples,
-                                   frames: FRAMES });
+                                   instruments, frames: FRAMES });
 
     if (!a.ok)
     {
@@ -158,7 +168,7 @@ for (const name of names)
 
     const b = await renderDirect(createThinkWeb,
                                  { rate: RATE, text, events, samples,
-                                   frames: FRAMES });
+                                   instruments, frames: FRAMES });
     const same = Buffer.from(a.out.buffer).equals(Buffer.from(b.out.buffer));
 
     if (bad > 0)

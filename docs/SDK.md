@@ -21,7 +21,7 @@ cmake --build build-web --target sdk
 ```
 
 `build-web/sdk/` is the package: the modules, `thinkweb.wasm`, every
-shipped graph and sample under `dsp/`, every shipped piece under `gen/`,
+shipped graph, template library and sample under `dsp/`, every shipped piece under `gen/`,
 and a `package.json` naming it `@thinksynth/web`.
 
 Serve the directory whole, as static files, and import `thinksynth.js`
@@ -67,8 +67,9 @@ await engine.start({
 | `onLog` | what the engine and its workers have to say |
 
 `load(text, { seed, voices })` fetches the graphs the piece names
-(`dsp "..."` and `effect "..."`, outside `#` comments) and the samples
-those graphs name, and nothing else. A load waits for the edits asked for
+(`dsp "..."` and `effect "..."`, outside `#` comments), the template
+libraries those and its inline graphs `use`, and the samples all of them
+name, and nothing else. A load waits for the edits asked for
 before it, and an edit asked for after it is made on the new piece. `voices` adds instruments of the page's own — the body of an
 `instrument` block, by name — on channels no chain plays, for `play()`.
 

@@ -1492,6 +1492,9 @@ add_test(NAME namecheck
 add_test(NAME signalcheck COMMAND signalcheck)
 add_test(NAME templatecheck
          COMMAND templatecheck -p "${PROJECT_BINARY_DIR}/plugins/")
+# The shipped libraries are its, swept one by one.
+set_tests_properties(templatecheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME templatecheck.fuzz COMMAND templatecheck --fuzz 300)
 add_test(NAME templatecheck.corpus
          COMMAND "${CMAKE_COMMAND}"
@@ -1544,6 +1547,9 @@ add_test(NAME hidcheck
 add_test(NAME dspcatalog
          COMMAND dspcatalog -p "${PROJECT_BINARY_DIR}/plugins/"
                  "${PROJECT_SOURCE_DIR}/dsp")
+# Its libraries are the corpus's.
+set_tests_properties(dspcatalog PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 
 # Needs the plugins, because what it compares is two runs of the real ones.
 add_test(NAME hostcheck

@@ -1,0 +1,102 @@
+# Breath -- the blowing half of a wind or brass voice, for a patch to put
+# its lips or reed on (docs/DSP_FORMAT.md, "Libraries").
+#
+#   use "breath";
+#   node wind breath { pitch = freq->out; trigger = ionode->trigger;
+#                      velocity = ionode->velocity; };
+#   node lips osc::lip { freq = wind->freq; pressure = wind->pressure; ... };
+#   node tail tail { trigger = ionode->trigger; };
+#
+# The two share `Release': the bore rings on for three times what the
+# breath takes to stop.
+
+template breath {
+    description "A player's breath: an envelope over Breath, pushed past it at the start as the tongue lets the air go, softer for a softer note, and a late vibrato that moves the breath with the pitch.";
+    tags "breath, wind, brass, vibrato";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz, before the vibrato";
+    @trigger;
+    @velocity;
+
+    @breath = 0.8;
+    @breath.widget = 1;
+    @breath.min = 0.3;
+    @breath.max = 1;
+    @breath.label = "Breath";
+
+    @vibrato = 10;
+    @vibrato.widget = 1;
+    @vibrato.min = 0;
+    @vibrato.max = 60;
+    @vibrato.label = "Vibrato (cents)";
+
+    @vibrate = 5;
+    @vibrate.widget = 1;
+    @vibrate.min = 0.5;
+    @vibrate.max = 10;
+    @vibrate.label = "Vibrato Rate (Hz)";
+
+    @attack = 5 ms;
+    @attack.widget = 1;
+    @attack.min = 5ms;
+    @attack.max = 1000ms;
+    @attack.label = "Attack";
+
+    @release = 60 ms;
+    @release.widget = 1;
+    @release.min = 20ms;
+    @release.max = 2000ms;
+    @release.label = "Release";
+
+    node vib misc::vibrato {
+        in = @pitch;
+        rate = @vibrate;
+        depth = @vibrato;
+        delay = 400 ms;
+        rise = 400 ms;
+    };
+
+    node env env::adsr {
+        a = @attack;
+        d = 120 ms;
+        s = 1;
+        r = @release;
+        p = 1.4;
+        trigger = @trigger;
+    };
+
+    port freq = vib->out;
+    port freq.units = "Hz";
+    port freq.description = "The pitch with the vibrato on it";
+
+    # The breath follows the vibrato's bend, 4% each way at 20 cents.
+    port pressure = @breath * (0.6 + 0.4 * @velocity) * env->out *
+                    (1 + (vib->out / @pitch - 1) * 3.5);
+    port pressure.description = "The breath, for a lip or a reed";
+};
+
+template tail {
+    description "What rings on after the breath stops: the voice ends on this, fading over three times the release.";
+    tags "tail, release, wind, brass";
+
+    @trigger;
+
+    @release = 60 ms;
+    @release.widget = 1;
+    @release.min = 20ms;
+    @release.max = 2000ms;
+    @release.label = "Release";
+
+    node env env::adsr {
+        a = 0;
+        d = 0;
+        s = 1;
+        r = @release * 3;
+        p = 1;
+        trigger = @trigger;
+    };
+
+    port out = env->out;
+    port play = env->play;
+};

@@ -24,6 +24,7 @@
 
 import { createSynth } from './host.js';
 import { horizonOf } from './horizon.js';
+import { dspNames, samplesOf, uncommented, usesOf } from './uses.js';
 
 /* How long the look-ahead may take to load a piece the worklet loaded. */
 const LOAD_TIMEOUT_MS = 10000;
@@ -32,9 +33,6 @@ const LOAD_TIMEOUT_MS = 10000;
    start is asked for: room for the begin to arrive before its frame. */
 const START_LEAD = 0.4;
 
-/* A piece or a graph without its `#' comments, which may name files. */
-const uncommented = (text) =>
-    text.replace(/("[^"\n]*")|#.*$/gm, (m, quoted) => quoted ?? '');
 
 export async function createEngine (ctx, { assets, bars = 2,
                                            output = ctx.destination,
@@ -161,27 +159,32 @@ class Engine
         this.index ??= await this.get('dsp/index.json')
             .then((r) => r.json()).then((names) => new Set(names));
 
-        const graphs = [...new Set([...uncommented(text).matchAll(
-            /\b(?:dsp|effect)\s+"([^"]+)"/g)].map((m) => m[1]))]
-            .filter((n) => !this.sent.has(n));
-        const texts = await Promise.all(graphs.map(
-            (n) => this.get(`dsp/${n}`).then((r) => r.text())));
+        /* The graphs the piece names, then the libraries they and its
+           inline graphs use, each fetched once. */
+        const texts = new Map();
         const samples = new Set();
 
-        graphs.forEach((name, i) =>
+        for (let names = [...dspNames(uncommented(text)), ...usesOf(text)];
+             names.length > 0; )
         {
-            this.sent.add(name);
-            this.synth.instrument(name, texts[i]);
+            const fresh = [...new Set(names)].filter(
+                (n) => !this.sent.has(n) && !texts.has(n));
+            const got = await Promise.all(fresh.map(
+                (n) => this.get(`dsp/${n}`).then((r) => r.text())));
 
-            for (const [, files] of uncommented(texts[i]).matchAll(/"([^"]*\.wav[^"]*)"/g))
-                for (const file of files.split(/\s+/))
-                {
-                    const sample = `samples/${file.replace(/@.*$/, '')}`;
+            fresh.forEach((n, i) => texts.set(n, got[i]));
+            names = got.flatMap(usesOf);
+        }
 
-                    if (this.index.has(sample) && !this.sent.has(sample))
-                        samples.add(sample);
-                }
-        });
+        for (const [name, t] of [['', text], ...texts])
+        {
+            if (name !== '')
+                this.synth.instrument(name, t);
+
+            for (const sample of samplesOf(t))
+                if (this.index.has(sample) && !this.sent.has(sample))
+                    samples.add(sample);
+        }
 
         await Promise.all([...samples].map(async (name) =>
         {
@@ -191,6 +194,11 @@ class Engine
             this.sent.add(name);
             this.synth.sample(name, new Uint8Array(bytes));
         }));
+
+        /* Only once their samples are in: a load that failed on one is
+           asked again, texts and all. */
+        for (const name of texts.keys())
+            this.sent.add(name);
     }
 
     async get (path)

@@ -1251,6 +1251,7 @@ static bool knobOfTemplate (const string &source, const string &name)
 static bool findDecl (const vector<string> &lines, const string &want,
                       size_t &line, string::size_type &rhsFrom,
                       string::size_type &rhsTo);
+static string leadingSpaceOf (const string &line);
 
 /* `edit' on `source' with its templates hidden. With `knob', a control the
    patch has no line for but a template declares gets the template's
@@ -1274,10 +1275,47 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     for (const string &b : libraryBlocks(source))
         declared.push_back(b);
 
-    NodeEdit::Result r = edit(work);
+    /* A knob the patch has a value line for: the template's fields the
+       patch has none of copied in beside it first, so the edit writes them
+       as the template spells them (`5 ms', not folded) and the ones it
+       leaves alone go again below. */
     vector<string> copied;
 
-    if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty())
+    if (knob != NULL && !from.empty())
+    {
+        vector<string> lines;
+        bool nl;
+        size_t at;
+        string::size_type f, t;
+        splitLines(work, lines, nl);
+        if (findDecl(lines, "@" + *knob, at, f, t))
+        {
+            const size_t value = at;
+            const string indent = leadingSpaceOf(lines[value]);
+            vector<string> fields;
+
+            for (const string &line : knobLines(declared, from, *knob))
+            {
+                vector<thLexToken> lt;
+
+                if (thLexString(line, lt) && lt.size() > 4 && lt[2].text == "." &&
+                    !findDecl(lines, "@" + *knob + "." + lt[3].text, at, f, t))
+                {
+                    copied.push_back(indent + line);
+                    fields.push_back(indent + line);
+                }
+            }
+            if (!fields.empty())
+            {
+                lines.insert(lines.begin() + value + 1, fields.begin(), fields.end());
+                work = joinLines(lines, nl);
+            }
+        }
+    }
+
+    NodeEdit::Result r = edit(work);
+
+    if (r == NodeEdit::NO_NODE && knob != NULL && !from.empty() && copied.empty())
     {
         copied = knobLines(declared, from, *knob);
 
@@ -1338,6 +1376,57 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
                 cleared->count(field) && !findDecl(lines, head, at, from, to))
                 work.insert(patchLineAt(work), head + " = \"\";\n");
         }
+
+    /* A field line the edit wrote that says what a template's declaration
+       says is left to the template, so writing a knob's own metadata back
+       over it moves no byte; one the edit left as it was is the patch's. */
+    const auto spelled = [](const string &line) {
+        vector<thLexToken> t;
+        string out;
+
+        thLexString(line, t);
+        for (const thLexToken &k : t)
+            out += (k.kind == thLexToken::STRING ? "\"" + k.text + "\"" : k.text) + " ";
+        return out;
+    };
+
+    /* What each field is given as, by every template declaring the knob:
+       one that two give differently is the patch's to settle. */
+    std::map<string, std::set<string> > fieldSaid;
+
+    for (const string &line : given)
+    {
+        vector<thLexToken> said;
+
+        if (thLexString(line, said) && said.size() >= 5 && said[2].text == ".")
+            fieldSaid[said[3].text].insert(spelled(line));
+    }
+
+    for (const string &line : given)
+    {
+        vector<thLexToken> said;
+        vector<string> was, now;
+        bool nl;
+        size_t at, before;
+        string::size_type f, t;
+
+        if (!thLexString(line, said) || said.size() < 5 || said[2].text != ".")
+            continue;
+
+        const string head = "@" + *knob + "." + said[3].text;
+
+        splitLines(source, was, nl);
+        splitLines(work, now, nl);
+        if (fieldSaid[said[3].text].size() != 1 ||
+            !findDecl(now, head, at, f, t) || spelled(now[at]) != spelled(line) ||
+            codeOf(now[at]).find_last_not_of(" \t") !=
+                now[at].find_last_not_of(" \t") ||
+            (findDecl(was, head, before, f, t) && was[before] == now[at]))
+            continue;
+
+        now.erase(now.begin() + at);
+        work = joinLines(now, nl);
+    }
 
     if (r != NodeEdit::OK)
         return r;

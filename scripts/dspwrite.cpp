@@ -110,6 +110,7 @@
 #include "think.h"
 #include "NodeGraph.h"
 #include "NodeEdit.h"
+#include "thTemplates.h"
 #include "NodeLayout.h"
 
 static bool slurp (const string &path, string &out)
@@ -872,14 +873,33 @@ int main (int argc, char **argv)
         if (!slurp(argv[f], original))
         { printf("FAIL  %s: unreadable\n", argv[f]); failed++; continue; }
 
+        /* What no edit of the patch removes or renames: a use's own nodes,
+           `wind.env', and the knobs its templates declare, both theirs
+           (templatecheck holds the refusals). */
+        std::map<string, string> ofTemplates;
+        const auto theirs = [&ofTemplates] (const NodeGraph::Box &bx)
+        {
+            return bx.isControl ? ofTemplates.count(bx.ctlArg) > 0
+                                : bx.name.find('.') != string::npos;
+        };
+
+        {
+            vector<thLexToken> t;
+
+            thLexString(original, t);
+            thTemplateKnobs(t, ofTemplates);
+        }
+
         int problems = 0;
 
         for (size_t b = 0; b < g.boxes().size() && problems < 4; b++)
         {
             const NodeGraph::Box &bx = g.boxes()[b];
 
-            /* The io source half has no node behind it. */
-            if (bx.isIoSource)
+            /* The io source half has no node behind it, and a use's own
+               nodes, `wind.env', are its template's, which no edit of the
+               patch writes (templatecheck holds that). */
+            if (bx.isIoSource || bx.name.find('.') != string::npos)
                 continue;
 
             for (size_t k = 0; k < bx.params.size() && problems < 4; k++)
@@ -1354,6 +1374,11 @@ int main (int argc, char **argv)
             if (tb.isExpr || fb.isExpr)
                 continue;
 
+            /* Nor is one into or out of a use's own node, `tail.env': the
+               file says `tail->play', a port, or a binding of the use. */
+            if (tb.name.find('.') != string::npos || fb.name.find('.') != string::npos)
+                continue;
+
             const string arg = tb.ports[ed.toPort].name;
             const string port = fb.ports[ed.fromPort].name;
 
@@ -1445,7 +1470,7 @@ int main (int argc, char **argv)
 
             /* The io node is not one a file can do without, and an element
                of an array is the array's block to remove. */
-            if (bx.isIoSource || bx.isIoSink || bx.isExpr || bx.isProbe ||
+            if (bx.isIoSource || bx.isIoSink || bx.isExpr || bx.isProbe || theirs(bx) ||
                 (!bx.isControl && bx.name.find('[') != string::npos))
                 continue;
 
@@ -1626,7 +1651,9 @@ int main (int argc, char **argv)
             vector<string> names, controls;
 
             for (const NodeGraph::Box &bx : g.boxes())
-                if (bx.isControl)
+                if (theirs(bx))
+                    continue;
+                else if (bx.isControl)
                     controls.push_back(bx.ctlArg);
                 else if (!bx.isExpr && !bx.isProbe && !bx.isIoSink &&
                          bx.name.find('[') == string::npos)

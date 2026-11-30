@@ -953,13 +953,32 @@ extracted (const Tokens &t, const std::set<string> &pick, bool knobs, string &us
         k = std::max(e, k + 1);
     }
 
-    string out = dspSpell(kept, false);
+    /* The template after the file's `use' lines, which come before it. */
+    size_t cut = 0;
+    int depth = 0;
+
+    for (size_t k = 0; k < kept.size(); k++)
+    {
+        if (depth == 0 && kept[k].kind == thLexToken::WORD && kept[k].text == "use" &&
+            (k == 0 || punct(kept[k - 1], ";") || punct(kept[k - 1], "}")))
+        {
+            size_t e = k;
+
+            while (e < kept.size() && !punct(kept[e], ";"))
+                e++;
+            cut = std::min(e + 1, kept.size());
+        }
+        depth += punct(kept[k], "{") - punct(kept[k], "}");
+    }
+
+    const string head = dspSpell(Tokens(kept.begin(), kept.begin() + cut), false);
+    const string out = dspSpell(Tokens(kept.begin() + cut, kept.end()), false);
     const size_t at = out.find("\x01use");
 
     if (at == string::npos)
         return "";
 
-    return tpl + out.substr(0, at) + u + out.substr(at + 4);
+    return head + tpl + out.substr(0, at) + u + out.substr(at + 4);
 }
 
 static bool
@@ -986,11 +1005,15 @@ isEffect (const string &plugins, const string &text)
     return effect;
 }
 
-/* The corpus: renaming and extraction against each file as written. */
+static string pasted (const string &text, const string &name, const string &lib);
+static string warnings (const string &plugins, const string &text, bool placed);
+
+/* The corpus: renaming and extraction against each file as written, and
+   each one using a library against it pasted in. */
 static void
 corpus (const string &plugins, int argc, char **argv, int first)
 {
-    int files = 0, extractions = 0, skipped = 0;
+    int files = 0, extractions = 0, skipped = 0, pastedTwins = 0;
 
     for (int i = first; i < argc; i++)
     {
@@ -1017,6 +1040,37 @@ corpus (const string &plugins, int argc, char **argv, int first)
             continue;
         }
 
+        /* A patch using a library is the patch with it pasted in. */
+        if (!thTemplateUses(tokens).empty())
+        {
+            string twin = text, why;
+            Tokens again;
+
+            /* Each `use' statement's own span, last first, however it is
+               laid out. */
+            for (size_t k = tokens.size(); k-- > 0;)
+                if (tokens[k].kind == thLexToken::WORD && tokens[k].text == "use" &&
+                    k + 2 < tokens.size() && tokens[k + 1].kind == thLexToken::STRING &&
+                    punct(tokens[k + 2], ";") && (k == 0 || punct(tokens[k - 1], ";")))
+                {
+                    string libText;
+
+                    thTemplateLibrary(tokens[k + 1].text, libText, why);
+                    twin.replace(tokens[k].off, tokens[k + 2].end - tokens[k].off, libText);
+                }
+            thLexString(twin, again);
+            if (!thTemplateUses(again).empty())
+                report(false, string(argv[i]) + ": its libraries pasted in",
+                       "a `use' is left in the twin");
+            else if (!render(plugins, twin, got) || got != want ||
+                controls(plugins, twin) != ownControls ||
+                warnings(plugins, twin, false) != warnings(plugins, text, false))
+                report(false, string(argv[i]) + ": its libraries pasted in",
+                       "plays or shows differently");
+            else
+                pastedTwins++;
+        }
+
         const string r = renamed(tokens);
 
         if (!render(plugins, r, got) || got != want)
@@ -1026,7 +1080,8 @@ corpus (const string &plugins, int argc, char **argv, int first)
                    "shows differently:\n" + controls(plugins, r) + "  against\n" +
                    ownControls);
 
-        /* Candidates: plugin nodes outside arrays, with no `[' of their own. */
+        /* Candidates: plugin nodes outside arrays, with no `[' of their own;
+           not a use of a template, which a template cannot hold. */
         const auto sts = statementsOf(tokens);
         vector<string> nodes;
         std::map<string, std::set<string> > near;
@@ -1034,7 +1089,8 @@ corpus (const string &plugins, int argc, char **argv, int first)
         for (const auto &st : sts)
         {
             if (tokens[st.first].text != "node" || st.first + 3 >= st.second ||
-                punct(tokens[st.first + 2], "[") || punct(tokens[st.first + 2], "{"))
+                punct(tokens[st.first + 2], "[") || punct(tokens[st.first + 2], "{") ||
+                !punct(tokens[st.first + 3], "::"))
                 continue;
 
             bool bracket = false;
@@ -1105,7 +1161,8 @@ corpus (const string &plugins, int argc, char **argv, int first)
 
     report(files > 0 && extractions > 0, "the corpus",
            std::to_string(files) + " patches renamed, " + std::to_string(extractions) +
-           " extractions, " + std::to_string(skipped) + " skipped");
+           " extractions, " + std::to_string(skipped) + " skipped, " +
+           std::to_string(pastedTwins) + " against their libraries pasted in");
 }
 
 static const char *const LFO = R"(
@@ -1502,6 +1559,67 @@ io ionode;
                (start == top ? "" : start.find("# @depth") != string::npos
                                     ? ", a comment naming its line"
                                     : ", the patch having a line for the knob"),
+               r != NodeEdit::OK ? why : controls(plugins, text));
+    }
+
+    /* A template knob's own range and label written back over it, by a
+       patch with a value line for it only: no byte moves. */
+    {
+        const string start = top.substr(0, top.find("@attack = 50 ms;")) + "@depth = 0.3;\n" +
+                             top.substr(top.find("@attack = 50 ms;"));
+
+        text = start;
+        r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "Depth", "", why);
+        report(r == NodeEdit::OK && text == start,
+               "a template knob's own metadata written back over it moves no byte",
+               r != NodeEdit::OK ? why : text);
+    }
+
+    /* Widened, its field goes beside the patch's value line; set back, the
+       file is as it was; an override with a comment of its own keeps it. */
+    {
+        const string start = top.substr(0, top.find("@attack = 50 ms;")) + "@depth = 0.3;\n" +
+                             top.substr(top.find("@attack = 50 ms;"));
+        string wide = start;
+
+        r = NodeEdit::Text::setControlMeta(wide, "depth", 0, 2, "Depth", "", why);
+        report(r == NodeEdit::OK && wide.find("@depth = 0.3;\n@depth.max = 2;\n") != string::npos,
+               "a template knob widened has the field beside its value line",
+               r != NodeEdit::OK ? why : wide);
+
+        text = wide;
+        r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "Depth", "", why);
+        report(r == NodeEdit::OK && text == start,
+               "and set back to the template's, the file is as it was",
+               r != NodeEdit::OK ? why : text);
+
+        const string noted = top.substr(0, top.find("@attack = 50 ms;")) +
+                             "@depth = 0.3;\n@depth.max = 3;  # wide\n" +
+                             top.substr(top.find("@attack = 50 ms;"));
+
+        text = noted;
+        r = NodeEdit::Text::setControlMeta(text, "depth", 0, 1, "Depth", "", why);
+        report(r == NodeEdit::OK && text.find("# wide") != string::npos,
+               "an override set back to the template's keeps a comment of its own",
+               r != NodeEdit::OK ? why : text);
+    }
+
+    /* Two templates that declare a field differently: the patch's line is
+       what settles them, and is never taken for either one's. */
+    {
+        const string two = "name \"e\";\n"
+            "template first {\n    @x = 1;\n    @x.widget = 1;\n    @x.max = 1;\n"
+            "    node m math::mul { in0 = @x; };\n    port o = m->out;\n};\n"
+            "template second {\n    @x = 1;\n    @x.widget = 1;\n    @x.max = 2;\n"
+            "    node m math::mul { in0 = @x; };\n    port o = m->out;\n};\n"
+            "@x = 1;\n@x.max = 3;\n"
+            "node a first { };\nnode b second { };\n"
+            "node ionode { channels = 1; out0 = a->o + b->o; play = 1; };\nio ionode;\n";
+
+        text = two;
+        r = NodeEdit::Text::setControlMeta(text, "x", 0, 2, "", "", why);
+        report(r == NodeEdit::OK && controls(plugins, text).find("x = 1 [0, 2]") != string::npos,
+               "a field two templates declare differently is the patch's to keep",
                r != NodeEdit::OK ? why : controls(plugins, text));
     }
 
@@ -2117,6 +2235,40 @@ librariesFound (const string &plugins)
 #endif
 }
 
+/* Every shipped library alone: a patch holding only its `use' reads, and
+   the catalog has its templates. At least one, or this checks nothing. */
+static void
+librariesStandAlone (void)
+{
+    namespace fs = std::filesystem;
+    const string dir = thUtil::findDataDir("dsp", "THINK_DSP_PATH", DSP_PATH);
+    std::error_code ec;
+    int swept = 0;
+
+    for (fs::directory_iterator f(fs::path(dir) / "templates", ec), end;
+         !ec && f != end; f.increment(ec))
+    {
+        if (f->path().extension() != ".dspt")
+            continue;
+
+        const string name = f->path().stem().string();
+        const string text = "name \"s\";\nuse \"" + name + "\";\n"
+                            "node ionode { channels = 1; out0 = 0; play = 1; };\nio ionode;\n";
+        vector<thLexToken> t;
+        string said, json, why;
+        thLexToken bad;
+
+        thLexString(text, t);
+        swept++;
+        report(thDspCheck(t, [&](int, const string &m) { said += m; }) &&
+               thTemplateCatalog(t, json, why, bad) &&
+               json.find("\"name\": \"") != string::npos,
+               "the shipped library " + name + " reads alone",
+               said + why);
+    }
+    report(swept > 0, "the shipped libraries, swept", std::to_string(swept) + " in " + dir);
+}
+
 /* Every fixture's text, for the fuzz. */
 static vector<string>
 fixtures (void)
@@ -2288,6 +2440,7 @@ main (int argc, char *argv[])
         libraryRefusalsSay();
         libraryIsPasted(plugins);
         librariesFound(plugins);
+        librariesStandAlone();
         warningsSay(plugins);
         docsSay(plugins);
         namesShown(plugins);
