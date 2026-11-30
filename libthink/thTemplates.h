@@ -49,9 +49,11 @@
  * as if written there; their tokens stand at the line using them, their
  * own place in the library in `within'.
  *
- * Done to the token stream for the reason arrays are: units, expressions
- * and folds then see ordinary nodes. False, with `why' and `bad' set, for
- * a template or a use that is not well formed. */
+ * The arrays are written out first (thExpandArrays), in the libraries'
+ * templates too. Done to the token stream for the reason arrays are:
+ * units, expressions and folds then see ordinary nodes. False, with `why'
+ * and `bad' set, for a template, a use or an array that is not well
+ * formed. */
 THINK_API bool thExpandTemplates (std::vector<thLexToken> &tokens,
                                   std::string &why, thLexToken &bad);
 

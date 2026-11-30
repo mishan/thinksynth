@@ -34,7 +34,6 @@
 
 #include <stdio.h>
 
-#include <algorithm>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -98,17 +97,15 @@ main (int argc, char *argv[])
         return 2;
     }
 
-    /* `v.env' printed `v_env': a patch with a node of that name already
-       prints two. */
+    /* `v.env' printed `v_env', `tone[1]' `tone_1': a patch with a node of
+       that name already prints two. */
     std::map<std::string, std::string> printed;
 
     for (size_t k = 1; k < tokens.size(); k++)
         if (tokens[k - 1].kind == thLexToken::WORD && tokens[k - 1].text == "node" &&
             tokens[k].kind == thLexToken::WORD)
         {
-            std::string spelled = tokens[k].text;
-
-            std::replace(spelled.begin(), spelled.end(), '.', '_');
+            const std::string spelled = dspSpellName(tokens[k].text);
 
             const auto seen = printed.find(spelled);
 
