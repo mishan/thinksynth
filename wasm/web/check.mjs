@@ -880,9 +880,10 @@ for (const name of names)
 }
 
 /* The mirror grows the worklet's steps against the libraries the worklet
- * had when it asked: a step asked just after an edit that renamed a
- * template waits until the mirror, a tape batch behind, has taken the
- * edit too, rather than read the new name against the old library. */
+ * had when it asked. Two edits rename a template within one tape batch,
+ * a step asked between them: the mirror, stepped a batch at a time and a
+ * batch behind, grows that step against the first rename, not the old
+ * library and not the second. */
 {
     const fm = fs.readFileSync(path.join(dspDir, 'templates', 'fm.dspt'), 'utf8');
     const pieceOf = (op) =>
@@ -914,19 +915,25 @@ for (const name of names)
                            [pieceOf('fmoperator'), 1]) !== 0;
 
         M._tw_transport(0, 0, 0);       /* TW_START */
-        M.ccall('tw_edit_file', null, ['string', 'string'],
-                ['templates/fm.dspt',
-                 fm.replace('template fmoperator', 'template renamed')]);
-        M.ccall('tw_edit', null, ['number', 'string', 'number'],
-                [0.7, pieceOf('renamed'), 0]);
+        /* Either side of the step at 1 s, in the batch from 0.94 s. */
+        for (const [at, op] of [[0.99, 'first'], [1.01, 'second']])
+        {
+            M.ccall('tw_edit_file', null, ['string', 'string'],
+                    ['templates/fm.dspt',
+                     fm.replace('template fmoperator', `template ${op}`)]);
+            M.ccall('tw_edit', null, ['number', 'string', 'number'],
+                    [at, pieceOf(op), 0]);
+        }
 
         return ok ? M : null;
     };
     const worklet = await engine(2);
     const mirror = await engine(1);
+    const BATCH = 4096;
     const waiting = [];
     const why = [];
-    let after = 0, mframe = 0;
+    const asked = new Map();    /* ticket, the template its graph uses */
+    let between = 0, mframe = 0;
 
     for (let done = 0; worklet !== null && mirror !== null && done < 3 * RATE;
          done += 128)
@@ -935,19 +942,23 @@ for (const name of names)
 
         for (let ask; (ask = worklet.UTF8ToString(worklet._tw_grow_next())); )
         {
+            const a = JSON.parse(ask);
+
             waiting.push(ask);
-            after += /node op renamed/.test(JSON.parse(ask).text);
+            asked.set(a.ticket, /node op (\w+)/.exec(a.text)[1]);
         }
 
-        /* The mirror a tape batch behind, about 85 ms. */
-        for (; mframe + 4096 <= done; mframe += 128)
+        /* The mirror a tape batch behind, stepped a batch at a time. */
+        for (; mframe + 2 * BATCH <= done; mframe += BATCH)
         {
-            mirror._tw_render(128);
+            mirror._tw_render(BATCH);
 
             for (const r of growReady(mirror, waiting))
             {
                 if (r.why)
                     why.push(r.why);
+                else if (r.grown !== '' && asked.get(r.ticket) === 'first')
+                    between++;
                 worklet.ccall('tw_grow_answer', null,
                               ['number', 'string', 'string', 'string'],
                               [r.ticket, r.grown, r.what, r.why]);
@@ -955,11 +966,11 @@ for (const name of names)
         }
     }
 
-    if (after > 0 && why.length === 0)
+    if (between > 0 && why.length === 0)
         process.stdout.write('ok    edit library   the mirror grows a step against ' +
                              'the libraries it was asked with\n');
     else
-        fail(`edit library grow: ${after} steps asked after the edit, ` +
+        fail(`edit library grow: ${between} steps between the edits grown, ` +
              `${why.length} refused${why.length ? ': ' + why[0] : ''}`);
 }
 

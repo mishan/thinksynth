@@ -2737,16 +2737,38 @@ std::vector<std::pair<double, int> > editResults_;
 
 /* How many libraries have been installed, by a load or an edit. A growth
    request carries it, so the instance growing it can wait until it has
-   installed as many (engine.js, growReady). */
+   installed as many (engine.js, growReady), and grow it against them as
+   they were then (tw_grow_at). */
 static unsigned int librariesIn_ = 0;
+
+/* What each of the latest installs replaced, oldest first. */
+struct Installed
+{
+    unsigned int count;         /* librariesIn_ once it was in */
+    std::string path;
+    bool there;
+    std::string text;
+};
+static std::deque<Installed> installed_;
+
+std::string readText (const char *path);
 
 /* A .dsp into the module's files, where an instrument is looked up. */
 bool installDsp (const std::string &name, const std::string &text)
 {
-    if (name.compare(0, 10, "templates/") == 0)
-        librariesIn_++;
-
     const std::string path = std::string(TW_DSP_DIR) + "/" + name;
+
+    if (name.compare(0, 10, "templates/") == 0)
+    {
+        const bool there = access(path.c_str(), F_OK) == 0;
+
+        installed_.push_back({ ++librariesIn_, path, there,
+                               there ? readText(path.c_str()) : "" });
+
+        /* A mirror is a tape batch behind, a few installs at most. */
+        if (installed_.size() > 64)
+            installed_.pop_front();
+    }
 
     /* An effect graph is `fx/echo.dsp': a name with a directory in it,
        looked up under dsp/ the way a piece's `effect' clause spells it.
@@ -3225,6 +3247,40 @@ EMSCRIPTEN_KEEPALIVE const char *tw_grow (const char *text, const char *base,
     growJson_ += "}";
 
     return growJson_.c_str();
+}
+
+/* tw_grow against the libraries as they were once `libraries' had been
+   installed: each install since put back, newest first, while it grows,
+   then every file as it is now. A request asked between two edits in one
+   batch the mirror steps reads its graph against the first. */
+EMSCRIPTEN_KEEPALIVE const char *tw_grow_at (unsigned int libraries,
+                                             const char *text, const char *base,
+                                             unsigned int choice,
+                                             const char *kinds, int want)
+{
+    struct Now { std::string path; bool there; std::string text; };
+    std::vector<Now> now;
+
+    for (auto i = installed_.rbegin(); i != installed_.rend() && i->count > libraries; ++i)
+    {
+        const bool there = access(i->path.c_str(), F_OK) == 0;
+
+        now.push_back({ i->path, there, there ? readText(i->path.c_str()) : "" });
+        if (i->there)
+            writeFile(i->path.c_str(), i->text.c_str());
+        else
+            unlink(i->path.c_str());
+    }
+
+    const char *json = tw_grow(text, base, choice, kinds, want);
+
+    for (auto i = now.rbegin(); i != now.rend(); ++i)
+        if (i->there)
+            writeFile(i->path.c_str(), i->text.c_str());
+        else
+            unlink(i->path.c_str());
+
+    return json;
 }
 
 /* The graph growth has put on `instrument''s channel, or "" while it
