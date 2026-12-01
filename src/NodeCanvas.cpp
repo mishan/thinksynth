@@ -382,10 +382,21 @@ bool NodeCanvas::keyPressed (Key key, unsigned mods)
     if (arrow && (mods & MOD_CTRL) && !(mods & MOD_SHIFT))
         return false;
 
+    if (key == KEY_ENTER)
+    {
+        if (selBox_ < 0 || !graph_->boxes()[selBox_].isUse)
+            return false;
+        m_signal_opened_(selBox_);
+        return true;
+    }
+
     if (key != KEY_DELETE && key != KEY_SELECT_ALL && !arrow)
         return false;
 
     if (busy())
+        return true;
+
+    if (key == KEY_DELETE && readOnly_)
         return true;
 
     if (key == KEY_DELETE)
@@ -578,11 +589,16 @@ void NodeCanvas::onPressed (int nPress, double x, double y, unsigned mods)
             m_signal_activated_(box);
             return;
         }
+        if (box >= 0 && graph_->boxes()[box].isUse)
+        {
+            m_signal_opened_(box);
+            return;
+        }
     }
 
     /* A slider takes precedence over the box it is drawn on, or a control
        could never be adjusted -- only dragged around. */
-    const int slider = graph_->sliderAt(gx, gy);
+    const int slider = readOnly_ ? -1 : graph_->sliderAt(gx, gy);
 
     if (slider >= 0)
     {
@@ -603,7 +619,7 @@ void NodeCanvas::onPressed (int nPress, double x, double y, unsigned mods)
        the edge, so a click there means "wire", not "move". */
     int pb = -1, pp = -1;
 
-    if (graph_->portAt(gx, gy, pb, pp))
+    if (!readOnly_ && graph_->portAt(gx, gy, pb, pp))
     {
         wireBox_ = pb;
         wirePort_ = pp;

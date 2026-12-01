@@ -219,6 +219,15 @@ public:
         return m_signal_delete_;
     }
 
+    /* A use of a template asked to be opened: double-clicked, or Enter
+       with it selected. */
+    type_signal_activated signal_use_opened (void) { return m_signal_opened_; }
+
+    /* Looking, not editing: no wire drawn, cut or deleted, no slider
+       moved, nothing deleted. Boxes still move and select. */
+    void setReadOnly (bool on) { readOnly_ = on; }
+    bool readOnly (void) const { return readOnly_; }
+
     /* The selection moved by a key, with a box in it. Not signal_box_moved:
        a run of presses is one edit, where every drag is one of its own. */
     type_signal_box_moved signal_nudged (void) { return m_signal_nudged_; }
@@ -343,6 +352,8 @@ private:
     type_signal_context m_signal_context_;
     type_signal_activated m_signal_activated_;
     type_signal_delete m_signal_delete_;
+    type_signal_activated m_signal_opened_;
+    bool readOnly_ = false;
     type_signal_disconnect m_signal_wire_selected_;
     type_signal_wire_context m_signal_wire_context_;
 

@@ -59,13 +59,15 @@ static const char *PATCH =
     "node osc osc::simple { freq = ionode->note; amp = @lvl; };\n"
     "node spare osc::simple { freq = 3; };\n"
     "node mix mixer::mul { in0 = osc->out; in1 = lfo->out; };\n"
+    "template t { @f = 1; node o osc::simple { freq = @f; }; port out = o->out; };\n"
+    "node u t { };\n"
     "io ionode;\n";
 
 /* Where each top-level box is put, so a case can aim at it: lfo and osc
    in one column, which a band can take together, and the rest apart. */
 static const struct { const char *name; double x, y; } PLACES[] = {
     { "lfo", 100, 100 }, { "osc", 100, 400 }, { "spare", 700, 100 },
-    { "mix", 400, 250 },
+    { "mix", 400, 250 }, { "u", 700, 400 },
 };
 
 /* A shell with a view, so a pan and a selection kept in sight have
@@ -99,8 +101,8 @@ protected:
 /* What the canvas raised during a case. */
 struct Heard
 {
-    vector<int> moved, nudged, wires, cut;
-    int deletes = 0, bands = 0;
+    vector<int> moved, nudged, wires, cut, opened;
+    int deletes = 0, bands = 0, connects = 0, controls = 0;
 };
 
 struct Case
@@ -435,6 +437,69 @@ int main (int argc, char **argv)
               why = names(heldNames(c, g));
               return heldNames(c, g) == std::set<string>{ "lfo" };
           } },
+        { "a double-click on a use, or Enter with it selected, asks it "
+          "opened; Enter on a node is the shell's",
+          [] (Shell &c, NodeGraph &g)
+          {
+              c.onPressed(1, atX(g, "u"), atY(g, "u"));
+              c.onReleased(1, atX(g, "u"), atY(g, "u"));
+              c.onPressed(2, atX(g, "u"), atY(g, "u"));
+              c.onReleased(2, atX(g, "u"), atY(g, "u"));
+              c.keyPressed(M::KEY_ENTER);
+              click(c, atX(g, "lfo"), atY(g, "lfo"));
+              if (c.keyPressed(M::KEY_ENTER))
+                  c.setSelected(-1);
+          },
+          [] (const Shell &c, const NodeGraph &, const NodeGraph &g,
+              const Heard &h, string &why)
+          {
+              why = std::to_string(h.opened.size()) + " opened";
+              return h.opened == vector<int>{ boxNamed(g, "u"), boxNamed(g, "u") } &&
+                     c.selected() == boxNamed(g, "lfo");
+          } },
+        { "read-only, no wire is drawn or cut, no slider moved, nothing "
+          "deleted, and a box still moves",
+          [] (Shell &c, NodeGraph &g)
+          {
+              double px, py, qx, qy, x, y;
+              const auto port = [&](const char *box, const char *name, bool in) {
+                  const NodeGraph::Box &b = g.boxes()[boxNamed(g, box)];
+
+                  for (size_t k = 0; k < b.ports.size(); k++)
+                      if (b.ports[k].name == name && b.ports[k].isInput == in)
+                          return (int)k;
+                  return -1;
+              };
+
+              c.setReadOnly(true);
+              g.portPos(boxNamed(g, "lfo"), port("lfo", "out", false), px, py);
+              g.portPos(boxNamed(g, "spare"), port("spare", "amp", true), qx, qy);
+              drag(c, px, py, qx - px, qy - py);
+              wireInto(g, "mix", "in1", x, y);
+              click(c, x, y);
+              c.keyPressed(M::KEY_DELETE);
+              click(c, atX(g, "lfo"), atY(g, "lfo"));
+              c.keyPressed(M::KEY_DELETE);
+              for (size_t b = 0; b < g.boxes().size(); b++)
+                  if (g.boxes()[b].isControl && g.boxes()[b].attachedTo >= 0)
+                  {
+                      double x0, x1, sy, hx;
+
+                      g.sliderGeometry((int)b, x0, x1, sy, hx);
+                      click(c, (x0 + x1) / 2, sy);
+                  }
+              drag(c, atX(g, "spare"), atY(g, "spare"), 40, 20);
+          },
+          [] (const Shell &, const NodeGraph &a, const NodeGraph &g,
+              const Heard &h, string &why)
+          {
+              why = std::to_string(h.connects) + " wired, " +
+                    std::to_string(h.cut.size()) + " cut, " +
+                    std::to_string(h.deletes) + " deleted, " +
+                    std::to_string(h.controls) + " slid";
+              return h.connects == 0 && h.cut.empty() && h.deletes == 0 &&
+                     h.controls == 0 && same(a, g, "spare", 40, 20);
+          } },
         { "a drag with the pan held moves the view and nothing in it",
           [] (Shell &c, NodeGraph &g)
           { drag(c, atX(g, "lfo"), atY(g, "lfo"), -60, -30, M::MOD_PAN); },
@@ -464,6 +529,11 @@ int main (int argc, char **argv)
         c.signal_disconnect_requested().connect(
             [&h] (int e) { h.cut.push_back(e); });
         c.signal_delete_requested().connect([&h] () { h.deletes++; });
+        c.signal_use_opened().connect([&h] (int b) { h.opened.push_back(b); });
+        c.signal_connect_requested().connect(
+            [&h] (int, int, int, int) { h.connects++; });
+        c.signal_control_changed().connect(
+            [&h] (int, double, bool) { h.controls++; });
         c.signal_selection().connect([&h] (int n) { h.bands = n; });
 
         k.act(c, g);

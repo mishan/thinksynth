@@ -120,6 +120,8 @@ NodeCanvasWidget::NodeCanvasWidget (void)
                 case GDK_KEY_Delete:
                 case GDK_KEY_KP_Delete:
                 case GDK_KEY_BackSpace: key = KEY_DELETE; break;
+                case GDK_KEY_Return:
+                case GDK_KEY_KP_Enter:  key = KEY_ENTER; break;
             }
 
             return key != KEY_NONE && keyPressed(key, mods);
