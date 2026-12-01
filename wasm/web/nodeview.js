@@ -114,6 +114,11 @@ export function loadModel ()
     return model;
 }
 
+/* A template library, for the graphs that use one: they do not parse
+   without it. */
+export const library = (name, text) => loadModel().then((M) =>
+    M.ccall('tw_instrument', 'number', ['string', 'string'], [name, text]));
+
 export const parsesIn = (M, text) =>
     M.ccall('tw_graph_parses', 'number', ['string'], [text]) === 1;
 
