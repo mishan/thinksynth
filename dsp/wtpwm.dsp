@@ -10,6 +10,8 @@ author "Misha Nasledov";
 description "A band-limited pulse wavetable with a breathing width, through a resonant low pass.";
 category "Bass";
 
+use "subtractive";
+
     @width = 0.4;
     @width.widget = 1;
     @width.min = 0;
@@ -29,10 +31,7 @@ category "Bass";
     @rate.label = "Rate (Hz)";
 
     @cutoff = 300;
-    @cutoff.widget = 1;
-    @cutoff.min = 60;
     @cutoff.max = 4000;
-    @cutoff.label = "Cutoff (Hz)";
 
     @env = 1800;
     @env.widget = 1;
@@ -41,10 +40,6 @@ category "Bass";
     @env.label = "Envelope (Hz)";
 
     @res = 0.35;
-    @res.widget = 1;
-    @res.min = 0;
-    @res.max = 0.9;
-    @res.label = "Resonance";
 
     @d = 250 ms;
     @d.widget = 1;
@@ -74,18 +69,15 @@ node voice osc::wavetable {
     reset = ionode->trigger;
 };
 
-node fenv env::adsr {
-    a = 1 ms;
-    d = @d;
-    s = 0;
-    r = 50 ms;
+node tone sweepLow {
+    input = voice->out;
     trigger = ionode->trigger;
-};
-
-node filt filt::svf {
-    in = voice->out;
-    cutoff = @cutoff + @env * fenv->out * ionode->velocity;
-    res = @res;
+    velocity = ionode->velocity;
+    fa = 1 ms;
+    fd = @d;
+    fs = 0;
+    fr = 50 ms;
+    depth = @env;
 };
 
 node env env::adsr {
@@ -97,7 +89,7 @@ node env env::adsr {
 };
 
 node out mixer::mul {
-    in0 = filt->out_low;
+    in0 = tone->out;
     in1 = env->out * ionode->velocity * 0.8;
 };
 

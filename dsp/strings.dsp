@@ -48,6 +48,8 @@ author "Misha Nasledov";
 description "Two saws through a three-tap ensemble at two rates: the string machine.";
 category "Strings and pads";
 
+use "synth";
+
     @detune = 7;
     @detune.widget = 1;
     @detune.min = 0;
@@ -103,37 +105,28 @@ category "Strings and pads";
     @width.label = "Width";
 
     @a = 220 ms;
-    @a.widget = 1;
     @a.min = 1ms;
     @a.max = 3000ms;
-    @a.label = "Attack";
 
     @d = 600 ms;
-    @d.widget = 1;
     @d.min = 20ms;
     @d.max = 4000ms;
-    @d.label = "Decay";
 
     # Just off zero: an env::adsr whose decay arrives at a sustain of
     # exactly nothing ends the note, and a still-held key then reads as
     # a retrigger and starts it again.
     @s = 0.8;
-    @s.widget = 1;
     @s.min = 0.02;
-    @s.max = 1;
-    @s.label = "Sustain";
 
     @r = 700 ms;
-    @r.widget = 1;
     @r.min = 10ms;
     @r.max = 5000ms;
-    @r.label = "Release";
 
 node ionode {
     channels = 2;
     out0 = wide->out0;
     out1 = wide->out1;
-    play = env->play;
+    play = amp->play;
 };
 
 node freq misc::midi2freq {
@@ -179,25 +172,17 @@ node shimmer delay::chorus {
     phase = 0.25;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
-    trigger = ionode->trigger;
-};
-
 # `Ensemble' against the dry filter output, which is the beating the
 # whole instrument is made of: at 0 it is a pair of saws and at 1 it is
 # three detuned copies with nothing to disagree with.
-node vca mixer::mul {
-    in0 = tone->out_low * (1 - @ensemble) * 0.8 + shimmer->out * @ensemble * 0.8;
-    in1 = env->out;
+node amp vca {
+    input = tone->out_low * (1 - @ensemble) * 0.8 + shimmer->out * @ensemble * 0.8;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
 node wide mixer::widen {
-    in = vca->out;
+    in = amp->out;
     width = @width;
 };
 

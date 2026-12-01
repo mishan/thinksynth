@@ -1296,6 +1296,8 @@ set_tests_properties(tuningplay PROPERTIES
     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME soundfeatcheck
          COMMAND soundfeatcheck ${PROJECT_BINARY_DIR}/plugins/ ${PROJECT_SOURCE_DIR}/dsp)
+set_tests_properties(soundfeatcheck PROPERTIES
+    ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME wavcheck COMMAND wavcheck "${PROJECT_BINARY_DIR}/wavcheck")
 add_test(NAME samplehitscheck COMMAND samplehitscheck "${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME wavetablecheck COMMAND wavetablecheck "${PROJECT_BINARY_DIR}"

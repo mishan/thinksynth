@@ -1,0 +1,103 @@
+# Subtractive -- voice words for an oscillator-filter-amplifier patch, on
+# the synth library's vcf and vca.
+#
+#   use "subtractive";
+#   node source sawSquare { pitch = freq->out; };
+#   node tone snapLow { input = source->out; trigger = ionode->trigger;
+#                       velocity = ionode->velocity; };
+#   node amp keyAmp { input = tone->out; trigger = ionode->trigger;
+#                     velocity = ionode->velocity; };
+#   node ionode { ...; out0 = amp->out; play = amp->play; };
+
+use "synth";
+
+template sawSquare {
+    description "A saw and a square on one pitch, blended by Square Mix.";
+    tags "oscillator, saw, square, subtractive";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+
+    @mix = 0.4;
+    @mix.widget = 1;
+    @mix.min = 0;
+    @mix.max = 1;
+    @mix.label = "Square Mix";
+
+    node saw osc::simple { freq = @pitch; waveform = 1; };
+    node sqr osc::simple { freq = @pitch; waveform = 2; };
+
+    port out = saw->out * (1 - @mix) + sqr->out * @mix;
+};
+
+template snapLow {
+    description "A low-pass that opens at once on the key and snaps shut over Filter Decay, holding nothing: the pluck's and the stab's filter.";
+    tags "filter, envelope, pluck, subtractive";
+
+    @input;
+    @trigger;
+    @velocity;
+
+    @fd = 110 ms;
+    @fd.widget = 1;
+    @fd.min = 5ms;
+    @fd.max = 2000ms;
+    @fd.label = "Filter Decay";
+
+    node snap env::adsr { a = 0; d = @fd; s = 0; r = 10 ms; trigger = @trigger; };
+    node lp vcf { input = @input; env = snap->out; velocity = @velocity; };
+
+    port out = lp->out;
+};
+
+template sweepLow {
+    description "A low-pass its own envelope sweeps: Filter Attack up to Envelope Depth, down over Filter Decay to Filter Sustain, and closed over Filter Release.";
+    tags "filter, envelope, pad, subtractive";
+
+    @input;
+    @trigger;
+    @velocity;
+
+    @fa = 180 ms;
+    @fa.widget = 1;
+    @fa.min = 0;
+    @fa.max = 3000ms;
+    @fa.label = "Filter Attack";
+
+    @fd = 900 ms;
+    @fd.widget = 1;
+    @fd.min = 10ms;
+    @fd.max = 6000ms;
+    @fd.label = "Filter Decay";
+
+    @fs = 0.35;
+    @fs.widget = 1;
+    @fs.min = 0.02;
+    @fs.max = 1;
+    @fs.label = "Filter Sustain";
+
+    @fr = 600 ms;
+    @fr.widget = 1;
+    @fr.min = 10ms;
+    @fr.max = 5000ms;
+    @fr.label = "Filter Release";
+
+    node sweep env::adsr { a = @fa; d = @fd; s = @fs; r = @fr; trigger = @trigger; };
+    node lp vcf { input = @input; env = sweep->out; velocity = @velocity; };
+
+    port out = lp->out;
+};
+
+template keyAmp {
+    description "The amplifier of a struck key: speaks in a millisecond, falls over Decay to a Sustain velocity scales, and lets go over Release.";
+    tags "amplifier, envelope, pluck, subtractive";
+
+    @input;
+    @trigger;
+    @velocity;
+
+    node amp vca { input = @input; trigger = @trigger; velocity = @velocity; a = 1 ms; };
+
+    port out = amp->out;
+    port play = amp->play;
+};
