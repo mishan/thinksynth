@@ -863,6 +863,22 @@ int main (int argc, char **argv)
             else if (!quiet)
                 printf("ok    setExpression: %s\n", c.what);
         }
+
+        /* An arg the file never gave, added to a block whose last statement
+           runs onto the closing brace's line: after it, not inside it. */
+        string text = "node o a::b { freq = 1 +\n    2; };\n", why;
+        const string want = "node o a::b { freq = 1 +\n    2; amp = 0.5; };\n";
+
+        if (NodeEdit::Text::setValue(text, "o", "amp", 0.5, why) != NodeEdit::OK ||
+            text != want)
+        {
+            printf("FAIL  setValue: a new line after a statement on the closing "
+                   "brace's line (%s)\n%s", why.c_str(), text.c_str());
+            failed++;
+        }
+        else if (!quiet)
+            printf("ok    setValue: a new line after a statement on the closing "
+                   "brace's line\n");
     }
 
     int unwritable = 0, noops = 0, respelt = 0;

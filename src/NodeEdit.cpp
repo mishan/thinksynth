@@ -1755,7 +1755,9 @@ static string indentOf (const vector<string> &lines, size_t open, size_t close)
 static bool insertAssign (vector<string> &lines, size_t open, size_t close,
                           const string &arg, const string &text)
 {
-    if (open != close)
+    /* A line of its own only where the closing line is the brace: one
+       that ends a statement too would be split by it. */
+    if (open != close && trim(codeOf(lines[close])).compare(0, 1, "}") == 0)
     {
         lines.insert(lines.begin() + close,
                      indentOf(lines, open, close) + arg + " = " + text + ";");
@@ -1765,9 +1767,9 @@ static bool insertAssign (vector<string> &lines, size_t open, size_t close,
 
     /* The brace that closes this node, counted the way findNodeBlock counts
        it, and over codeOf so that a `}' inside a comment or a string is not
-       mistaken for it. */
+       mistaken for it; opened already on an earlier line. */
     const string code = codeOf(lines[close]);
-    int depth = 0;
+    int depth = open == close ? 0 : 1;
 
     for (string::size_type k = 0; k < code.size(); k++)
     {
