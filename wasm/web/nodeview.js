@@ -49,6 +49,7 @@ import { createCanvasView, modsOf } from './canvasview.js';
 import { placePopover } from './popover.js';
 import { replay } from './replay.js';
 import { READONLY, numberIn, showPanel } from './panel.js';
+import { librariesOf } from './uses.js';
 
 /* NodeEdit::Result::OK, and the signal kinds thinknode.cpp queues. */
 const OK = 0;
@@ -114,10 +115,17 @@ export function loadModel ()
     return model;
 }
 
+/* Each open view's: a library installed or changed, by name. */
+const libraryChanged = new Set();
+
 /* A template library, for the graphs that use one: they do not parse
-   without it. */
+   without it, and one open draws its uses again as it now is. */
 export const library = (name, text) => loadModel().then((M) =>
-    M.ccall('tw_instrument', 'number', ['string', 'string'], [name, text]));
+{
+    M.ccall('tw_instrument', 'number', ['string', 'string'], [name, text]);
+    for (const changed of libraryChanged)
+        changed(name);
+});
 
 export const parsesIn = (M, text) =>
     M.ccall('tw_graph_parses', 'number', ['string'], [text]) === 1;
@@ -2016,6 +2024,13 @@ export async function createNodeView ({ files, history = null,
     /* Built, laid out, and drawn. Called on opening a file and whenever
        the document's text for it changes -- which is both this page's
        edits and everybody else's. */
+    libraryChanged.add((name) =>
+    {
+        if (file !== null &&
+            librariesOf(text(), (n) => files.read(n) ?? null).includes(name))
+            rebuild();
+    });
+
     function rebuild ()
     {
         nudged = false;

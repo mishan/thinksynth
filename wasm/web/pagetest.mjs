@@ -3973,6 +3973,34 @@ try
         });
 
         check(player === 'player', 'trumpet.dsp draws its use of brass as one box');
+
+        /* A library it uses, changed while it is open: drawn again, its
+           use's ports the template's as it now is. */
+        const ports = () => page.evaluate(() =>
+        {
+            const g = window.solo.node();
+
+            for (let i = 0; i < g.boxes; i++)
+                if (g.box(i).name === 'player')
+                    return g.box(i).ports.map((p) => p.name);
+
+            return [];
+        });
+        const brass = await page.evaluate(() =>
+            fetch('dsp/templates/brass.dspt').then((r) => r.text()));
+        const swap = (text) => page.evaluate((t) =>
+            import('./nodeview.js').then((m) => m.library('templates/brass.dspt', t)),
+            text);
+
+        await swap(brass.replace('template brass {', 'template brass {\n    @extra = 1;'));
+        await page.evaluate(() => window.solo.settled());
+
+        const grown = await ports();
+
+        await swap(brass);
+        await page.evaluate(() => window.solo.settled());
+        check(grown.includes('extra') && !(await ports()).includes('extra'),
+              `a library changed while its patch is open redraws its use: ${grown}`);
         await page.selectOption('#patch', was);
         await page.evaluate(() => window.solo.settled());
     }

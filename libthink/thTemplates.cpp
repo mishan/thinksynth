@@ -414,6 +414,7 @@ private:
     long ownBudget_ = TH_TEMPLATE_TOKENS;
     std::map<string, Template> &templates_;
     long &budget_;      /* tokens every template written out may still take */
+    long records_ = 0;  /* records of uses written out so far */
     std::map<string, Use> uses_;
     vector<thPortRead> reads_;
     vector<string> templateOrder_, useOrder_;
@@ -1533,7 +1534,10 @@ Expander::run (Tokens &out)
             for (const Range &r : u.t->nodes)
                 if (!rename(*u.t, r, u, stack, out))
                     return false;
-            if (out.size() > TH_TEMPLATE_TOKENS)
+            /* Its record, and its uses' inside it, count as tokens too:
+               uses of templates with no nodes write out nothing. */
+            records_ += 1 + (long)u.t->uses.size();
+            if ((long)out.size() + records_ > TH_TEMPLATE_TOKENS)
                 return fail(u.at, (outer_.empty() ? string("the patch")
                                                   : "template " + quote(outer_)) +
                             " written out is more than " +
