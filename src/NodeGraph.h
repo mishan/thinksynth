@@ -30,6 +30,7 @@
  * what goes wrong.
  */
 
+#include <functional>
 #include <string>
 #include <vector>
 #include <map>
@@ -46,6 +47,9 @@ using std::pair;
 
 class thSynthTree;
 class thNode;
+struct thUseLeaf;
+struct thUseText;
+struct thUseBox;
 
 class NodeGraph {
 public:
@@ -586,6 +590,17 @@ public:
 
 private:
     static int findPort (const Box &b, const string &name, bool wantInput);
+
+    /* Where a leaf's wire starts: a box, and its port by name ("" for the
+       first), or -1. */
+    typedef std::function<int (const thUseLeaf &, string &)> Resolve;
+
+    Box nodeBox (thSynthTree *tree, thNode *n);
+    Box useBox (thSynthTree *tree, const thUseBox &u);
+    bool wireLeaf (const thUseLeaf &l, int toBox, int toPort,
+                   const Resolve &resolve);
+    void feedText (thSynthTree *tree, const string &name, const thUseText &t,
+                   int toBox, const string &arg, const Resolve &resolve);
 
     /* Decides which controls attach to which box. Called by layout(). */
     void assignAttachments (void);
