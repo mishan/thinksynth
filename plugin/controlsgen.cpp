@@ -68,6 +68,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -206,20 +207,27 @@ int main (int argc, char **argv)
         return fail(path + " contains )thinksynth\", the raw string's "
                     "closing delimiter");
 
-    /* The libraries it uses, registered for the loads below and kept to
-       be compiled in. */
+    /* The libraries it uses, and those use, each once, registered for the
+       loads below and kept to be compiled in. */
     std::vector<std::pair<std::string, std::string> > libraries;
     std::vector<thUtil::GraphHold> held;
 
     {
         std::vector<thLexToken> t;
+        std::set<std::string> seen;
 
         thLexString(text, t);
 
-        for (const std::string &lib : thTemplateUses(t))
+        std::vector<std::string> todo = thTemplateUses(t);
+
+        for (size_t i = 0; i < todo.size(); i++)
         {
+            const std::string lib = todo[i];
             std::string libText;
             bool found = false;
+
+            if (!seen.insert(lib).second)
+                continue;
 
             for (int dir = firstSampleDir; dir < argc && !found; dir++)
             {
@@ -237,6 +245,12 @@ int main (int argc, char **argv)
 
             libraries.push_back(std::make_pair(lib, libText));
             held.push_back(thUtil::addGraphText("templates/" + lib + ".dspt", libText));
+
+            std::vector<thLexToken> lt;
+
+            thLexString(libText, lt);
+            for (const std::string &more : thTemplateUses(lt))
+                todo.push_back(more);
         }
     }
 

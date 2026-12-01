@@ -41,7 +41,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { renderDirect } from './render.mjs';
-import { usesOf } from './uses.js';
+import { librariesOf } from './uses.js';
 import { asks, growReady } from './engine.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -144,8 +144,9 @@ for (const name of names)
         { on: true, frame: 0, ...NOTE },
         { on: false, frame: RATE / 2, note: NOTE.note },
     ];
-    const instruments = Object.fromEntries(usesOf(text).map(
-        (lib) => [lib, fs.readFileSync(path.join(dspDir, lib), 'utf8')]));
+    const readLib = (lib) => fs.readFileSync(path.join(dspDir, lib), 'utf8');
+    const instruments = Object.fromEntries(librariesOf(text, readLib).map(
+        (lib) => [lib, readLib(lib)]));
 
     const a = await renderDirect(createThinkWeb,
                                  { rate: RATE, text, events, samples,

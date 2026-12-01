@@ -21,6 +21,7 @@
 #include <stdlib.h>
 
 #include <cmath>
+#include <set>
 
 #include "think.h"
 
@@ -95,16 +96,8 @@ std::map<string, string> ArgPanel::inferGroups (thSynthTree *tree)
 
             const string ctl = a->second->argPtrName();
 
-            /* A node inside a use of a template, `v.env', is headed by
-               its name and the use's: `env (v)'. An expression's node,
-               `env.a#1', keeps its name. */
-            const string &name = n->second->name();
-            const size_t dot = name.find('#') == string::npos ? name.rfind('.')
-                                                               : string::npos;
-
             uses[ctl]++;
-            host[ctl] = dot == string::npos ? name
-                      : name.substr(dot + 1) + " (" + name.substr(0, dot) + ")";
+            host[ctl] = n->second->name();
         }
     }
 
@@ -112,6 +105,45 @@ std::map<string, string> ArgPanel::inferGroups (thSynthTree *tree)
          u != uses.end(); ++u)
         if (u->second != 1)
             host.erase(u->first);
+
+    /* A node inside a use of a template, `v.env', is headed by its name
+       and the use's: `env (v)'; inside a use inside a use, `b.wind.env',
+       by the innermost, `env (wind)', unless another path would head so
+       too, when each takes its whole path, `env (b.wind)'. An expression's
+       node, `env.a#1', keeps its name. */
+    std::map<string, std::set<string> > paths;
+
+    const auto split = [](const string &name, string &node, string &path) {
+        const size_t dot = name.find('#') == string::npos ? name.rfind('.')
+                                                           : string::npos;
+
+        node = dot == string::npos ? name : name.substr(dot + 1);
+        path = dot == string::npos ? string() : name.substr(0, dot);
+    };
+    const auto innermost = [](const string &path) {
+        return path.substr(path.rfind('.') == string::npos ? 0 : path.rfind('.') + 1);
+    };
+
+    for (const auto &h : host)
+    {
+        string node, path;
+
+        split(h.second, node, path);
+        if (!path.empty())
+            paths[node + " (" + innermost(path) + ")"].insert(path);
+    }
+    for (auto &h : host)
+    {
+        string node, path;
+
+        split(h.second, node, path);
+        if (path.empty())
+            continue;
+
+        const string brief = node + " (" + innermost(path) + ")";
+
+        h.second = paths[brief].size() > 1 ? node + " (" + path + ")" : brief;
+    }
 
     return host;
 }

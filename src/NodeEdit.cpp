@@ -1080,11 +1080,13 @@ static bool templated (const string &source)
 static vector<string> libraryBlocks (const string &source)
 {
     vector<thLexToken> t;
-    vector<string> out;
+    vector<string> out, names;
+    string unread;
 
     if (source.find("use") == string::npos || !thLexString(source, t))
         return out;
-    for (const string &name : thTemplateUses(t))
+    thTemplateUsesAll(t, names, unread);
+    for (const string &name : names)
     {
         string text, why;
 
@@ -1580,20 +1582,15 @@ static bool unreadable (const string &source, string &why)
     {
         templateSpans(source, &open);
 
-        /* A library that cannot be read: its knobs and the patch's reading
-           could not be checked. */
-        for (const string &name : open ? vector<string>() : thTemplateUses(t))
-        {
-            string text, said;
-            vector<thLexToken> lib;
+        /* A library that cannot be read, or one it uses: its knobs and the
+           patch's reading could not be checked. */
+        vector<string> names;
+        string said;
 
-            if (!thTemplateLibrary(name, text, said) || !thLexString(text, lib))
-            {
-                why = "library `" + name + "' does not read" +
-                      (said.empty() ? string() : ": " + said) +
-                      "; an edit could not be checked";
-                return true;
-            }
+        if (!open && !thTemplateUsesAll(t, names, said))
+        {
+            why = said + "; an edit could not be checked";
+            return true;
         }
         if (!open)
             return false;

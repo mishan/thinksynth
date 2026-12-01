@@ -623,6 +623,77 @@ node ionode { channels = 2; out0 = ((g_0->out) + (g_1->out)) * (0 + 1) + m->out;
 io ionode;
 )" },
 
+    { "a template using a template, twice, a knob both leave unbound shared",
+      R"(
+template inner {
+    @f;
+    @g = 0.5;
+    @g.widget = 1;
+    @g.min = 0;
+    @g.max = 1;
+    @g.label = "Gain";
+    node o osc::simple { freq = @f; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template outer {
+    @f;
+    node a inner { f = @f; };
+    node b inner { f = @f * 2; };
+    node m math::add { in0 = a->out; in1 = b->out; };
+    port out = m->out;
+};
+node x outer { f = 220; };
+node ionode { channels = 1; out0 = x->out; play = 1; };
+io ionode;
+)",
+      R"(
+@g = 0.5;
+@g.widget = 1;
+@g.min = 0;
+@g.max = 1;
+@g.label = "Gain";
+node x_a_o osc::simple { freq = ((220)); amp = @g; waveform = 1; };
+node x_b_o osc::simple { freq = ((220) * 2); amp = @g; waveform = 1; };
+node x_m math::add { in0 = (x_a_o->out); in1 = (x_b_o->out); };
+node ionode { channels = 1; out0 = (x_m->out); play = 1; };
+io ionode;
+)" },
+
+    { "three levels, the middle use's knobs prefixed, an outer port reading an "
+      "inner port",
+      R"(
+template l1 {
+    @g = 0.5;
+    @g.widget = 1;
+    @g.label = "Gain";
+    node o osc::simple { freq = 330; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template l2 {
+    node p l1 knobs "p" { };
+    port out = p->out * 0.5;
+};
+template l3 {
+    @h = 2;
+    node q l2 { };
+    node r math::mul { in0 = q->out; in1 = @h; };
+    port out = r->out;
+};
+node z l3 { };
+node ionode { channels = 1; out0 = z->out; play = 1; };
+io ionode;
+)",
+      R"(
+@pg = 0.5;
+@pg.widget = 1;
+@pg.label = "Gain";
+@h = 2;
+node z_q_p_o osc::simple { freq = 330; amp = @pg; waveform = 1; };
+node z_r math::mul { in0 = ((z_q_p_o->out) * 0.5); in1 = @h; };
+node ionode { channels = 1; out0 = (z_r->out); play = 1; };
+io ionode;
+)" },
+
     { "names after `->' and arg names before `[' are not nodes, whatever "
       "the template calls its nodes",
       R"(
@@ -797,9 +868,6 @@ static const Refusal refusals[] = {
     { "a node with no plugin in a template",
       "template t { node io2 { channels = 1; }; };\n",
       "a node with no plugin", 1 },
-    { "a template using a template",
-      "template t { node v voice { note = 1; trigger = 1; }; };\n",
-      "a template cannot use a template", 1 },
     { "something else in a template",
       "template t { name \"x\"; };\n",
       "a template holds parameters, nodes, ports and its description and tags", 1 },
@@ -1011,6 +1079,38 @@ static const Refusal refusals[] = {
     { "a sum of more terms than an array has elements",
       "node m math::mul { in0 = sum([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]); in1 = 1; };\n",
       "a sum of 65 terms: at most 64", 1 },
+    { "a template using one defined after it",
+      "template a { node u b { }; port o = u->o; };\n"
+      "template b { node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `b' is used before it is defined", 1 },
+    { "a template using itself",
+      "template a { node u a { }; node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `a' cannot use itself", 1 },
+    { "a template declaring a knob a use inside it leaves unbound",
+      "template a { @g = 1; node m math::mul { in0 = @g; }; port o = m->out; };\n"
+      "template b {\n    @g = 2;\n    node u a { };\n    port o = u->o;\n};\n",
+      "`@g' is left to template `b' by `u'", 3 },
+    { "a template reading a knob a use inside it leaves unbound, with no default",
+      "template a { @g = 1; node m math::mul { in0 = @g; }; port o = m->out; };\n"
+      "template b {\n    @g;\n    node u a { };\n    port o = u->o;\n};\n",
+      "`@g' is left to template `b' by `u'", 3 },
+    { "a string bound inside a template to a parameter",
+      "template a { @s = \"x.wav\"; node m osc::sample { file = @s; }; port o = m->out; };\n"
+      "template b { @t = \"y.wav\"; node u a { s = @t; }; port o = u->o; };\n",
+      "`s' is a string: bind it to one", 2 },
+    { "templates nested past the most a patch is written out to",
+      "template t0 { node m math::mul { in0 = 1; }; port o = m->out; };\ntemplate t1 { node u0 t0 { }; node u1 t0 { }; node u2 t0 { }; node u3 t0 { }; node u4 t0 { }; node u5 t0 { }; node u6 t0 { }; node u7 t0 { }; node u8 t0 { }; node u9 t0 { }; port o = u0->o; };\ntemplate t2 { node u0 t1 { }; node u1 t1 { }; node u2 t1 { }; node u3 t1 { }; node u4 t1 { }; node u5 t1 { }; node u6 t1 { }; node u7 t1 { }; node u8 t1 { }; node u9 t1 { }; port o = u0->o; };\ntemplate t3 { node u0 t2 { }; node u1 t2 { }; node u2 t2 { }; node u3 t2 { }; node u4 t2 { }; node u5 t2 { }; node u6 t2 { }; node u7 t2 { }; node u8 t2 { }; node u9 t2 { }; port o = u0->o; };\ntemplate t4 { node u0 t3 { }; node u1 t3 { }; node u2 t3 { }; node u3 t3 { }; node u4 t3 { }; node u5 t3 { }; node u6 t3 { }; node u7 t3 { }; node u8 t3 { }; node u9 t3 { }; port o = u0->o; };\ntemplate t5 { node u0 t4 { }; node u1 t4 { }; node u2 t4 { }; node u3 t4 { }; node u4 t4 { }; node u5 t4 { }; node u6 t4 { }; node u7 t4 { }; node u8 t4 { }; node u9 t4 { }; port o = u0->o; };\nnode big t5 { };\n",
+      "template `t5' written out is more than 200000 tokens", 6 },
+    { "templates each under the most, past it together",
+      "template t0 { node m math::mul { in0 = 1; }; port o = m->out; };\ntemplate t1 { node u0 t0 { }; node u1 t0 { }; node u2 t0 { }; port o = u0->o; };\ntemplate t2 { node u0 t1 { }; node u1 t1 { }; node u2 t1 { }; port o = u0->o; };\ntemplate t3 { node u0 t2 { }; node u1 t2 { }; node u2 t2 { }; port o = u0->o; };\ntemplate t4 { node u0 t3 { }; node u1 t3 { }; node u2 t3 { }; port o = u0->o; };\ntemplate t5 { node u0 t4 { }; node u1 t4 { }; node u2 t4 { }; port o = u0->o; };\ntemplate t6 { node u0 t5 { }; node u1 t5 { }; node u2 t5 { }; port o = u0->o; };\ntemplate t7 { node u0 t6 { }; node u1 t6 { }; node u2 t6 { }; port o = u0->o; };\ntemplate big0 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big1 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big2 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big3 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big4 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big5 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big6 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big7 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big8 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big9 { node a t7 { }; node b t7 { }; port o = a->o; };\n",
+      "template `big3' written out is more than the 200000 tokens every template "
+      "in a file may take in all", 12 },
+    { "a port read by ordinary nodes past the most a patch is written out to",
+      "template wide { node m math::mul { in0 = 1; }; port o = m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out; };\nnode w wide { };\nnode r0 math::mul { in0 = w->o; };\nnode r1 math::mul { in0 = w->o; };\nnode r2 math::mul { in0 = w->o; };\nnode r3 math::mul { in0 = w->o; };\nnode r4 math::mul { in0 = w->o; };\nnode r5 math::mul { in0 = w->o; };\nnode r6 math::mul { in0 = w->o; };\nnode r7 math::mul { in0 = w->o; };\nnode r8 math::mul { in0 = w->o; };\nnode r9 math::mul { in0 = w->o; };\nnode r10 math::mul { in0 = w->o; };\nnode r11 math::mul { in0 = w->o; };\nnode r12 math::mul { in0 = w->o; };\nnode r13 math::mul { in0 = w->o; };\nnode r14 math::mul { in0 = w->o; };\nnode r15 math::mul { in0 = w->o; };\nnode r16 math::mul { in0 = w->o; };\nnode r17 math::mul { in0 = w->o; };\nnode r18 math::mul { in0 = w->o; };\nnode r19 math::mul { in0 = w->o; };\nnode r20 math::mul { in0 = w->o; };\nnode r21 math::mul { in0 = w->o; };\nnode r22 math::mul { in0 = w->o; };\nnode r23 math::mul { in0 = w->o; };\nnode r24 math::mul { in0 = w->o; };\nnode r25 math::mul { in0 = w->o; };\nnode r26 math::mul { in0 = w->o; };\nnode r27 math::mul { in0 = w->o; };\nnode r28 math::mul { in0 = w->o; };\nnode r29 math::mul { in0 = w->o; };\nnode r30 math::mul { in0 = w->o; };\nnode r31 math::mul { in0 = w->o; };\nnode r32 math::mul { in0 = w->o; };\nnode r33 math::mul { in0 = w->o; };\nnode r34 math::mul { in0 = w->o; };\nnode r35 math::mul { in0 = w->o; };\nnode r36 math::mul { in0 = w->o; };\nnode r37 math::mul { in0 = w->o; };\nnode r38 math::mul { in0 = w->o; };\nnode r39 math::mul { in0 = w->o; };\nnode r40 math::mul { in0 = w->o; };\nnode r41 math::mul { in0 = w->o; };\nnode r42 math::mul { in0 = w->o; };\nnode r43 math::mul { in0 = w->o; };\nnode r44 math::mul { in0 = w->o; };\nnode r45 math::mul { in0 = w->o; };\nnode r46 math::mul { in0 = w->o; };\nnode r47 math::mul { in0 = w->o; };\nnode r48 math::mul { in0 = w->o; };\nnode r49 math::mul { in0 = w->o; };\nnode r50 math::mul { in0 = w->o; };\nnode r51 math::mul { in0 = w->o; };\nnode r52 math::mul { in0 = w->o; };\nnode r53 math::mul { in0 = w->o; };\nnode r54 math::mul { in0 = w->o; };\nnode r55 math::mul { in0 = w->o; };\nnode r56 math::mul { in0 = w->o; };\nnode r57 math::mul { in0 = w->o; };\nnode r58 math::mul { in0 = w->o; };\nnode r59 math::mul { in0 = w->o; };\nnode r60 math::mul { in0 = w->o; };\nnode r61 math::mul { in0 = w->o; };\nnode r62 math::mul { in0 = w->o; };\nnode r63 math::mul { in0 = w->o; };\nnode r64 math::mul { in0 = w->o; };\nnode r65 math::mul { in0 = w->o; };\nnode r66 math::mul { in0 = w->o; };\nnode r67 math::mul { in0 = w->o; };\nnode r68 math::mul { in0 = w->o; };\nnode r69 math::mul { in0 = w->o; };\nnode r70 math::mul { in0 = w->o; };\nnode r71 math::mul { in0 = w->o; };\nnode r72 math::mul { in0 = w->o; };\nnode r73 math::mul { in0 = w->o; };\nnode r74 math::mul { in0 = w->o; };\nnode r75 math::mul { in0 = w->o; };\nnode r76 math::mul { in0 = w->o; };\nnode r77 math::mul { in0 = w->o; };\nnode r78 math::mul { in0 = w->o; };\nnode r79 math::mul { in0 = w->o; };\nnode r80 math::mul { in0 = w->o; };\nnode r81 math::mul { in0 = w->o; };\nnode r82 math::mul { in0 = w->o; };\nnode r83 math::mul { in0 = w->o; };\nnode r84 math::mul { in0 = w->o; };\nnode r85 math::mul { in0 = w->o; };\nnode r86 math::mul { in0 = w->o; };\nnode r87 math::mul { in0 = w->o; };\nnode r88 math::mul { in0 = w->o; };\nnode r89 math::mul { in0 = w->o; };\nnode r90 math::mul { in0 = w->o; };\nnode r91 math::mul { in0 = w->o; };\nnode r92 math::mul { in0 = w->o; };\nnode r93 math::mul { in0 = w->o; };\nnode r94 math::mul { in0 = w->o; };\nnode r95 math::mul { in0 = w->o; };\nnode r96 math::mul { in0 = w->o; };\nnode r97 math::mul { in0 = w->o; };\nnode r98 math::mul { in0 = w->o; };\nnode r99 math::mul { in0 = w->o; };\nnode r100 math::mul { in0 = w->o; };\nnode r101 math::mul { in0 = w->o; };\nnode r102 math::mul { in0 = w->o; };\nnode r103 math::mul { in0 = w->o; };\nnode r104 math::mul { in0 = w->o; };\nnode r105 math::mul { in0 = w->o; };\nnode r106 math::mul { in0 = w->o; };\nnode r107 math::mul { in0 = w->o; };\nnode r108 math::mul { in0 = w->o; };\nnode r109 math::mul { in0 = w->o; };\nnode r110 math::mul { in0 = w->o; };\nnode r111 math::mul { in0 = w->o; };\nnode r112 math::mul { in0 = w->o; };\nnode r113 math::mul { in0 = w->o; };\nnode r114 math::mul { in0 = w->o; };\nnode r115 math::mul { in0 = w->o; };\nnode r116 math::mul { in0 = w->o; };\nnode r117 math::mul { in0 = w->o; };\nnode r118 math::mul { in0 = w->o; };\nnode r119 math::mul { in0 = w->o; };\nnode r120 math::mul { in0 = w->o; };\nnode r121 math::mul { in0 = w->o; };\nnode r122 math::mul { in0 = w->o; };\nnode r123 math::mul { in0 = w->o; };\nnode r124 math::mul { in0 = w->o; };\nnode r125 math::mul { in0 = w->o; };\nnode r126 math::mul { in0 = w->o; };\nnode r127 math::mul { in0 = w->o; };\nnode r128 math::mul { in0 = w->o; };\nnode r129 math::mul { in0 = w->o; };\nnode r130 math::mul { in0 = w->o; };\nnode r131 math::mul { in0 = w->o; };\nnode r132 math::mul { in0 = w->o; };\nnode r133 math::mul { in0 = w->o; };\nnode r134 math::mul { in0 = w->o; };\nnode r135 math::mul { in0 = w->o; };\nnode r136 math::mul { in0 = w->o; };\nnode r137 math::mul { in0 = w->o; };\nnode r138 math::mul { in0 = w->o; };\nnode r139 math::mul { in0 = w->o; };\nnode r140 math::mul { in0 = w->o; };\nnode r141 math::mul { in0 = w->o; };\nnode r142 math::mul { in0 = w->o; };\nnode r143 math::mul { in0 = w->o; };\nnode r144 math::mul { in0 = w->o; };\nnode r145 math::mul { in0 = w->o; };\nnode r146 math::mul { in0 = w->o; };\nnode r147 math::mul { in0 = w->o; };\nnode r148 math::mul { in0 = w->o; };\nnode r149 math::mul { in0 = w->o; };\nnode r150 math::mul { in0 = w->o; };\nnode r151 math::mul { in0 = w->o; };\nnode r152 math::mul { in0 = w->o; };\nnode r153 math::mul { in0 = w->o; };\nnode r154 math::mul { in0 = w->o; };\nnode r155 math::mul { in0 = w->o; };\nnode r156 math::mul { in0 = w->o; };\nnode r157 math::mul { in0 = w->o; };\nnode r158 math::mul { in0 = w->o; };\nnode r159 math::mul { in0 = w->o; };\nnode r160 math::mul { in0 = w->o; };\nnode r161 math::mul { in0 = w->o; };\nnode r162 math::mul { in0 = w->o; };\nnode r163 math::mul { in0 = w->o; };\nnode r164 math::mul { in0 = w->o; };\nnode r165 math::mul { in0 = w->o; };\nnode r166 math::mul { in0 = w->o; };\nnode r167 math::mul { in0 = w->o; };\nnode r168 math::mul { in0 = w->o; };\nnode r169 math::mul { in0 = w->o; };\nnode r170 math::mul { in0 = w->o; };\nnode r171 math::mul { in0 = w->o; };\nnode r172 math::mul { in0 = w->o; };\nnode r173 math::mul { in0 = w->o; };\nnode r174 math::mul { in0 = w->o; };\nnode r175 math::mul { in0 = w->o; };\nnode r176 math::mul { in0 = w->o; };\nnode r177 math::mul { in0 = w->o; };\nnode r178 math::mul { in0 = w->o; };\nnode r179 math::mul { in0 = w->o; };\nnode r180 math::mul { in0 = w->o; };\nnode r181 math::mul { in0 = w->o; };\nnode r182 math::mul { in0 = w->o; };\nnode r183 math::mul { in0 = w->o; };\nnode r184 math::mul { in0 = w->o; };\nnode r185 math::mul { in0 = w->o; };\nnode r186 math::mul { in0 = w->o; };\nnode r187 math::mul { in0 = w->o; };\nnode r188 math::mul { in0 = w->o; };\nnode r189 math::mul { in0 = w->o; };\nnode r190 math::mul { in0 = w->o; };\nnode r191 math::mul { in0 = w->o; };\nnode r192 math::mul { in0 = w->o; };\nnode r193 math::mul { in0 = w->o; };\nnode r194 math::mul { in0 = w->o; };\nnode r195 math::mul { in0 = w->o; };\nnode r196 math::mul { in0 = w->o; };\nnode r197 math::mul { in0 = w->o; };\nnode r198 math::mul { in0 = w->o; };\nnode r199 math::mul { in0 = w->o; };\nnode r200 math::mul { in0 = w->o; };\nnode r201 math::mul { in0 = w->o; };\nnode r202 math::mul { in0 = w->o; };\nnode r203 math::mul { in0 = w->o; };\nnode r204 math::mul { in0 = w->o; };\nnode r205 math::mul { in0 = w->o; };\nnode r206 math::mul { in0 = w->o; };\nnode r207 math::mul { in0 = w->o; };\nnode r208 math::mul { in0 = w->o; };\nnode r209 math::mul { in0 = w->o; };\nnode r210 math::mul { in0 = w->o; };\nnode r211 math::mul { in0 = w->o; };\nnode r212 math::mul { in0 = w->o; };\nnode r213 math::mul { in0 = w->o; };\nnode r214 math::mul { in0 = w->o; };\nnode r215 math::mul { in0 = w->o; };\nnode r216 math::mul { in0 = w->o; };\nnode r217 math::mul { in0 = w->o; };\nnode r218 math::mul { in0 = w->o; };\nnode r219 math::mul { in0 = w->o; };\nnode r220 math::mul { in0 = w->o; };\nnode r221 math::mul { in0 = w->o; };\nnode r222 math::mul { in0 = w->o; };\nnode r223 math::mul { in0 = w->o; };\nnode r224 math::mul { in0 = w->o; };\nnode r225 math::mul { in0 = w->o; };\nnode r226 math::mul { in0 = w->o; };\nnode r227 math::mul { in0 = w->o; };\nnode r228 math::mul { in0 = w->o; };\nnode r229 math::mul { in0 = w->o; };\nnode r230 math::mul { in0 = w->o; };\nnode r231 math::mul { in0 = w->o; };\nnode r232 math::mul { in0 = w->o; };\nnode r233 math::mul { in0 = w->o; };\nnode r234 math::mul { in0 = w->o; };\nnode r235 math::mul { in0 = w->o; };\nnode r236 math::mul { in0 = w->o; };\nnode r237 math::mul { in0 = w->o; };\nnode r238 math::mul { in0 = w->o; };\nnode r239 math::mul { in0 = w->o; };\nnode r240 math::mul { in0 = w->o; };\nnode r241 math::mul { in0 = w->o; };\nnode r242 math::mul { in0 = w->o; };\nnode r243 math::mul { in0 = w->o; };\nnode r244 math::mul { in0 = w->o; };\nnode r245 math::mul { in0 = w->o; };\nnode r246 math::mul { in0 = w->o; };\nnode r247 math::mul { in0 = w->o; };\nnode r248 math::mul { in0 = w->o; };\nnode r249 math::mul { in0 = w->o; };\nnode r250 math::mul { in0 = w->o; };\nnode r251 math::mul { in0 = w->o; };\nnode r252 math::mul { in0 = w->o; };\nnode r253 math::mul { in0 = w->o; };\nnode r254 math::mul { in0 = w->o; };\nnode r255 math::mul { in0 = w->o; };\nnode r256 math::mul { in0 = w->o; };\nnode r257 math::mul { in0 = w->o; };\nnode r258 math::mul { in0 = w->o; };\nnode r259 math::mul { in0 = w->o; };\nnode r260 math::mul { in0 = w->o; };\nnode r261 math::mul { in0 = w->o; };\nnode r262 math::mul { in0 = w->o; };\nnode r263 math::mul { in0 = w->o; };\nnode r264 math::mul { in0 = w->o; };\nnode r265 math::mul { in0 = w->o; };\nnode r266 math::mul { in0 = w->o; };\nnode r267 math::mul { in0 = w->o; };\nnode r268 math::mul { in0 = w->o; };\nnode r269 math::mul { in0 = w->o; };\nnode r270 math::mul { in0 = w->o; };\nnode r271 math::mul { in0 = w->o; };\nnode r272 math::mul { in0 = w->o; };\nnode r273 math::mul { in0 = w->o; };\nnode r274 math::mul { in0 = w->o; };\nnode r275 math::mul { in0 = w->o; };\nnode r276 math::mul { in0 = w->o; };\nnode r277 math::mul { in0 = w->o; };\nnode r278 math::mul { in0 = w->o; };\nnode r279 math::mul { in0 = w->o; };\nnode r280 math::mul { in0 = w->o; };\nnode r281 math::mul { in0 = w->o; };\nnode r282 math::mul { in0 = w->o; };\nnode r283 math::mul { in0 = w->o; };\nnode r284 math::mul { in0 = w->o; };\nnode r285 math::mul { in0 = w->o; };\nnode r286 math::mul { in0 = w->o; };\nnode r287 math::mul { in0 = w->o; };\nnode r288 math::mul { in0 = w->o; };\nnode r289 math::mul { in0 = w->o; };\nnode r290 math::mul { in0 = w->o; };\nnode r291 math::mul { in0 = w->o; };\nnode r292 math::mul { in0 = w->o; };\nnode r293 math::mul { in0 = w->o; };\nnode r294 math::mul { in0 = w->o; };\nnode r295 math::mul { in0 = w->o; };\nnode r296 math::mul { in0 = w->o; };\nnode r297 math::mul { in0 = w->o; };\nnode r298 math::mul { in0 = w->o; };\nnode r299 math::mul { in0 = w->o; };\nnode r300 math::mul { in0 = w->o; };\nnode r301 math::mul { in0 = w->o; };\nnode r302 math::mul { in0 = w->o; };\nnode r303 math::mul { in0 = w->o; };\nnode r304 math::mul { in0 = w->o; };\nnode r305 math::mul { in0 = w->o; };\nnode r306 math::mul { in0 = w->o; };\nnode r307 math::mul { in0 = w->o; };\nnode r308 math::mul { in0 = w->o; };\nnode r309 math::mul { in0 = w->o; };\nnode r310 math::mul { in0 = w->o; };\nnode r311 math::mul { in0 = w->o; };\nnode r312 math::mul { in0 = w->o; };\nnode r313 math::mul { in0 = w->o; };\nnode r314 math::mul { in0 = w->o; };\nnode r315 math::mul { in0 = w->o; };\nnode r316 math::mul { in0 = w->o; };\nnode r317 math::mul { in0 = w->o; };\nnode r318 math::mul { in0 = w->o; };\nnode r319 math::mul { in0 = w->o; };\nnode r320 math::mul { in0 = w->o; };\nnode r321 math::mul { in0 = w->o; };\nnode r322 math::mul { in0 = w->o; };\nnode r323 math::mul { in0 = w->o; };\nnode r324 math::mul { in0 = w->o; };\nnode r325 math::mul { in0 = w->o; };\nnode r326 math::mul { in0 = w->o; };\nnode r327 math::mul { in0 = w->o; };\nnode r328 math::mul { in0 = w->o; };\nnode r329 math::mul { in0 = w->o; };\nnode r330 math::mul { in0 = w->o; };\nnode r331 math::mul { in0 = w->o; };\nnode r332 math::mul { in0 = w->o; };\nnode r333 math::mul { in0 = w->o; };\nnode r334 math::mul { in0 = w->o; };\nnode r335 math::mul { in0 = w->o; };\nnode r336 math::mul { in0 = w->o; };\nnode r337 math::mul { in0 = w->o; };\nnode r338 math::mul { in0 = w->o; };\nnode r339 math::mul { in0 = w->o; };\nnode r340 math::mul { in0 = w->o; };\nnode r341 math::mul { in0 = w->o; };\nnode r342 math::mul { in0 = w->o; };\nnode r343 math::mul { in0 = w->o; };\nnode r344 math::mul { in0 = w->o; };\nnode r345 math::mul { in0 = w->o; };\nnode r346 math::mul { in0 = w->o; };\nnode r347 math::mul { in0 = w->o; };\nnode r348 math::mul { in0 = w->o; };\nnode r349 math::mul { in0 = w->o; };\nnode r350 math::mul { in0 = w->o; };\nnode r351 math::mul { in0 = w->o; };\nnode r352 math::mul { in0 = w->o; };\nnode r353 math::mul { in0 = w->o; };\nnode r354 math::mul { in0 = w->o; };\nnode r355 math::mul { in0 = w->o; };\nnode r356 math::mul { in0 = w->o; };\nnode r357 math::mul { in0 = w->o; };\nnode r358 math::mul { in0 = w->o; };\nnode r359 math::mul { in0 = w->o; };\nnode r360 math::mul { in0 = w->o; };\nnode r361 math::mul { in0 = w->o; };\nnode r362 math::mul { in0 = w->o; };\nnode r363 math::mul { in0 = w->o; };\nnode r364 math::mul { in0 = w->o; };\nnode r365 math::mul { in0 = w->o; };\nnode r366 math::mul { in0 = w->o; };\nnode r367 math::mul { in0 = w->o; };\nnode r368 math::mul { in0 = w->o; };\nnode r369 math::mul { in0 = w->o; };\nnode r370 math::mul { in0 = w->o; };\nnode r371 math::mul { in0 = w->o; };\nnode r372 math::mul { in0 = w->o; };\nnode r373 math::mul { in0 = w->o; };\nnode r374 math::mul { in0 = w->o; };\nnode r375 math::mul { in0 = w->o; };\nnode r376 math::mul { in0 = w->o; };\nnode r377 math::mul { in0 = w->o; };\nnode r378 math::mul { in0 = w->o; };\nnode r379 math::mul { in0 = w->o; };\nnode r380 math::mul { in0 = w->o; };\nnode r381 math::mul { in0 = w->o; };\nnode r382 math::mul { in0 = w->o; };\nnode r383 math::mul { in0 = w->o; };\nnode r384 math::mul { in0 = w->o; };\nnode r385 math::mul { in0 = w->o; };\nnode r386 math::mul { in0 = w->o; };\nnode r387 math::mul { in0 = w->o; };\nnode r388 math::mul { in0 = w->o; };\nnode r389 math::mul { in0 = w->o; };\nnode r390 math::mul { in0 = w->o; };\nnode r391 math::mul { in0 = w->o; };\nnode r392 math::mul { in0 = w->o; };\nnode r393 math::mul { in0 = w->o; };\nnode r394 math::mul { in0 = w->o; };\nnode r395 math::mul { in0 = w->o; };\nnode r396 math::mul { in0 = w->o; };\nnode r397 math::mul { in0 = w->o; };\nnode r398 math::mul { in0 = w->o; };\nnode r399 math::mul { in0 = w->o; };\nnode r400 math::mul { in0 = w->o; };\nnode r401 math::mul { in0 = w->o; };\nnode r402 math::mul { in0 = w->o; };\nnode r403 math::mul { in0 = w->o; };\nnode r404 math::mul { in0 = w->o; };\nnode r405 math::mul { in0 = w->o; };\nnode r406 math::mul { in0 = w->o; };\nnode r407 math::mul { in0 = w->o; };\nnode r408 math::mul { in0 = w->o; };\nnode r409 math::mul { in0 = w->o; };\nnode r410 math::mul { in0 = w->o; };\nnode r411 math::mul { in0 = w->o; };\nnode r412 math::mul { in0 = w->o; };\nnode r413 math::mul { in0 = w->o; };\nnode r414 math::mul { in0 = w->o; };\nnode r415 math::mul { in0 = w->o; };\nnode r416 math::mul { in0 = w->o; };\nnode r417 math::mul { in0 = w->o; };\nnode r418 math::mul { in0 = w->o; };\nnode r419 math::mul { in0 = w->o; };\nnode r420 math::mul { in0 = w->o; };\nnode r421 math::mul { in0 = w->o; };\nnode r422 math::mul { in0 = w->o; };\nnode r423 math::mul { in0 = w->o; };\nnode r424 math::mul { in0 = w->o; };\nnode r425 math::mul { in0 = w->o; };\nnode r426 math::mul { in0 = w->o; };\nnode r427 math::mul { in0 = w->o; };\nnode r428 math::mul { in0 = w->o; };\nnode r429 math::mul { in0 = w->o; };\nnode r430 math::mul { in0 = w->o; };\nnode r431 math::mul { in0 = w->o; };\nnode r432 math::mul { in0 = w->o; };\nnode r433 math::mul { in0 = w->o; };\nnode r434 math::mul { in0 = w->o; };\nnode r435 math::mul { in0 = w->o; };\nnode r436 math::mul { in0 = w->o; };\nnode r437 math::mul { in0 = w->o; };\nnode r438 math::mul { in0 = w->o; };\nnode r439 math::mul { in0 = w->o; };\nnode r440 math::mul { in0 = w->o; };\nnode r441 math::mul { in0 = w->o; };\nnode r442 math::mul { in0 = w->o; };\nnode r443 math::mul { in0 = w->o; };\nnode r444 math::mul { in0 = w->o; };\nnode r445 math::mul { in0 = w->o; };\nnode r446 math::mul { in0 = w->o; };\nnode r447 math::mul { in0 = w->o; };\nnode r448 math::mul { in0 = w->o; };\nnode r449 math::mul { in0 = w->o; };\nnode r450 math::mul { in0 = w->o; };\nnode r451 math::mul { in0 = w->o; };\nnode r452 math::mul { in0 = w->o; };\nnode r453 math::mul { in0 = w->o; };\nnode r454 math::mul { in0 = w->o; };\nnode r455 math::mul { in0 = w->o; };\nnode r456 math::mul { in0 = w->o; };\nnode r457 math::mul { in0 = w->o; };\nnode r458 math::mul { in0 = w->o; };\nnode r459 math::mul { in0 = w->o; };\nnode r460 math::mul { in0 = w->o; };\nnode r461 math::mul { in0 = w->o; };\nnode r462 math::mul { in0 = w->o; };\nnode r463 math::mul { in0 = w->o; };\nnode r464 math::mul { in0 = w->o; };\nnode r465 math::mul { in0 = w->o; };\nnode r466 math::mul { in0 = w->o; };\nnode r467 math::mul { in0 = w->o; };\nnode r468 math::mul { in0 = w->o; };\nnode r469 math::mul { in0 = w->o; };\nnode r470 math::mul { in0 = w->o; };\nnode r471 math::mul { in0 = w->o; };\nnode r472 math::mul { in0 = w->o; };\nnode r473 math::mul { in0 = w->o; };\nnode r474 math::mul { in0 = w->o; };\nnode r475 math::mul { in0 = w->o; };\nnode r476 math::mul { in0 = w->o; };\nnode r477 math::mul { in0 = w->o; };\nnode r478 math::mul { in0 = w->o; };\nnode r479 math::mul { in0 = w->o; };\nnode r480 math::mul { in0 = w->o; };\nnode r481 math::mul { in0 = w->o; };\nnode r482 math::mul { in0 = w->o; };\nnode r483 math::mul { in0 = w->o; };\nnode r484 math::mul { in0 = w->o; };\nnode r485 math::mul { in0 = w->o; };\nnode r486 math::mul { in0 = w->o; };\nnode r487 math::mul { in0 = w->o; };\nnode r488 math::mul { in0 = w->o; };\nnode r489 math::mul { in0 = w->o; };\nnode r490 math::mul { in0 = w->o; };\nnode r491 math::mul { in0 = w->o; };\nnode r492 math::mul { in0 = w->o; };\nnode r493 math::mul { in0 = w->o; };\nnode r494 math::mul { in0 = w->o; };\nnode r495 math::mul { in0 = w->o; };\nnode r496 math::mul { in0 = w->o; };\nnode r497 math::mul { in0 = w->o; };\nnode r498 math::mul { in0 = w->o; };\nnode r499 math::mul { in0 = w->o; };\nnode r500 math::mul { in0 = w->o; };\nnode r501 math::mul { in0 = w->o; };\nnode r502 math::mul { in0 = w->o; };\nnode r503 math::mul { in0 = w->o; };\nnode r504 math::mul { in0 = w->o; };\nnode r505 math::mul { in0 = w->o; };\nnode r506 math::mul { in0 = w->o; };\nnode r507 math::mul { in0 = w->o; };\nnode r508 math::mul { in0 = w->o; };\nnode r509 math::mul { in0 = w->o; };\nnode r510 math::mul { in0 = w->o; };\nnode r511 math::mul { in0 = w->o; };\nnode r512 math::mul { in0 = w->o; };\nnode r513 math::mul { in0 = w->o; };\nnode r514 math::mul { in0 = w->o; };\nnode r515 math::mul { in0 = w->o; };\nnode r516 math::mul { in0 = w->o; };\nnode r517 math::mul { in0 = w->o; };\nnode r518 math::mul { in0 = w->o; };\nnode r519 math::mul { in0 = w->o; };\nnode r520 math::mul { in0 = w->o; };\nnode r521 math::mul { in0 = w->o; };\nnode r522 math::mul { in0 = w->o; };\nnode r523 math::mul { in0 = w->o; };\nnode r524 math::mul { in0 = w->o; };\nnode r525 math::mul { in0 = w->o; };\nnode r526 math::mul { in0 = w->o; };\nnode r527 math::mul { in0 = w->o; };\nnode r528 math::mul { in0 = w->o; };\nnode r529 math::mul { in0 = w->o; };\nnode r530 math::mul { in0 = w->o; };\nnode r531 math::mul { in0 = w->o; };\nnode r532 math::mul { in0 = w->o; };\nnode r533 math::mul { in0 = w->o; };\nnode r534 math::mul { in0 = w->o; };\nnode r535 math::mul { in0 = w->o; };\nnode r536 math::mul { in0 = w->o; };\nnode r537 math::mul { in0 = w->o; };\nnode r538 math::mul { in0 = w->o; };\nnode r539 math::mul { in0 = w->o; };\nnode r540 math::mul { in0 = w->o; };\nnode r541 math::mul { in0 = w->o; };\nnode r542 math::mul { in0 = w->o; };\nnode r543 math::mul { in0 = w->o; };\nnode r544 math::mul { in0 = w->o; };\nnode r545 math::mul { in0 = w->o; };\nnode r546 math::mul { in0 = w->o; };\nnode r547 math::mul { in0 = w->o; };\nnode r548 math::mul { in0 = w->o; };\nnode r549 math::mul { in0 = w->o; };\nnode r550 math::mul { in0 = w->o; };\nnode r551 math::mul { in0 = w->o; };\nnode r552 math::mul { in0 = w->o; };\nnode r553 math::mul { in0 = w->o; };\nnode r554 math::mul { in0 = w->o; };\nnode r555 math::mul { in0 = w->o; };\nnode r556 math::mul { in0 = w->o; };\nnode r557 math::mul { in0 = w->o; };\nnode r558 math::mul { in0 = w->o; };\nnode r559 math::mul { in0 = w->o; };\nnode r560 math::mul { in0 = w->o; };\nnode r561 math::mul { in0 = w->o; };\nnode r562 math::mul { in0 = w->o; };\nnode r563 math::mul { in0 = w->o; };\nnode r564 math::mul { in0 = w->o; };\nnode r565 math::mul { in0 = w->o; };\nnode r566 math::mul { in0 = w->o; };\nnode r567 math::mul { in0 = w->o; };\nnode r568 math::mul { in0 = w->o; };\nnode r569 math::mul { in0 = w->o; };\nnode r570 math::mul { in0 = w->o; };\nnode r571 math::mul { in0 = w->o; };\nnode r572 math::mul { in0 = w->o; };\nnode r573 math::mul { in0 = w->o; };\nnode r574 math::mul { in0 = w->o; };\nnode r575 math::mul { in0 = w->o; };\nnode r576 math::mul { in0 = w->o; };\nnode r577 math::mul { in0 = w->o; };\nnode r578 math::mul { in0 = w->o; };\nnode r579 math::mul { in0 = w->o; };\nnode r580 math::mul { in0 = w->o; };\nnode r581 math::mul { in0 = w->o; };\nnode r582 math::mul { in0 = w->o; };\nnode r583 math::mul { in0 = w->o; };\nnode r584 math::mul { in0 = w->o; };\nnode r585 math::mul { in0 = w->o; };\nnode r586 math::mul { in0 = w->o; };\nnode r587 math::mul { in0 = w->o; };\nnode r588 math::mul { in0 = w->o; };\nnode r589 math::mul { in0 = w->o; };\nnode r590 math::mul { in0 = w->o; };\nnode r591 math::mul { in0 = w->o; };\nnode r592 math::mul { in0 = w->o; };\nnode r593 math::mul { in0 = w->o; };\nnode r594 math::mul { in0 = w->o; };\nnode r595 math::mul { in0 = w->o; };\nnode r596 math::mul { in0 = w->o; };\nnode r597 math::mul { in0 = w->o; };\nnode r598 math::mul { in0 = w->o; };\nnode r599 math::mul { in0 = w->o; };\nnode r600 math::mul { in0 = w->o; };\nnode r601 math::mul { in0 = w->o; };\nnode r602 math::mul { in0 = w->o; };\nnode r603 math::mul { in0 = w->o; };\nnode r604 math::mul { in0 = w->o; };\nnode r605 math::mul { in0 = w->o; };\nnode r606 math::mul { in0 = w->o; };\nnode r607 math::mul { in0 = w->o; };\nnode r608 math::mul { in0 = w->o; };\nnode r609 math::mul { in0 = w->o; };\nnode r610 math::mul { in0 = w->o; };\nnode r611 math::mul { in0 = w->o; };\nnode r612 math::mul { in0 = w->o; };\nnode r613 math::mul { in0 = w->o; };\nnode r614 math::mul { in0 = w->o; };\nnode r615 math::mul { in0 = w->o; };\nnode r616 math::mul { in0 = w->o; };\nnode r617 math::mul { in0 = w->o; };\nnode r618 math::mul { in0 = w->o; };\nnode r619 math::mul { in0 = w->o; };\nnode r620 math::mul { in0 = w->o; };\nnode r621 math::mul { in0 = w->o; };\nnode r622 math::mul { in0 = w->o; };\nnode r623 math::mul { in0 = w->o; };\nnode r624 math::mul { in0 = w->o; };\nnode r625 math::mul { in0 = w->o; };\nnode r626 math::mul { in0 = w->o; };\nnode r627 math::mul { in0 = w->o; };\nnode r628 math::mul { in0 = w->o; };\nnode r629 math::mul { in0 = w->o; };\nnode r630 math::mul { in0 = w->o; };\nnode r631 math::mul { in0 = w->o; };\nnode r632 math::mul { in0 = w->o; };\nnode r633 math::mul { in0 = w->o; };\nnode r634 math::mul { in0 = w->o; };\nnode r635 math::mul { in0 = w->o; };\nnode r636 math::mul { in0 = w->o; };\nnode r637 math::mul { in0 = w->o; };\nnode r638 math::mul { in0 = w->o; };\nnode r639 math::mul { in0 = w->o; };\nnode r640 math::mul { in0 = w->o; };\nnode r641 math::mul { in0 = w->o; };\nnode r642 math::mul { in0 = w->o; };\nnode r643 math::mul { in0 = w->o; };\nnode r644 math::mul { in0 = w->o; };\nnode r645 math::mul { in0 = w->o; };\nnode r646 math::mul { in0 = w->o; };\nnode r647 math::mul { in0 = w->o; };\nnode r648 math::mul { in0 = w->o; };\nnode r649 math::mul { in0 = w->o; };\nnode r650 math::mul { in0 = w->o; };\nnode r651 math::mul { in0 = w->o; };\nnode r652 math::mul { in0 = w->o; };\nnode r653 math::mul { in0 = w->o; };\nnode r654 math::mul { in0 = w->o; };\nnode r655 math::mul { in0 = w->o; };\nnode r656 math::mul { in0 = w->o; };\nnode r657 math::mul { in0 = w->o; };\nnode r658 math::mul { in0 = w->o; };\nnode r659 math::mul { in0 = w->o; };\nnode r660 math::mul { in0 = w->o; };\nnode r661 math::mul { in0 = w->o; };\nnode r662 math::mul { in0 = w->o; };\nnode r663 math::mul { in0 = w->o; };\nnode r664 math::mul { in0 = w->o; };\nnode r665 math::mul { in0 = w->o; };\nnode r666 math::mul { in0 = w->o; };\nnode r667 math::mul { in0 = w->o; };\nnode r668 math::mul { in0 = w->o; };\nnode r669 math::mul { in0 = w->o; };\nnode r670 math::mul { in0 = w->o; };\nnode r671 math::mul { in0 = w->o; };\nnode r672 math::mul { in0 = w->o; };\nnode r673 math::mul { in0 = w->o; };\nnode r674 math::mul { in0 = w->o; };\nnode r675 math::mul { in0 = w->o; };\nnode r676 math::mul { in0 = w->o; };\nnode r677 math::mul { in0 = w->o; };\nnode r678 math::mul { in0 = w->o; };\nnode r679 math::mul { in0 = w->o; };\nnode r680 math::mul { in0 = w->o; };\nnode r681 math::mul { in0 = w->o; };\nnode r682 math::mul { in0 = w->o; };\nnode r683 math::mul { in0 = w->o; };\nnode r684 math::mul { in0 = w->o; };\nnode r685 math::mul { in0 = w->o; };\nnode r686 math::mul { in0 = w->o; };\nnode r687 math::mul { in0 = w->o; };\nnode r688 math::mul { in0 = w->o; };\nnode r689 math::mul { in0 = w->o; };\nnode r690 math::mul { in0 = w->o; };\nnode r691 math::mul { in0 = w->o; };\nnode r692 math::mul { in0 = w->o; };\nnode r693 math::mul { in0 = w->o; };\nnode r694 math::mul { in0 = w->o; };\nnode r695 math::mul { in0 = w->o; };\nnode r696 math::mul { in0 = w->o; };\nnode r697 math::mul { in0 = w->o; };\nnode r698 math::mul { in0 = w->o; };\nnode r699 math::mul { in0 = w->o; };\nnode r700 math::mul { in0 = w->o; };\nnode r701 math::mul { in0 = w->o; };\nnode r702 math::mul { in0 = w->o; };\nnode r703 math::mul { in0 = w->o; };\nnode r704 math::mul { in0 = w->o; };\nnode r705 math::mul { in0 = w->o; };\nnode r706 math::mul { in0 = w->o; };\nnode r707 math::mul { in0 = w->o; };\nnode r708 math::mul { in0 = w->o; };\nnode r709 math::mul { in0 = w->o; };\nnode r710 math::mul { in0 = w->o; };\nnode r711 math::mul { in0 = w->o; };\nnode r712 math::mul { in0 = w->o; };\nnode r713 math::mul { in0 = w->o; };\nnode r714 math::mul { in0 = w->o; };\nnode r715 math::mul { in0 = w->o; };\nnode r716 math::mul { in0 = w->o; };\nnode r717 math::mul { in0 = w->o; };\nnode r718 math::mul { in0 = w->o; };\nnode r719 math::mul { in0 = w->o; };\nnode r720 math::mul { in0 = w->o; };\nnode r721 math::mul { in0 = w->o; };\nnode r722 math::mul { in0 = w->o; };\nnode r723 math::mul { in0 = w->o; };\nnode r724 math::mul { in0 = w->o; };\nnode r725 math::mul { in0 = w->o; };\nnode r726 math::mul { in0 = w->o; };\nnode r727 math::mul { in0 = w->o; };\nnode r728 math::mul { in0 = w->o; };\nnode r729 math::mul { in0 = w->o; };\nnode r730 math::mul { in0 = w->o; };\nnode r731 math::mul { in0 = w->o; };\nnode r732 math::mul { in0 = w->o; };\nnode r733 math::mul { in0 = w->o; };\nnode r734 math::mul { in0 = w->o; };\nnode r735 math::mul { in0 = w->o; };\nnode r736 math::mul { in0 = w->o; };\nnode r737 math::mul { in0 = w->o; };\nnode r738 math::mul { in0 = w->o; };\nnode r739 math::mul { in0 = w->o; };\nnode r740 math::mul { in0 = w->o; };\nnode r741 math::mul { in0 = w->o; };\nnode r742 math::mul { in0 = w->o; };\nnode r743 math::mul { in0 = w->o; };\nnode r744 math::mul { in0 = w->o; };\nnode r745 math::mul { in0 = w->o; };\nnode r746 math::mul { in0 = w->o; };\nnode r747 math::mul { in0 = w->o; };\nnode r748 math::mul { in0 = w->o; };\nnode r749 math::mul { in0 = w->o; };\nnode r750 math::mul { in0 = w->o; };\nnode r751 math::mul { in0 = w->o; };\nnode r752 math::mul { in0 = w->o; };\nnode r753 math::mul { in0 = w->o; };\nnode r754 math::mul { in0 = w->o; };\nnode r755 math::mul { in0 = w->o; };\nnode r756 math::mul { in0 = w->o; };\nnode r757 math::mul { in0 = w->o; };\nnode r758 math::mul { in0 = w->o; };\nnode r759 math::mul { in0 = w->o; };\nnode r760 math::mul { in0 = w->o; };\nnode r761 math::mul { in0 = w->o; };\nnode r762 math::mul { in0 = w->o; };\nnode r763 math::mul { in0 = w->o; };\nnode r764 math::mul { in0 = w->o; };\nnode r765 math::mul { in0 = w->o; };\nnode r766 math::mul { in0 = w->o; };\nnode r767 math::mul { in0 = w->o; };\nnode r768 math::mul { in0 = w->o; };\nnode r769 math::mul { in0 = w->o; };\nnode r770 math::mul { in0 = w->o; };\nnode r771 math::mul { in0 = w->o; };\nnode r772 math::mul { in0 = w->o; };\nnode r773 math::mul { in0 = w->o; };\nnode r774 math::mul { in0 = w->o; };\nnode r775 math::mul { in0 = w->o; };\nnode r776 math::mul { in0 = w->o; };\nnode r777 math::mul { in0 = w->o; };\nnode r778 math::mul { in0 = w->o; };\nnode r779 math::mul { in0 = w->o; };\nnode r780 math::mul { in0 = w->o; };\nnode r781 math::mul { in0 = w->o; };\nnode r782 math::mul { in0 = w->o; };\nnode r783 math::mul { in0 = w->o; };\nnode r784 math::mul { in0 = w->o; };\nnode r785 math::mul { in0 = w->o; };\nnode r786 math::mul { in0 = w->o; };\nnode r787 math::mul { in0 = w->o; };\nnode r788 math::mul { in0 = w->o; };\nnode r789 math::mul { in0 = w->o; };\nnode r790 math::mul { in0 = w->o; };\nnode r791 math::mul { in0 = w->o; };\nnode r792 math::mul { in0 = w->o; };\nnode r793 math::mul { in0 = w->o; };\nnode r794 math::mul { in0 = w->o; };\nnode r795 math::mul { in0 = w->o; };\nnode r796 math::mul { in0 = w->o; };\nnode r797 math::mul { in0 = w->o; };\nnode r798 math::mul { in0 = w->o; };\nnode r799 math::mul { in0 = w->o; };\n",
+      "the patch written out is more than 200000 tokens", 488 },
+    { "a wide port read many times in one node",
+      "template wide { node m math::mul { in0 = 1; }; port o = m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out; };\nnode w wide { };\nnode r math::mul { in0 = w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o; };\n",
+      "the patch written out is more than 200000 tokens", 3 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -1384,6 +1484,57 @@ isEffect (const string &plugins, const string &text)
 static string pasted (const string &text, const string &name, const string &lib);
 static string warnings (const string &plugins, const string &text, bool placed);
 
+/* The `use' statements of `t', each a span of the text, in order. */
+static vector<std::pair<size_t, size_t> >
+useSpans (const Tokens &t)
+{
+    vector<std::pair<size_t, size_t> > out;
+
+    for (size_t k = 0; k + 2 < t.size(); k++)
+        if (t[k].kind == thLexToken::WORD && t[k].text == "use" &&
+            t[k + 1].kind == thLexToken::STRING && punct(t[k + 2], ";") &&
+            (k == 0 || punct(t[k - 1], ";")))
+            out.push_back(std::make_pair(t[k].off, t[k + 2].end));
+    return out;
+}
+
+/* `text' with its libraries pasted in place of its first `use', each
+   after the ones it uses and each once, as the loader loads them, and
+   every `use' gone. */
+static string
+librariesPasted (const string &text)
+{
+    std::set<string> pasted;
+    std::function<string (const string &)> paste = [&](const string &name) {
+        string lib, why, out;
+        Tokens t;
+
+        if (!pasted.insert(name).second || !thTemplateLibrary(name, lib, why) ||
+            !thLexString(lib, t))
+            return out;
+        for (const string &dep : thTemplateUses(t))
+            out += paste(dep);
+
+        const auto spans = useSpans(t);
+
+        for (size_t k = spans.size(); k-- > 0;)
+            lib.erase(spans[k].first, spans[k].second - spans[k].first);
+        return out + lib + "\n";
+    };
+    Tokens t;
+
+    thLexString(text, t);
+
+    const auto spans = useSpans(t);
+    string all, out = text;
+
+    for (const string &name : thTemplateUses(t))
+        all += paste(name);
+    for (size_t k = spans.size(); k-- > 0;)
+        out.replace(spans[k].first, spans[k].second - spans[k].first, k == 0 ? all : "");
+    return out;
+}
+
 /* The corpus: renaming and extraction against each file as written, and
    each one using a library against it pasted in. */
 static void
@@ -1431,21 +1582,9 @@ corpus (const string &plugins, int argc, char **argv, int first)
         /* A patch using a library is the patch with it pasted in. */
         if (!thTemplateUses(tokens).empty())
         {
-            string twin = text, why;
+            const string twin = librariesPasted(text);
             Tokens again;
 
-            /* Each `use' statement's own span, last first, however it is
-               laid out. */
-            for (size_t k = tokens.size(); k-- > 0;)
-                if (tokens[k].kind == thLexToken::WORD && tokens[k].text == "use" &&
-                    k + 2 < tokens.size() && tokens[k + 1].kind == thLexToken::STRING &&
-                    punct(tokens[k + 2], ";") && (k == 0 || punct(tokens[k - 1], ";")))
-                {
-                    string libText;
-
-                    thTemplateLibrary(tokens[k + 1].text, libText, why);
-                    twin.replace(tokens[k].off, tokens[k + 2].end - tokens[k].off, libText);
-                }
             thLexString(twin, again);
             if (!thTemplateUses(again).empty())
                 report(false, string(argv[i]) + ": its libraries pasted in",
@@ -2145,6 +2284,45 @@ io ionode;
                "a template left open, its last node an array, is refused", why);
     }
 
+    /* A wide port read many times in one node is refused at the read that
+       passes the cap, as it is written out, not once the node is whole. */
+    {
+        const string wide = string("template wide { node m math::mul { in0 = 1; }; port o = ") +
+                            "m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out; };\nnode w wide { };\nnode r math::mul { in0 = w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o + w->o; };\n";
+        vector<thLexToken> t;
+
+        why.clear();
+        thLexString(wide, t);
+
+        const bool refused = !thExpandTemplates(t, why, bad);
+
+        report(refused && bad.line == 3 && bad.col > 1 &&
+               why.find("200000 tokens") != string::npos,
+               "a port read many times in one node is refused as it is written out",
+               "line " + std::to_string(bad.line) + " col " + std::to_string(bad.col) +
+               ": " + why);
+    }
+
+    /* So is a template's node reading a parameter many times, bound to a
+       wide port: at the read, as the use's nodes are written out. */
+    {
+        const string wide = string("template wide { node m math::mul { in0 = 1; }; port o = ") +
+                            "m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out; };\ntemplate t { @p; node n math::mul { in0 = @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p; }; port o = n->out; };\n"
+                            "node w wide { };\nnode u t { p = w->o; };\n";
+        vector<thLexToken> t;
+
+        why.clear();
+        thLexString(wide, t);
+
+        const bool refused = !thExpandTemplates(t, why, bad);
+
+        report(refused && bad.line == 2 && bad.col > 1 &&
+               why.find("200000 tokens") != string::npos,
+               "a bound parameter read many times is refused as it is written out",
+               "line " + std::to_string(bad.line) + " col " + std::to_string(bad.col) +
+               ": " + why);
+    }
+
     /* Nested deep, refused at the first: not a reader's stack's worth. */
     {
         vector<thLexToken> deep;
@@ -2327,7 +2505,15 @@ libraries (void)
                     "    port o = m->out;\n};\n");
     library("tlib2", "template t2 {\n    node m math::mul { in0 = 2; };\n"
                      "    port o = m->out;\n};\n");
-    library("uses", "use \"tlib\";\n");
+    library("uses", "use \"tlib\";\n"
+                    "template u { node a t2 { }; port o = a->o; };\n");
+    library("self", "use \"self\";\n");
+    library("cyca", "use \"cycb\";\n");
+    library("cycb", "use \"cyca\";\n");
+    library("late", "template z { node m math::mul { in0 = 1; }; port o = m->out; };\n"
+                    "use \"tlib\";\n");
+    library("nest", "use \"nolib\";\n");
+    library("lleak", "template lk { node a t2 { }; port o = a->o; };\n");
     library("notonly", "node x math::mul { in0 = 1; };\n");
     library("badlex", "template q {\n    description \"no end\n};\n");
     library("broken", "template b {\n    node m math::mul { in0 = zz->out; };\n"
@@ -2365,8 +2551,28 @@ static const LibraryRefusal libraryRefusals[] = {
     { "a library used after a template",
       "template x { node m math::mul { in0 = 1; }; port o = m->out; };\nuse \"tlib\";\n",
       "`use' comes before the file's templates and nodes", "", 2 },
-    { "a library that uses a library", "use \"uses\";\n",
-      "a library cannot use another yet", "templates/uses.dspt 11:1", 1 },
+    { "a library using itself", "use \"self\";\n",
+      "libraries using each other: self uses self", "", 1 },
+    { "two libraries using each other", "use \"cyca\";\n",
+      "libraries using each other: cyca uses cycb uses cyca", "", 1 },
+    { "a library's `use' after its templates", "use \"late\";\n",
+      "`use' comes before the library's templates", "templates/late.dspt 12:1", 1 },
+    { "a library using one there is none of", "use \"nest\";\n",
+      "templates/nest.dspt, using `nolib'", "no template library `nolib'", 1 },
+    { "a template of a library reached only through another",
+      "use \"uses\";\nnode a t2 { };\n",
+      "template `t2' is in library `tlib', which this file does not name: "
+      "add `use \"tlib\";'", "", 2 },
+    { "a template of the file's own using one of a library reached through another",
+      "use \"uses\";\ntemplate own { node a t2 { }; port o = a->o; };\n",
+      "template `t2' is in library `tlib', which this file does not name", "", 2 },
+    { "a library's template using one of a library it does not name",
+      "use \"tlib\";\nuse \"lleak\";\n",
+      "template `t2' is in library `tlib', which library `lleak' does not name", "", 2 },
+    { "a template of the file's own named like one a library loads for another",
+      "use \"uses\";\ntemplate t2 { node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `t2' is already defined, by templates/tlib.dspt 11:10, which a "
+      "library this file uses loads", "", 2 },
     { "a library holding a node", "use \"notonly\";\n",
       "a library holds templates only", "templates/notonly.dspt 11:1", 1 },
     { "a library that does not lex", "use \"badlex\";\n",
@@ -2389,7 +2595,7 @@ static const LibraryRefusal libraryRefusals[] = {
 /* And every line said is one of the patch's: a library's are in the
    message, never a line a host would point into the patch with. */
 static void
-libraryRefusalsSay (void)
+libraryRefusalsSay (const string &plugins)
 {
     for (const LibraryRefusal &r : libraryRefusals)
     {
@@ -2419,6 +2625,33 @@ libraryRefusalsSay (void)
                found && inside ? "" : "want line " + std::to_string(1 + r.line) + " `" +
                                       r.says + "' `" + r.also + "', got " +
                                       (all.empty() ? "nothing" : all));
+    }
+
+    /* A library's template built on one it uses, and one library reached
+       both ways, in either order. */
+    for (const char *uses : { "use \"uses\";\nnode a u { };\n",
+                              "use \"uses\";\nuse \"tlib\";\nnode a t2 { };\nnode b u { };\n",
+                              "use \"tlib\";\nuse \"uses\";\nnode a t2 { };\nnode b u { };\n" })
+    {
+        const string text = string("name \"t\";\n") + uses +
+                            "node ionode { channels = 1; out0 = a->o; };\nio ionode;\n";
+        vector<thLexToken> tokens;
+        string first;
+
+        thLexString(text, tokens);
+        report(thDspCheck(tokens, [&](int line, const string &msg) {
+                   if (first.empty())
+                       first = "line " + std::to_string(line) + ": " + msg;
+               }),
+               string("loads: ") + uses, first);
+
+        /* Pasted in, as the corpus check pastes a library, it is the same. */
+        const string twin = librariesPasted(text);
+        Tokens again;
+
+        thLexString(twin, again);
+        report(thTemplateUses(again).empty() && graph(plugins, twin) == graph(plugins, text),
+               string("pasted in, the same: ") + uses, twin);
     }
 
     string text, why;
@@ -3182,6 +3415,129 @@ arrayEditsSayOnly (const string &plugins)
            (example.empty() ? "" : ", as " + example));
 }
 
+/* A knob's heading names the use its node is in, the innermost; where two
+   such would head alike, each takes its whole path. Two knobs a node, so
+   no heading is a group of one, which the panel dissolves. */
+static void
+nestedHeadings (const string &plugins)
+{
+    const string text =
+        "name \"t\";\n"
+        "template oa { @ag = 0.5; @ag.widget = 1; @af = 330; @af.widget = 1;\n"
+        "              node o osc::simple { freq = @af; amp = @ag; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template ob { @bg = 0.5; @bg.widget = 1; @bf = 330; @bf.widget = 1;\n"
+        "              node o osc::simple { freq = @bf; amp = @bg; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template od { @dg = 0.5; @dg.widget = 1; @df = 330; @df.widget = 1;\n"
+        "              node o osc::simple { freq = @df; amp = @dg; waveform = 1; };\n"
+        "              port out = o->out; };\n"
+        "template wa { node w oa { }; port out = w->out; };\n"
+        "template wb { node w ob { }; port out = w->out; };\n"
+        "template vd { node v od { }; port out = v->out; };\n"
+        "node b1 wa { };\n"
+        "node b2 wb { };\n"
+        "node d vd { };\n"
+        "node m math::add { in0 = b1->out + b2->out; in1 = d->out; };\n"
+        "node ionode { channels = 1; out0 = m->out; play = 1; };\n"
+        "io ionode;\n";
+    ArgPanel panel;
+    thPanel drawn;
+    std::map<string, string> got;
+
+    /* The panel reads thSynth::instance(), the first synth made. */
+    parser(plugins).loadTreeText("templatecheck.dsp", text, 0, 100);
+    panel.setChannel(0);
+    panel.build(drawn);
+    for (const char *k : { "ag", "bg", "dg" })
+        if (const thPanelRow *row = drawn.find(k))
+            got[k] = row->group;
+
+    report(got["ag"] == "o (b1.w)" && got["bg"] == "o (b2.w)" && got["dg"] == "o (v)",
+           "a knob inside a use inside a use is headed by the innermost use, or "
+           "the whole path where two would head alike",
+           "ag `" + got["ag"] + "', bg `" + got["bg"] + "', dg `" + got["dg"] + "'");
+}
+
+/* A knob a chain of templates passes down, each using the one before
+   twice, stands for one declaration however long the chain. */
+static void
+originsOnce (void)
+{
+    string text = "name \"t\";\n"
+                  "template c0 { @g = 1; port o = @g; };\n";
+
+    /* No nodes, so nothing is written out to hold a chain back. */
+    for (int i = 1; i <= 18; i++)
+        text += "template c" + std::to_string(i) + " { node a c" + std::to_string(i - 1) +
+                " { }; node b c" + std::to_string(i - 1) + " { }; port o = a->o; };\n";
+    text += "node x c18 { };\nnode ionode { channels = 1; out0 = x->o; };\nio ionode;\n";
+
+    Tokens tokens;
+    std::map<string, thTemplateKnob> sources;
+
+    thLexString(text, tokens);
+
+    const bool read = thTemplateKnobSources(tokens, sources);
+
+    report(read && sources.count("g") && sources["g"].from.size() == 1,
+           "a knob passed down a chain of templates has one declaration",
+           sources.count("g") ? std::to_string(sources["g"].from.size()) + " sources"
+                              : string("no knob"));
+}
+
+/* A knob a use inside a template leaves unbound is the patch's knob like
+   any other: moved and relabeled, and the rest of it as its template
+   declares it. Refused would pass the general check, so it is held to
+   taking the edit here. */
+static void
+nestedKnobsEdit (const string &plugins)
+{
+    int edited = 0, wrong = 0;
+    string example;
+
+    for (const Twin &t : twins)
+    {
+        const string text = string("name \"t\";\n") + VOICE + t.templated;
+
+        if (strstr(t.what, "a template using a template") == NULL &&
+            strstr(t.what, "three levels") == NULL)
+            continue;
+
+        const Knobs before = knobFields(plugins, text);
+        std::map<string, string> made;
+        Tokens tk;
+
+        thLexString(text, tk);
+        thTemplateKnobs(tk, made);
+
+        for (const auto &k : before)
+            for (const KnobEdit &e : knobEdits(k.first, k.second))
+            {
+                if (!made.count(k.first) || e.what.compare(0, 7, "renamed") == 0)
+                    continue;
+
+                string after = text, why;
+                Knobs says = before;
+
+                e.says(says);
+                edited++;
+                if (e.edit(after, why) != NodeEdit::OK ||
+                    knobFields(plugins, after) != says)
+                {
+                    wrong++;
+                    if (example.empty())
+                        example = e.what + ": " + why + "\n" + after;
+                }
+            }
+    }
+
+    report(edited > 0 && wrong == 0,
+           "a knob a use inside a template leaves unbound takes every edit",
+           std::to_string(edited) + " edits, " + std::to_string(wrong) + " wrong" +
+           (example.empty() ? "" : ", as " + example));
+}
+
 /* Every knob of every fixture, edited once and twice in each way the
    editor edits one: refused with no byte changed, or every control just
    as it was but for what the edits say. */
@@ -3424,7 +3780,7 @@ main (int argc, char *argv[])
     {
         twinsAgree(plugins);
         refusalsSay();
-        libraryRefusalsSay();
+        libraryRefusalsSay(plugins);
         libraryIsPasted(plugins);
         librariesFound(plugins);
         librariesStandAlone();
@@ -3435,6 +3791,9 @@ main (int argc, char *argv[])
         namesShown(plugins);
         editsStayOut(plugins);
         knobEditsSayOnly(plugins);
+        nestedKnobsEdit(plugins);
+        nestedHeadings(plugins);
+        originsOnce();
         arrayEditsSayOnly(plugins);
     }
 

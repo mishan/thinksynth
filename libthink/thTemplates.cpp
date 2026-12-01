@@ -82,11 +82,12 @@ quote (const string &s)
 }
 
 /* A library's token carries its own place, "templates/NAME.dspt L:C", in
-   `within' until it is written out for a use; a use's says "in `u', ...". */
+   `within' until it is written out for a use; a use's says "in `u', ...",
+   and one written out for a use inside a template both, the use's first. */
 bool
 fromLibrary (const thLexToken &t)
 {
-    return t.within.compare(0, 10, "templates/") == 0;
+    return t.within.find("templates/") != string::npos;
 }
 
 /* True if `t' reads as one expression by .dsp's own rules; else what the
@@ -174,6 +175,11 @@ closing (const Tokens &t, size_t open)
     return t.size() - 1;
 }
 
+/* Past this, a patch or a template written out is refused: templates
+   used inside templates multiply at each level, and a library pushed to
+   a room must not hang its peers. */
+#define TH_TEMPLATE_TOKENS 200000
+
 struct Range
 {
     size_t b, e;
@@ -188,9 +194,19 @@ struct Param
     vector<std::pair<string, Tokens> > fields;    /* `@p.f = ... ;', in order */
 };
 
+/* Where a parameter a use inside a template leaves to it is declared:
+   the template, at any depth, its parameter, and the strings its use
+   gives. */
+struct Origin
+{
+    string templ, param;
+    std::map<string, string> strings;
+};
+
 struct Template
 {
     string name, description, tags;
+    std::map<string, vector<Origin> > origins;    /* by parameter     */
     thLexToken at;
     Tokens body;
     std::map<string, vector<std::pair<string, Tokens> > > portFields;
@@ -202,6 +218,31 @@ struct Template
     std::set<string> inner;
     std::map<string, Range> ports;                /* each port's expression  */
 };
+
+/* The library a template is from, "" for the file's own. */
+string
+libraryOf (const Template &t)
+{
+    const string &w = t.at.within;
+    const size_t b = w.find("templates/"), e = w.find(".dspt");
+
+    return b == string::npos || e == string::npos ? string() : w.substr(b + 10, e - b - 10);
+}
+
+/* The libraries a library's templates may use: its own, and those its
+   `use' lines name. */
+std::set<string>
+namedBy (const string &lib)
+{
+    std::set<string> out{ lib };
+    string text, why;
+    Tokens t;
+
+    if (thTemplateLibrary(lib, text, why) && thLexString(text, t))
+        for (const string &n : thTemplateUses(t))
+            out.insert(n);
+    return out;
+}
 
 struct Use
 {
@@ -217,8 +258,12 @@ struct Use
 class Expander
 {
 public:
-    Expander (const Tokens &in, string &why, thLexToken &bad)
-        : in_(in), why_(why), bad_(bad) { }
+    /* `shared' and `budget' are another's, when this one reads a template
+       for it: its templates, not a copy, and what it may still write out. */
+    Expander (const Tokens &in, string &why, thLexToken &bad,
+              std::map<string, Template> *shared = NULL, long *budget = NULL)
+        : in_(in), why_(why), bad_(bad), templates_(shared ? *shared : own_),
+          budget_(budget ? *budget : ownBudget_) { }
 
     bool run (Tokens &out);
 
@@ -231,25 +276,19 @@ public:
 
         for (const auto &k : knobs_)
             for (const Source &s : k.second.from)
-            {
-                thTemplateKnob o;
+                for (const Origin &g : origins(s))
+                {
+                    thTemplateKnob o;
 
-                o.templ = s.t->name;
-                o.param = s.param;
-                o.implied = s.u->implied.count(s.param) > 0;
-                o.bound = s.u->binds.count(s.param) > 0 && !o.implied;
-                for (const Param &p : s.t->params)
-                    if (p.isString)
-                    {
-                        const auto b = s.u->binds.find(p.name);
-
-                        o.strings[p.name] = (b != s.u->binds.end() ? b->second[0]
-                                                                   : p.value[3]).text;
-                    }
-                if (out.count(k.first) == 0)
-                    out[k.first] = o;
-                out[k.first].from.push_back(o);
-            }
+                    o.templ = g.templ;
+                    o.param = g.param;
+                    o.strings = g.strings;
+                    o.implied = s.u->implied.count(s.param) > 0;
+                    o.bound = s.u->binds.count(s.param) > 0 && !o.implied;
+                    if (out.count(k.first) == 0)
+                        out[k.first] = o;
+                    out[k.first].from.push_back(o);
+                }
         return out;
     }
 
@@ -263,8 +302,30 @@ public:
         std::map<string, string> out;
 
         for (const auto &k : knobs_)
-            out[k.first] = k.second.from[0].t->name;
+            out[k.first] = origins(k.second.from[0])[0].templ;
         return out;
+    }
+
+    /* Read a template's body, as `run' reads a patch, for template
+       `outer': its uses written out, and the flat body left in `out'. */
+    /* The libraries the file names in its own `use' lines: a template
+       of one it reaches only through another is not the file's to use. */
+    void naming (const vector<string> &libraries)
+    {
+        naming(std::set<string>(libraries.begin(), libraries.end()), "this file");
+    }
+
+    void naming (const std::set<string> &libraries, const string &who)
+    {
+        named_.insert(libraries.begin(), libraries.end());
+        naming_ = true;
+        who_ = who;
+    }
+
+    void inside (const string &outer, const std::set<string> &later)
+    {
+        outer_ = outer;
+        later_ = later;
     }
 
 private:
@@ -272,7 +333,10 @@ private:
     string &why_;
     thLexToken &bad_;
 
-    std::map<string, Template> templates_;
+    std::map<string, Template> own_;
+    long ownBudget_ = TH_TEMPLATE_TOKENS;
+    std::map<string, Template> &templates_;
+    long &budget_;      /* tokens every template written out may still take */
     std::map<string, Use> uses_;
     vector<string> templateOrder_, useOrder_;
 
@@ -293,6 +357,35 @@ private:
         vector<Source> from;
         string firstUse;
     };
+
+    /* Where a source's parameter is declared: its own template, or where
+       a use inside that one left it to it. */
+    static vector<Origin> origins (const Source &s)
+    {
+        const auto o = s.t->origins.find(s.param);
+
+        if (o != s.t->origins.end())
+            return o->second;
+
+        Origin g{ s.t->name, s.param, {} };
+
+        for (const Param &p : s.t->params)
+            if (p.isString)
+            {
+                const auto b = s.u->binds.find(p.name);
+
+                g.strings[p.name] = (b != s.u->binds.end() ? b->second[0]
+                                                           : p.value[3]).text;
+            }
+        return vector<Origin>(1, g);
+    }
+
+    /* Reading a template's body, not a patch: the template's name, and
+       every template the file defines, here or after. */
+    string outer_;
+    std::set<string> later_, named_;
+    bool naming_ = false;
+    string who_;
 
     Tokens declared (const Source &s, const Tokens &decl, const string &name) const;
     std::map<string, Knob> knobs_;
@@ -319,18 +412,16 @@ private:
        token takes the use's place, and its own goes in `within'. */
     static thLexToken asWrittenFor (thLexToken t, const Use &u)
     {
+        const string from = t.within;
+
         if (fromLibrary(t))
         {
-            const string from = t.within;
-
             t.line = u.at.line;
             t.col = u.at.col;
             t.off = u.at.off;
             t.end = u.at.end;
-            t.within = u.within + " (" + from + ")";
         }
-        else
-            t.within = u.within;
+        t.within = from.empty() ? u.within : u.within + " (" + from + ")";
         return t;
     }
 
@@ -359,10 +450,13 @@ Expander::readTemplate (size_t b, size_t e)
     if (templates_.count(name.text))
     {
         const thLexToken &first = templates_.at(name.text).at;
+        const string lib = libraryOf(templates_.at(name.text));
 
         return fail(name, "template " + quote(name.text) + " is already defined, " +
                     (fromLibrary(first) ? "by " + first.within
-                                        : "at line " + std::to_string(first.line)));
+                                        : "at line " + std::to_string(first.line)) +
+                    (naming_ && !lib.empty() && !named_.count(lib)
+                     ? ", which a library " + who_ + " uses loads" : string()));
     }
 
     Template t;
@@ -377,6 +471,53 @@ Expander::readTemplate (size_t b, size_t e)
     t.name = name.text;
     t.at = name;
     t.body.assign(in_.begin() + b + 3, in_.begin() + close);
+
+    /* Uses inside it are written out here, as a patch's are, so the body
+       is flat and a use of this template is any template's. */
+    for (size_t s = 0; s < t.body.size(); s = statementEnd(t.body, s, t.body.size()))
+        if (isWord(t.body[s], "node") && s + 3 < t.body.size() &&
+            t.body[s + 2].kind == thLexToken::WORD && !isPunct(t.body[s + 3], "::"))
+        {
+            Tokens in(t.body), flat;
+            thLexToken end = in_[close];
+
+            end.kind = thLexToken::END;
+            end.text.clear();
+            in.push_back(end);
+
+            Expander inner(in, why_, bad_, &templates_, &budget_);
+            const string lib = libraryOf(t);
+
+            inner.inside(t.name, later_);
+            if (!lib.empty())
+                inner.naming(namedBy(lib), "library " + quote(lib));
+            else if (naming_)
+                inner.naming(named_, who_);
+            if (!inner.run(flat))
+                return false;
+            budget_ -= (long)flat.size();
+            if (flat.size() > TH_TEMPLATE_TOKENS || budget_ < 0)
+                return fail(name, "template " + quote(t.name) + " written out is "
+                            "more than the " + std::to_string(TH_TEMPLATE_TOKENS) +
+                            " tokens every template in a file may take in all: "
+                            "templates used inside templates multiply at each "
+                            "level");
+            /* Each once: two uses of one template give one declaration,
+               and a chain of such would double it at every link. */
+            for (const auto &k : inner.knobs_)
+                for (const Source &src : k.second.from)
+                    for (const Origin &g : origins(src))
+                    {
+                        vector<Origin> &o = t.origins[k.first];
+
+                        if (std::none_of(o.begin(), o.end(), [&](const Origin &h) {
+                                return h.templ == g.templ && h.param == g.param &&
+                                       h.strings == g.strings; }))
+                            o.push_back(g);
+                    }
+            t.body = flat;
+            break;
+        }
 
     const Tokens &body = t.body;
 
@@ -458,9 +599,6 @@ Expander::readTemplate (size_t b, size_t e)
             if (isPunct(body[k], "{"))
                 return fail(n, "a node with no plugin has no place in a template: "
                             "the io node is the patch's");
-            if (body[k].kind == thLexToken::WORD && k + 1 < end &&
-                !isPunct(body[k + 1], "::"))
-                return fail(n, "a template cannot use a template");
             if (reserved(arrayOf(n.text)))
                 return fail(n, quote(arrayOf(n.text)) + " is a word of the language");
             if (!t.inner.insert(n.text).second)
@@ -682,7 +820,8 @@ Expander::readUse (size_t b, size_t open, const Template &t, const string &prefi
         {
             if (v[k].kind == thLexToken::STRING && !isString)
                 return fail(v[k], quote(p) + " takes a number, not a string");
-            v[k].within = u.within;
+            v[k].within = v[k].within.empty() ? u.within
+                                              : u.within + " (" + v[k].within + ")";
         }
 
         u.binds[p] = v;
@@ -802,6 +941,15 @@ Expander::resolve (const Tokens &t, const string &within,
         wrap(expr, out);
         if (!stack.empty() && out.size() > 20000)
             return tooBig(t[k], stack.back());
+
+        /* Bounded as it grows, not once the statement is whole: one node
+           reading a wide port many times would pass any memory first. */
+        if (out.size() > TH_TEMPLATE_TOKENS)
+            return fail(t[k], (outer_.empty() ? string("the patch")
+                                              : "template " + quote(outer_)) +
+                        " written out is more than " +
+                        std::to_string(TH_TEMPLATE_TOKENS) + " tokens: ports read "
+                        "many times are written out at every read");
         k += 2;
     }
 
@@ -852,6 +1000,13 @@ Expander::rename (const Template &t, Range r, const Use &u,
                 wrap(v, out);
                 if (!stack.empty() && out.size() > 20000)
                     return tooBig(tok, stack.back());
+                if (out.size() > TH_TEMPLATE_TOKENS)
+                    return fail(tok, (outer_.empty() ? string("the patch")
+                                                     : "template " + quote(outer_)) +
+                                " written out is more than " +
+                                std::to_string(TH_TEMPLATE_TOKENS) + " tokens: a "
+                                "parameter read many times is written out at every "
+                                "read");
                 k++;
                 continue;
             }
@@ -942,8 +1097,9 @@ Expander::merged (const string &name, Tokens &out)
                                   " of template " + quote(a.t->name)
                                 : "by templates " + quote(a.t->name) + " and " +
                                   quote(b.t->name)) +
-                    " (" + what + "); the patch's own " + quote("@" + name) +
-                    " lines would settle it");
+                    " (" + what + ")" + (outer_.empty()
+                    ? "; the patch's own " + quote("@" + name) + " lines would settle it"
+                    : "; bind them to parameters of template " + quote(outer_)));
     };
 
     const auto param = [](const Source &s) -> const Param & {
@@ -971,8 +1127,9 @@ Expander::merged (const string &name, Tokens &out)
         for (const auto &f : param(s).fields)
         {
             /* A parameter's description is the template's docs, not a
-               control field. */
-            if (f.first == "description" || !done.insert(f.first).second)
+               control field -- but a template's own parameter's, kept. */
+            if ((f.first == "description" && outer_.empty()) ||
+                !done.insert(f.first).second)
                 continue;
 
             const auto mine = patch.find(f.first);
@@ -1014,6 +1171,8 @@ Expander::run (Tokens &out)
          s = statementEnd(in_, s, in_.size()))
         if (isWord(in_[s], "template") && s + 1 < in_.size())
             defined.insert(in_[s + 1].text);
+    if (outer_.empty())
+        later_ = defined;
 
     for (size_t s = 0; s < in_.size() && in_[s].kind != thLexToken::END;)
     {
@@ -1022,6 +1181,9 @@ Expander::run (Tokens &out)
 
         if (isWord(in_[s], "template"))
         {
+            if (!outer_.empty())
+                return fail(in_[s], "a template is defined at the top level, not "
+                            "inside template " + quote(outer_));
             if (!readTemplate(s, e))
                 return false;
             st.kind = TEMPLATE;
@@ -1045,8 +1207,19 @@ Expander::run (Tokens &out)
             {
                 const string &tn = in_[k].text;
 
+                if (tn == outer_)
+                    return fail(in_[k], "template " + quote(tn) + " cannot use itself");
+                if (naming_ && templates_.count(tn))
+                {
+                    const string lib = libraryOf(templates_.at(tn));
+
+                    if (!lib.empty() && !named_.count(lib))
+                        return fail(in_[k], "template " + quote(tn) + " is in library " +
+                                    quote(lib) + ", which " + who_ + " does not name: "
+                                    "add `use \"" + lib + "\";'");
+                }
                 if (!templates_.count(tn))
-                    return fail(in_[k], defined.count(tn)
+                    return fail(in_[k], later_.count(tn)
                                 ? "template " + quote(tn) + " is used before it is "
                                   "defined"
                                 : "no template called " + quote(tn) +
@@ -1091,8 +1264,10 @@ Expander::run (Tokens &out)
         }
 
         /* `template' and `port' mean one thing each, everywhere but a
-           controller's device name, which is the hardware's. */
-        if (st.kind != TEMPLATE && !isWord(in_[s], "controller"))
+           controller's device name, which is the hardware's -- and a
+           template's own port lines, read here inside it. */
+        if (st.kind != TEMPLATE && !isWord(in_[s], "controller") &&
+            !(!outer_.empty() && isWord(in_[s], "port")))
             for (size_t k = s; k < e; k++)
                 if (in_[k].kind == thLexToken::WORD && reserved(in_[k].text))
                     return fail(in_[k], quote(in_[k].text) + " is a word of the "
@@ -1117,6 +1292,12 @@ Expander::run (Tokens &out)
         for (const Range &r : c.second)
             if (!(r.e > r.b + 2 && isPunct(in_[r.b + 2], ".")))
                 taken.insert(c.first);
+
+    /* Inside a template, `@p;' is a parameter of its own, read by name. */
+    for (const Statement &st : order)
+        if (!outer_.empty() && st.kind == OTHER && st.e == st.b + 3 &&
+            isPunct(in_[st.b], "@") && in_[st.b + 1].kind == thLexToken::WORD)
+            taken.insert(in_[st.b + 1].text);
     for (const string &name : useOrder_)
     {
         const Use &u = uses_.at(name);
@@ -1177,6 +1358,27 @@ Expander::run (Tokens &out)
             }
         }
     }
+
+    /* A knob a use inside a template leaves to it keeps that use's
+       template's declaration: the template's own lines for the name would
+       make the knob two declarations, and the editor could not tell which
+       a field is. */
+    if (!outer_.empty())
+        for (const Statement &st : order)
+        {
+            const bool bare = st.kind == OTHER && st.e == st.b + 3 &&
+                              isPunct(in_[st.b], "@");
+            const string name = st.kind == CONTROL ? st.name
+                              : bare ? in_[st.b + 1].text : string();
+            const auto k = knobs_.find(name);
+
+            if (!name.empty() && k != knobs_.end())
+                return fail(in_[st.b + 1], quote("@" + name) + " is left to template " +
+                            quote(outer_) + " by " + quote(k->second.firstUse) +
+                            ", declared as its template declares it; to declare "
+                            "another, bind it there to a parameter of template " +
+                            quote(outer_));
+        }
 
     std::set<string> placed;
     vector<std::pair<string, string> > stack;
@@ -1247,14 +1449,28 @@ Expander::run (Tokens &out)
             for (const Range &r : u.t->nodes)
                 if (!rename(*u.t, r, u, stack, out))
                     return false;
+            if (out.size() > TH_TEMPLATE_TOKENS)
+                return fail(u.at, (outer_.empty() ? string("the patch")
+                                                  : "template " + quote(outer_)) +
+                            " written out is more than " +
+                            std::to_string(TH_TEMPLATE_TOKENS) + " tokens: "
+                            "templates used inside templates multiply at each "
+                            "level");
             continue;
         }
 
         if (!resolve(Tokens(in_.begin() + st.b, in_.begin() + st.e), "", stack, out))
             return false;
+        if (out.size() > TH_TEMPLATE_TOKENS)
+            return fail(in_[st.b], (outer_.empty() ? string("the patch")
+                                                   : "template " + quote(outer_)) +
+                        " written out is more than " +
+                        std::to_string(TH_TEMPLATE_TOKENS) + " tokens: ports read "
+                        "many times are written out at every read");
     }
 
-    out.push_back(in_.back());
+    if (outer_.empty())
+        out.push_back(in_.back());
 
     return true;
 }
@@ -1346,12 +1562,101 @@ where (const string &name, const thLexToken &t)
            std::to_string(t.col);
 }
 
-/* `in' with each `use "NAME";' its library's templates, each token at the
-   `use' and its own place in `within', so every line said is the patch's. */
+/* Library `name', which `at' uses, onto `out' after every library it
+   uses itself, each once: `loaded' holds those already out, `chain' the
+   ones being loaded, so two using each other are refused. Each token at
+   `at', its own place in `within'. */
+bool
+loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
+             vector<string> &chain, Tokens &out, string &why, thLexToken &bad)
+{
+    /* What is said of it, after the library that uses it, if one does. */
+    const string parent = chain.empty() ? string() : chain.back();
+    const auto fail = [&](const string &what) {
+        why = (parent.empty() ? string() : "templates/" + parent + ".dspt, using " +
+               quote(name) + ": ") + what;
+        bad = at;
+        return false;
+    };
+
+    if (std::find(chain.begin(), chain.end(), name) != chain.end())
+    {
+        string loop;
+
+        for (const string &c : chain)
+            loop += c + " uses ";
+        return fail("libraries using each other: " + loop + name);
+    }
+    if (loaded.count(name))
+        return true;
+
+    string text, said;
+    Tokens lib;
+
+    if (!thTemplateLibrary(name, text, said))
+        return fail(said);
+    if (!thLexString(text, lib))
+    {
+        for (const thLexToken &t : lib)
+            if (t.kind == thLexToken::ERROR)
+                return fail(where(name, t) + ": " + t.text);
+        return fail("templates/" + name + ".dspt does not read");
+    }
+
+    bool late = false;
+
+    chain.push_back(name);
+    for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
+        if ((e = statementEnd(lib, b, lib.size())) == b || !isPunct(lib[e - 1], ";"))
+            return fail(where(name, lib[b]) + ": a template in a library ends "
+                        "with `};'");
+        else if (isWord(lib[b], "use"))
+        {
+            if (e != b + 3 || lib[b + 1].kind != thLexToken::STRING)
+                return fail(where(name, lib[b]) + ": a library is used as "
+                            "`use \"name\";'");
+            if (late)
+                return fail(where(name, lib[b]) + ": `use' comes before the "
+                            "library's templates");
+            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, why, bad))
+                return false;
+        }
+        else if (!isWord(lib[b], "template"))
+            return fail(where(name, lib[b]) + ": a library holds templates only, "
+                        "not " + quote(lib[b].text));
+        else
+            late = true;
+    chain.pop_back();
+
+    for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
+    {
+        e = statementEnd(lib, b, lib.size());
+        if (isWord(lib[b], "use"))
+            continue;
+        for (size_t k = b; k < e; k++)
+        {
+            thLexToken t = lib[k];
+
+            t.within = where(name, t);
+            t.line = at.line;
+            t.col = at.col;
+            t.off = at.off;
+            t.end = at.end;
+            out.push_back(t);
+        }
+    }
+    loaded.insert(name);
+
+    return true;
+}
+
+/* `in' with each `use "NAME";' its library's templates, and theirs, each
+   token at the `use' and its own place in `within', so every line said is
+   the patch's. */
 bool
 withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
 {
-    std::set<string> used;
+    std::set<string> used, loaded;
     bool late = false;
     const auto fail = [&](const thLexToken &at, const string &what) {
         why = what;
@@ -1377,44 +1682,12 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
             return fail(in[s], "`use' comes before the file's templates and nodes");
 
         const string &name = in[s + 1].text;
+        vector<string> chain;
 
         if (!used.insert(name).second)
             return fail(in[s + 1], "library " + quote(name) + " is used twice");
-
-        string text, said;
-        Tokens lib;
-
-        if (!thTemplateLibrary(name, text, said))
-            return fail(in[s + 1], said);
-        if (!thLexString(text, lib))
-        {
-            for (const thLexToken &t : lib)
-                if (t.kind == thLexToken::ERROR)
-                    return fail(in[s + 1], where(name, t) + ": " + t.text);
-            return fail(in[s + 1], "templates/" + name + ".dspt does not read");
-        }
-
-        for (size_t b = 0, e; b < lib.size() && lib[b].kind != thLexToken::END; b = e)
-            if ((e = statementEnd(lib, b, lib.size())) == b || !isPunct(lib[e - 1], ";"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a template in a library "
-                            "ends with `};'");
-            else if (isWord(lib[b], "use"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a library cannot use "
-                            "another yet");
-            else if (!isWord(lib[b], "template"))
-                return fail(in[s + 1], where(name, lib[b]) + ": a library holds "
-                            "templates only, not " + quote(lib[b].text));
-
-        for (thLexToken t : lib)
-            if (t.kind != thLexToken::END)
-            {
-                t.within = where(name, t);
-                t.line = in[s].line;
-                t.col = in[s].col;
-                t.off = in[s].off;
-                t.end = in[s].end;
-                out.push_back(t);
-            }
+        if (!loadLibrary(name, in[s + 1], loaded, chain, out, why, bad))
+            return false;
         s = e;
     }
     out.push_back(in.empty() ? thLexToken() : in.back());
@@ -1519,6 +1792,34 @@ thTemplateUses (const Tokens &tokens)
 }
 
 bool
+thTemplateUsesAll (const Tokens &tokens, vector<string> &out, string &why)
+{
+    std::set<string> seen;
+    vector<string> todo = thTemplateUses(tokens);
+
+    out.clear();
+    for (size_t i = 0; i < todo.size(); i++)
+    {
+        string text, said;
+        Tokens lib;
+
+        if (!seen.insert(todo[i]).second)
+            continue;
+        if (!thTemplateLibrary(todo[i], text, said) || !thLexString(text, lib))
+        {
+            why = "library " + quote(todo[i]) + " does not read" +
+                  (said.empty() ? string() : ": " + said);
+            return false;
+        }
+        out.push_back(todo[i]);
+        for (const string &n : thTemplateUses(lib))
+            todo.push_back(n);
+    }
+
+    return true;
+}
+
+bool
 thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
 {
     Tokens expanded, in;
@@ -1529,6 +1830,8 @@ thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
         return false;
 
     Expander x(in, why, bad);
+
+    x.naming(thTemplateUses(tokens));
 
     if (!x.run(expanded))
         return false;
@@ -1550,6 +1853,8 @@ thTemplateKnobSources (const Tokens &tokens, std::map<string, thTemplateKnob> &o
 
     Expander x(in, why, bad);
 
+    x.naming(thTemplateUses(tokens));
+
     if (!x.run(expanded))
         return false;
 
@@ -1570,6 +1875,8 @@ thTemplateSharedKnobs (const Tokens &tokens,
 
     Expander x(in, why, bad);
 
+    x.naming(thTemplateUses(tokens));
+
     if (!x.run(expanded))
         return false;
 
@@ -1588,6 +1895,8 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 
     Expander x(in, why, bad);
 
+    x.naming(thTemplateUses(tokens));
+
     if (!x.run(expanded))
         return false;
 
@@ -1595,10 +1904,17 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 
     bool first = true;
 
+    const vector<string> named = thTemplateUses(tokens);
+
     for (const string &name : x.templateOrder())
     {
         const Template &t = x.templates().at(name);
         Tokens d, g;
+
+        /* One the file reaches only through another library is not its. */
+        if (!libraryOf(t).empty() &&
+            std::find(named.begin(), named.end(), libraryOf(t)) == named.end())
+            continue;
 
         out += string(first ? "" : ",") + "\n    { \"name\": " + json(Tokens(1, t.at)) +
                ", \"line\": " + std::to_string(t.at.line);
@@ -1667,6 +1983,8 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 bool
 thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 {
+    const vector<string> names = thTemplateUses(tokens);
+
     /* Most files use no library: those are not copied. */
     if (std::any_of(tokens.begin(), tokens.end(),
                     [](const thLexToken &t) { return isWord(t, "use"); }))
@@ -1701,6 +2019,8 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 
     Tokens out;
     Expander x(tokens, why, bad);
+
+    x.naming(names);
 
     if (!x.run(out))
         return false;

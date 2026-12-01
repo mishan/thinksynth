@@ -1,6 +1,9 @@
-# A fixture library for gatherercheck.
+# A fixture library for gatherercheck, using another.
+
+use "deep";
 
 template quiet {
-    node m math::mul { in0 = 0; };
+    node s silent { };
+    node m math::mul { in0 = s->o; };
     port o = m->out;
 };
