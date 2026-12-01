@@ -3707,6 +3707,87 @@ layoutKeys (const string &plugins)
            "\n" + text.substr(text.find("# @layout")));
 }
 
+/* The view inside a use, at each level: the template's own nodes and its
+   inner uses folded, wired as the template writes it, from its parameters
+   and into its ports. */
+static void
+insideViews (const string &plugins)
+{
+    const string text = R"(name "t";
+template l1 {
+    @g = 0.5;
+    @g.widget = 1;
+    node o osc::simple { freq = 330; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template l2 {
+    @f;
+    node p l1 knobs "p" { };
+    node s math::mul { in0 = p->out; in1 = @f; };
+    port out = s->out * 0.5;
+};
+template l3 {
+    @h = 2;
+    node q l2 { f = @h * 3; };
+    node r math::mul { in0 = q->out; in1 = @h; };
+    port out = r->out;
+};
+node z l3 { h = ionode->velocity; };
+node ionode { channels = 1; out0 = z->out; play = 1; };
+io ionode;
+)";
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+
+    const struct { const char *path, *want; } rows[] = {
+        { "z", "[parameters] [ports] [z.q l2 use] [z.q.f expression] [z.r math::mul]"
+               " | z.q.out>z.r.in0 parameters.h>z.r.in1 parameters.h>z.q.f.@h"
+               " z.q.f.out>z.q.f parameters.pg>z.q.pg z.r.out>ports.out"
+               " | h: ionode->velocity pg: @pg" },
+        { "z.q", "[parameters] [ports] [ports.out expression] [z.q.p l1 use]"
+                 " [z.q.s math::mul]"
+                 " | z.q.p.out>z.q.s.in0 parameters.f>z.q.s.in1 parameters.pg>z.q.p.g"
+                 " z.q.s.out>ports.out.s->out ports.out.out>ports.out"
+                 " | f: @h * 3 pg: @pg" },
+        { "z.q.p", "[parameters] [ports] [z.q.p.o osc::simple]"
+                   " | parameters.g>z.q.p.o.amp z.q.p.o.out>ports.out"
+                   " | g: @pg" },
+    };
+
+    for (const auto &r : rows)
+    {
+        NodeGraph g;
+        string got;
+
+        if (tree == NULL || !g.buildInside(tree, r.path))
+            got = "(no view)";
+        else
+        {
+            vector<string> boxes;
+
+            for (const NodeGraph::Box &b : g.boxes())
+                boxes.push_back("[" + b.name + (b.plugin.empty() ? "" : " " + b.plugin) +
+                                (b.isUse ? " use" : "") + "]");
+            std::sort(boxes.begin() + 2, boxes.end());
+            for (const string &b : boxes)
+                got += (got.empty() ? "" : " ") + b;
+            got += " |";
+            for (const NodeGraph::Edge &e : g.edges())
+                got += " " + g.boxes()[e.fromBox].name + "." +
+                       g.boxes()[e.fromBox].ports[e.fromPort].name + ">" +
+                       g.boxes()[e.toBox].name + "." + g.boxes()[e.toBox].ports[e.toPort].name;
+            got += " |";
+            for (const NodeGraph::Param &p : g.boxes()[0].params)
+                got += " " + p.name + ": " + p.source;
+        }
+        report(got == r.want, string("inside ") + r.path + ", the template's own nodes and wires",
+               "\n" + got + "\nagainst\n" + r.want);
+    }
+    report(tree != NULL && !NodeGraph().buildInside(tree, "z.r") &&
+               !NodeGraph().buildInside(tree, "zz"),
+           "inside a node or nothing, no view", "");
+    delete tree;
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -4018,6 +4099,7 @@ main (int argc, char *argv[])
         bindHere();
         deleteKnobs();
         layoutKeys(plugins);
+        insideViews(plugins);
         originsOnce();
         arrayEditsSayOnly(plugins);
     }

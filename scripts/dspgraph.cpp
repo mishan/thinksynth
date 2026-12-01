@@ -73,6 +73,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include <set>
 
 static bool overlaps (const NodeGraph::Box &a, const NodeGraph::Box &b)
@@ -414,6 +415,77 @@ int main (int argc, char **argv)
                              argv[f], boxes[b].name.c_str(), q.name.c_str());
                       problems++; }
             }
+        }
+
+        /* inside each use, at every level: its template's own nodes and its
+           inner uses as boxes, nothing deeper, every arg the template wires
+           drawn wired, and one wire per input */
+        for (const thUseBox &u : tree->templateRecord().uses)
+        {
+            NodeGraph in;
+            std::set<string> want, got, deeper;
+
+            if (!in.buildInside(tree, u.name))
+            { printf("FAIL  %s: no view inside %s\n", argv[f], u.name.c_str());
+              problems++; continue; }
+            in.layout();
+            for (const thUseNode &n : u.nodes)
+                want.insert(n.name);
+            for (const thUseBox &x : tree->templateRecord().uses)
+                if (x.parent == u.name)
+                {
+                    want.insert(x.name);
+                    deeper.insert(x.made.begin(), x.made.end());
+                }
+            for (size_t b = 2; b < in.boxes().size(); b++)
+                if (!in.boxes()[b].isExpr)
+                    got.insert(in.boxes()[b].name);
+            if (got != want)
+            { printf("FAIL  %s: inside %s are %zu boxes, not its %zu nodes and uses\n",
+                     argv[f], u.name.c_str(), got.size(), want.size());
+              problems++; }
+
+            std::set<std::pair<int, int> > fed;
+            std::set<string> strings;
+            bool twice = false;
+
+            for (const thUseParam &q : u.params)
+                if (q.isString)
+                    strings.insert(q.name);
+
+            for (const NodeGraph::Edge &e : in.edges())
+                twice = !fed.insert(std::make_pair(e.toBox, e.toPort)).second || twice;
+            for (const thUseNode &n : u.nodes)
+            {
+                const int b = in.boxByName(n.name);
+
+                for (const auto &a : n.args)
+                    if (b >= 0 && std::any_of(a.second.leaves.begin(), a.second.leaves.end(),
+                                              [&](const thUseLeaf &l) {
+                                                  return !l.isChan || strings.count(l.node) == 0; }))
+                    {
+                        int port = -1;
+
+                        for (size_t k = 0; k < in.boxes()[b].ports.size(); k++)
+                            if (in.boxes()[b].ports[k].isInput &&
+                                in.boxes()[b].ports[k].name == a.first)
+                                port = (int)k;
+                        if (!fed.count(std::make_pair(b, port)))
+                        { printf("FAIL  %s: inside %s, %s.%s (%s) is drawn unwired\n",
+                                 argv[f], u.name.c_str(), n.name.c_str(),
+                                 a.first.c_str(), a.second.text.c_str());
+                          problems++; }
+                    }
+            }
+            if (twice)
+            { printf("FAIL  %s: inside %s, two wires into one input\n", argv[f],
+                     u.name.c_str());
+              problems++; }
+            for (const NodeGraph::Box &b : in.boxes())
+                if (deeper.count(b.name))
+                { printf("FAIL  %s: inside %s, %s is drawn, an inner use's node\n",
+                         argv[f], u.name.c_str(), b.name.c_str());
+                  problems++; }
         }
 
         /* every wire attached at both ends, to ports facing the right way */

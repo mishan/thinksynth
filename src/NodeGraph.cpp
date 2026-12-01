@@ -2916,3 +2916,125 @@ void NodeGraph::setControlValue (int box, float value)
                 boxes_[i].params[k].hasValue = true;
             }
 }
+
+bool NodeGraph::buildInside (thSynthTree *tree, const string &path)
+{
+    boxes_.clear();
+    edges_.clear();
+    byName_.clear();
+
+    if (tree == NULL)
+        return false;
+
+    const thUseBox *u = NULL;
+
+    for (const thUseBox &x : tree->templateRecord().uses)
+        if (x.name == path)
+            u = &x;
+    if (u == NULL)
+        return false;
+
+    Box in, out;
+
+    in.name = "parameters";
+    out.name = "ports";
+    for (const thUseParam &q : u->params)
+    {
+        Param prm;
+
+        prm.name = q.name;
+        prm.kind = Param::TEXT;
+        prm.source = q.bound ? q.binding.text : q.knob.empty() ? "" : "@" + q.knob;
+        in.params.push_back(prm);
+        if (q.isString)
+            continue;
+
+        Port port;
+
+        port.name = q.name;
+        port.isInput = false;
+        port.x = port.y = 0;
+        in.ports.push_back(port);
+    }
+    boxes_.push_back(in);
+    boxes_.push_back(out);
+
+    for (const thUseNode &n : u->nodes)
+    {
+        const auto t = tree->nodes().find(n.name);
+
+        if (t == tree->nodes().end() || t->second == NULL)
+            continue;
+        boxes_.push_back(nodeBox(tree, t->second));
+        byName_[n.name] = (int)boxes_.size() - 1;
+    }
+    for (const thUseBox &x : tree->templateRecord().uses)
+        if (x.parent == path)
+        {
+            boxes_.push_back(useBox(tree, x));
+            byName_[x.name] = (int)boxes_.size() - 1;
+        }
+
+    /* A leaf as the template writes it: `@p' its parameter, `n->port' its
+       node or inner use, named here as written out. */
+    const Resolve resolve = [&](const thUseLeaf &l, string &port) {
+        port = l.isChan ? l.node : l.arg;
+        if (l.isChan)
+            return findPort(boxes_[0], l.node, false) < 0 ? -1 : 0;
+
+        const auto f = byName_.find(path + "." + l.node);
+
+        return f == byName_.end() ? -1 : f->second;
+    };
+
+    for (const thUseNode &n : u->nodes)
+    {
+        const auto b = byName_.find(n.name);
+
+        if (b == byName_.end())
+            continue;
+        for (const auto &a : n.args)
+        {
+            /* A string parameter has no port: its name is shown. */
+            string unused;
+            bool wired = false;
+
+            for (const thUseLeaf &l : a.second.leaves)
+                wired = wired || resolve(l, unused) >= 0;
+            if (!wired)
+                continue;
+            feedText(tree, n.name + "." + a.first, a.second, b->second, a.first, resolve);
+            for (Param &prm : boxes_[b->second].params)
+                if (prm.name == a.first)
+                {
+                    prm.kind = Param::POINTER;
+                    prm.source = a.second.text;
+                    prm.isExpr = !(a.second.leaves.size() == 1 &&
+                                   a.second.text == spelled(a.second.leaves[0]));
+                    prm.hasValue = false;
+                }
+        }
+    }
+    for (const thUseBox &x : tree->templateRecord().uses)
+    {
+        const auto b = byName_.find(x.name);
+
+        if (x.parent != path || b == byName_.end())
+            continue;
+        for (const thUseParam &q : x.params)
+            if (q.bound && !q.isString)
+                feedText(tree, x.name + "." + q.name, q.binding, b->second, q.name, resolve);
+            else if (!q.isString)
+            {
+                thUseLeaf knob;
+
+                knob.isChan = true;
+                knob.node = q.knob;
+                wireLeaf(knob, b->second, findPort(boxes_[b->second], q.name, true), resolve);
+            }
+    }
+    for (const thUsePort &p : u->ports)
+        feedText(tree, "ports." + p.name, p.reads, 1, p.name, resolve);
+
+    return true;
+}

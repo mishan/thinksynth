@@ -367,6 +367,14 @@ public:
        a delay line's ring buffer is not something anyone should be wiring. */
     bool build (thSynthTree *tree);
 
+    /* The view inside the use `path' (`player', `player.wind'): its
+       template's own nodes, real and named as written out; its inner uses
+       folded, as a patch's are; its parameters the outputs of a box named
+       `parameters', each labeled with what this use binds it to; its ports
+       the inputs of one named `ports'. Wired as the template writes it.
+       False if `path' names no use. */
+    bool buildInside (thSynthTree *tree, const string &path);
+
     /* Assigns layers, orders within layers, and pixel positions. */
     void layout (void);
 
