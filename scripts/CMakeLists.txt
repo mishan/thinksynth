@@ -1713,7 +1713,9 @@ set_tests_properties(dspcheck.dsp dspcheck.guard dspcheck.patch dsplevel dspbloc
 # The longest gates, started first. With no timing history -- which a fresh CI
 # runner never has -- `ctest -j' starts tests in declaration order, and these
 # started late are the whole tail of the run, worst under the sanitizers.
-set_tests_properties(${GENCHECK_PARTS} poolcheck editcheck PROPERTIES
+set_tests_properties(${GENCHECK_PARTS} poolcheck editcheck mutatecheck
+                     dspprobe statecheck templatecheck templatecheck.fuzz
+                     dspsweep PROPERTIES
                      COST 1000)
 
 # The two harnesses that build real widgets need LeakSanitizer told which

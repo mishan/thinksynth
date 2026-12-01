@@ -482,10 +482,11 @@ jobs:
   # not six. And this one, the longest job there is: waiting made it the
   # last to finish by five minutes.
   #
-  # Sharded three ways because its tests take twice its build: six
-  # of them are two thirds of the test time under the sanitizers, so they
-  # are split two shards' worth by what they took, and every other test,
-  # a new one included, is the third shard's.
+  # Sharded three ways because its tests take twice its build: eight
+  # of them are most of the test time under the sanitizers, so they are
+  # split two shards' worth by what they took, and every other test, a new
+  # one included, is the third shard's. editorcheck runs alone (RUN_SERIAL),
+  # so it goes where the fewest tests wait on it.
   asan:
     name: linux asan + ubsan (${{ matrix.shard }})
     timeout-minutes: 50
@@ -516,10 +517,10 @@ jobs:
         include:
           - shard: flock, edit, dspwrite
             tests: -R '^(flockcheck|editcheck|dspwrite\.[0-3])$'
-          - shard: pool, gencheck
-            tests: -R '^(poolcheck|gencheck\.rest|gencheck\.presets)$'
+          - shard: pool, gencheck, editor
+            tests: -R '^(poolcheck|gencheck\.rest|gencheck\.presets|editorcheck|mutatecheck)$'
           - shard: the rest
-            tests: -E '^(flockcheck|editcheck|dspwrite\.[0-3]|poolcheck|gencheck\.rest|gencheck\.presets)$'
+            tests: -E '^(flockcheck|editcheck|dspwrite\.[0-3]|poolcheck|gencheck\.rest|gencheck\.presets|editorcheck|mutatecheck)$'
 
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
