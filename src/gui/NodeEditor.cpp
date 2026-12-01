@@ -1489,8 +1489,9 @@ bool NodeEditor::deletable (const NodeGraph::Box &b)
 static void later (std::function<void ()> run);
 
 /* The use `path' opened, read-only, or the patch for "" or a path that
-   names no use now. */
-void NodeEditor::showInside (const string &path)
+   names no use now. By value: a caller's may be a box's name in the view
+   this rebuilds. */
+void NodeEditor::showInside (string path)
 {
     if (path.empty() || tree_ == NULL || !insideGraph_.buildInside(tree_, path))
     {

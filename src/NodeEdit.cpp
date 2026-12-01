@@ -1976,6 +1976,29 @@ static bool useParam (const string &source, const string &node,
     return false;
 }
 
+/* The unit the knob `knob' is declared in, `@knob = 5 ms;' in the patch
+   or its template: "" for none, or if the file does not expand. */
+static string knobUnits (const string &source, const string &knob)
+{
+    vector<thLexToken> t;
+    thLexToken bad;
+    string why, rhs;
+
+    if (!thLexString(source, t) || !thExpandTemplates(t, why, bad))
+        return "";
+    for (size_t i = 0; i + 3 < t.size(); i++)
+        if ((i == 0 || t[i - 1].text == ";" || t[i - 1].text == "}") &&
+            t[i].kind == thLexToken::PUNCT && t[i].text == "@" &&
+            t[i + 1].text == knob && t[i + 2].text == "=")
+        {
+            for (size_t k = i + 3; k < t.size() && t[k].text != ";"; k++)
+                rhs += t[k].text + " ";
+            break;
+        }
+
+    return NodeEdit::unitsOf(trim(rhs));
+}
+
 /* Removes the statement `arg = ...;' from the block, and its line with it
    when nothing else is written there. */
 static bool dropAssign (vector<string> &lines, size_t open, size_t close,
@@ -2553,7 +2576,7 @@ NodeEdit::Result NodeEdit::Text::setBound (string &source, const string &node,
 
     string text;
 
-    if (bound && !formatWithUnits(value, "", text))
+    if (bound && !formatWithUnits(value, knobUnits(source, q.knob), text))
     {
         why = "cannot write that value in a .dsp";
         return UNWRITABLE;

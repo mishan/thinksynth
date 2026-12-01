@@ -364,6 +364,7 @@ public:
 
     /* Each use, and each use inside one, as an editor draws them. */
     void records (vector<thUseBox> &out);
+    long recordCount (void) const;     /* what records() would write */
 
     /* Each arg outside a use reading a use's port, as written. */
     const vector<thPortRead> &portReads (void) const { return reads_; }
@@ -574,7 +575,10 @@ Expander::readTemplate (size_t b, size_t e)
                 inner.naming(named_, who_);
             if (!inner.run(flat))
                 return false;
-            budget_ -= (long)flat.size();
+            /* Each record of a use inside counts as a token: a template
+               with no nodes writes out nothing, yet two uses of one at each
+               level double the records kept. */
+            budget_ -= (long)flat.size() + inner.recordCount();
             if (flat.size() > TH_TEMPLATE_TOKENS || budget_ < 0)
                 return fail(name, "template " + quote(t.name) + " written out is "
                             "more than the " + std::to_string(TH_TEMPLATE_TOKENS) +
@@ -1586,6 +1590,10 @@ Expander::readsOfPorts (size_t b, size_t e)
             r.node = in_[b + 1].text;
             r.arg = in_[s].text;
             r.reads = textOf(expr);
+            /* The arg's last line is the one that counts. */
+            reads_.erase(std::remove_if(reads_.begin(), reads_.end(), [&](const thPortRead &o) {
+                             return o.node == r.node && o.arg == r.arg; }),
+                         reads_.end());
             for (const thUseLeaf &l : r.reads.leaves)
                 if (!l.isChan && uses_.count(l.node))
                 {
@@ -1597,6 +1605,17 @@ Expander::readsOfPorts (size_t b, size_t e)
             break;
         s = end + 1;
     }
+}
+
+long
+Expander::recordCount (void) const
+{
+    long n = 0;
+
+    for (const string &name : useOrder_)
+        n += 1 + (long)uses_.at(name).t->uses.size();
+
+    return n;
 }
 
 void

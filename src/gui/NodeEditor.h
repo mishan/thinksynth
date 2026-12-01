@@ -142,7 +142,7 @@ protected:
     void onBound (string node, string arg, bool here, double value);
 
     /* Inside a use, read-only: `inside_' its path, "" at the patch. */
-    void showInside (const string &path);
+    void showInside (string path);
     void onUseOpened (int box);
     void goBack (void);
     void fillPathBar (void);
