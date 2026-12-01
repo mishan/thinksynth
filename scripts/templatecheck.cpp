@@ -3635,6 +3635,42 @@ bindHere (void)
            "a wire into a use's required parameter cut leaves 0", "\n" + text);
 }
 
+/* A use deleted takes with it the patch's lines for a knob it left
+   unbound, unless another use leaves it so too or the patch reads it. */
+static void
+deleteKnobs (void)
+{
+    const string base = string("name \"e\";\n") + VOICE + LFO + EDITED;
+    const auto with = [&] (const string &line) {
+        string s = base;
+        return s.insert(s.find("node g math::mul"), line + "\n");
+    };
+    const struct {
+        const char *what;
+        string from;
+        bool kept;
+    } rows[] = {
+        { "only it", base, false },
+        { "another use leaving it unbound too",
+          with("node v2 voice { note = 60; trigger = 0; };"), true },
+        { "the patch reading it", with("node k math::mul { in0 = @attack; };"), true },
+    };
+
+    for (const auto &r : rows)
+    {
+        string text = r.from, why;
+        int removed = 0;
+        const NodeEdit::Result got = NodeEdit::Text::removeNode(text, "v", removed, why);
+        const bool gone = text.find("node v voice") == string::npos;
+        const bool kept = text.find("@attack = 50 ms;\n@attack.label = \"Atk\";\n") != string::npos;
+
+        report(got == NodeEdit::OK && gone && kept == r.kept &&
+                   text.find("node g math::mul { in0 = 0;") != string::npos,
+               string("a use deleted, its knob's lines ") + (r.kept ? "kept: " : "with it: ") + r.what,
+               why + "\n" + text);
+    }
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -3944,6 +3980,7 @@ main (int argc, char *argv[])
         nestedHeadings(plugins);
         useRecords();
         bindHere();
+        deleteKnobs();
         originsOnce();
         arrayEditsSayOnly(plugins);
     }

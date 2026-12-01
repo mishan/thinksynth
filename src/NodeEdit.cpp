@@ -2908,17 +2908,61 @@ NodeEdit::Result NodeEdit::Text::addNode (string &source, const string &node,
     return OK;
 }
 
+static NodeEdit::Result removeBlock (string &source, const string &node,
+                                     int &removed, string &why);
+
+/* The knobs the use `node' leaves unbound, its inner uses' too. */
+static std::set<string> knobsOf (const string &source, const string &node)
+{
+    vector<thLexToken> t;
+    thTemplateRecord record;
+    thLexToken bad;
+    string why;
+    std::set<string> out;
+
+    if (!templated(source) || !thLexString(source, t) ||
+        !thExpandTemplates(t, why, bad, record))
+        return out;
+    for (const thUseBox &u : record.uses)
+        if (u.name == node || u.name.compare(0, node.size() + 1, node + ".") == 0)
+            for (const thUseParam &q : u.params)
+                if (!q.knob.empty())
+                    out.insert(q.knob);
+
+    return out;
+}
+
 NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
                                        int &removed, string &why)
 {
-    IN_TEMPLATE_SCOPE(removeNode(source, node, removed, why));
+    const std::set<string> knobs = knobsOf(source, node);
+    const Result r = removeBlock(source, node, removed, why);
+
+    /* A knob nothing reads now -- no use left unbinding it, no read in the
+       patch -- goes with the use that made it the patch's. */
+    for (const string &k : knobs)
+    {
+        string work = source, unused;
+        int reads = 0;
+
+        if (r == OK && removeControl(work, k, reads, unused) == OK && reads == 0)
+            source = work;
+    }
+
+    return r;
+}
+
+static NodeEdit::Result removeBlock (string &source, const string &node,
+                                     int &removed, string &why)
+{
+    IN_TEMPLATE_SCOPE(removeBlock(source, node, removed, why));
     why.clear();
     removed = 0;
 
     if (node.empty())
     {
         why = "no node named";
-        return REFUSED;
+        return NodeEdit::REFUSED;
     }
 
     vector<string> lines;
@@ -2932,7 +2976,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
     if (!findNodeBlock(lines, node, open, close, &element))
     {
         why = "no `node " + node + "' block in the file";
-        return NO_NODE;
+        return NodeEdit::NO_NODE;
     }
 
     /* One element of an array is the block that makes every element:
@@ -2941,7 +2985,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
     {
         why = "`" + node + "' is one element of an array; edit the "
               "array's block in the text";
-        return REFUSED;
+        return NodeEdit::REFUSED;
     }
 
     /* Anything reading from it has to stop, or the file loads with
@@ -3030,7 +3074,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
 
     source = joinLines(lines, endsWithNewline);
 
-    return OK;
+    return NodeEdit::OK;
 }
 
 /* Found as the parser finds it: outside every brace, comment and string, a
