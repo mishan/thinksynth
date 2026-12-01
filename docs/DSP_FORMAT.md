@@ -258,7 +258,11 @@ use "breath";
 `dsp/templates/breath.dspt` is a player's breath -- an envelope, a tongued
 start and a late vibrato that moves the breath with the pitch -- and the
 tail a bore rings on with; the flute, clarinet and sax patches use the
-library directly.
+library directly. `dsp/templates/perc.dspt` is the parts of a synthesized
+drum: `sweptSine`, a sine falling to its pitch (`drop`, `sweep`);
+`noiseBurst`, a few milliseconds of noise; and `driveAmp`, saturation into
+a decaying envelope (`decay`, `drive`). `dsp/templates/drum808.dspt` builds
+`tunedDrum` on them, the 808's kick, toms and congas.
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,

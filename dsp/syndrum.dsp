@@ -26,29 +26,23 @@
 # the original than a straight line would be: the analog envelope was an
 # RC curve, and the ear hears the difference as the drum arriving rather
 # than sliding.
+#
+# The head and the amp are the percussion library's
+# (dsp/templates/perc.dspt): sweptSine and driveAmp.
 
 name "Syndrum";
 author "Misha Nasledov";
 description "A sine falling an octave over a fifth of a second, with hiss: the Simmons tom.";
 category "Drums";
 
-    @drop = 1;
-    @drop.widget = 1;
-    @drop.min = 0;
-    @drop.max = 3;
-    @drop.label = "Pitch Drop";
+use "perc";
 
+    @drop = 1;
+    @drop.max = 3;
     @sweep = 190 ms;
-    @sweep.widget = 1;
     @sweep.min = 5ms;
     @sweep.max = 1500ms;
-    @sweep.label = "Sweep";
-
     @decay = 480 ms;
-    @decay.widget = 1;
-    @decay.min = 30ms;
-    @decay.max = 3000ms;
-    @decay.label = "Decay";
 
     # The hiss under the tone. It decays with the drum rather than on
     # its own envelope, which is what makes it sound like part of the
@@ -72,31 +66,20 @@ category "Drums";
     @click.label = "Click";
 
     @drive = 1.4;
-    @drive.widget = 1;
-    @drive.min = 1;
     @drive.max = 5;
-    @drive.label = "Drive";
 
 node ionode {
     channels = 2;
-    out0 = out->out;
-    out1 = out->out;
-    play = env->play;
+    out0 = amp->out;
+    out1 = amp->out;
+    play = amp->play;
 };
 
 node freq misc::midi2freq {
     note = ionode->note;
 };
 
-node penv env::ad {
-    a = 0;
-    d = @sweep;
-};
-
-node body osc::simple {
-    freq = freq->out * (1 + @drop * penv->out);
-    waveform = 0;
-};
+node body sweptSine { pitch = freq->out; };
 
 node noise osc::noise {
     color = 0;
@@ -116,21 +99,11 @@ node cenv env::ad {
     d = 2 ms;
 };
 
-node env env::ad {
-    a = 0.3 ms;
-    d = @decay;
-    p = ionode->velocity;
-};
-
-node sum dist::saturate {
-    in = body->out * 0.8 + hiss->out_high * @noise * 0.7 +
-         hiss->out_high * cenv->out * @click;
-    factor = @drive;
-};
-
-node out mixer::mul {
-    in0 = sum->out;
-    in1 = env->out;
+node amp driveAmp {
+    input = body->out * 0.8 + hiss->out_high * @noise * 0.7 +
+            hiss->out_high * cenv->out * @click;
+    velocity = ionode->velocity;
+    attack = 0.3 ms;
 };
 
 io ionode;

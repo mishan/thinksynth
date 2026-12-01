@@ -21,95 +21,44 @@
 #
 # Note number for the tuning, same as the tom: play D3, B3 and F#4 on
 # one channel for the three the original had.
+#
+# The drum is the drum808 library's tunedDrum (dsp/templates/drum808.dspt).
 
 name "Conga 808";
 author "Misha Nasledov";
 description "The 808 tom circuit tuned up and cut short: the congas.";
 category "Drums";
 
+use "drum808";
+
     @drop = 0.08;
-    @drop.widget = 1;
-    @drop.min = 0;
-    @drop.max = 2;
-    @drop.label = "Pitch Drop";
-
     @sweep = 14 ms;
-    @sweep.widget = 1;
-    @sweep.min = 1ms;
-    @sweep.max = 300ms;
-    @sweep.label = "Sweep";
-
     @decay = 95 ms;
-    @decay.widget = 1;
     @decay.min = 20ms;
     @decay.max = 1500ms;
-    @decay.label = "Decay";
-
     @click = 0.15;
-    @click.widget = 1;
-    @click.min = 0;
-    @click.max = 1;
     @click.label = "Slap";
-
     @drive = 1.4;
-    @drive.widget = 1;
-    @drive.min = 1;
-    @drive.max = 4;
-    @drive.label = "Drive";
 
 node ionode {
     channels = 2;
-    out0 = out->out;
-    out1 = out->out;
-    play = env->play;
+    out0 = drum->out;
+    out1 = drum->out;
+    play = drum->play;
 };
 
 node freq misc::midi2freq {
     note = ionode->note;
 };
 
-node penv env::ad {
-    a = 0;
-    d = @sweep;
-};
-
-node body osc::simple {
-    freq = freq->out * (1 + @drop * penv->out);
-    waveform = 0;
-};
-
-node cenv env::ad {
-    a = 0;
-    d = 1.5 ms;
-};
-
-node noise osc::noise {
-    color = 0;
-    amp = 1;
-};
-
-# Higher than the tom's beater: a hand on a skin is a slap and not a
-# knock, and what is left of it above three kilohertz is all of it.
-node tick filt::svf {
-    in = noise->out * cenv->out;
-    cutoff = 3000;
-    res = 0.2;
-};
-
-node env env::ad {
-    a = 0.3 ms;
-    d = @decay;
-    p = ionode->velocity;
-};
-
-node sum dist::saturate {
-    in = body->out * 0.9 + tick->out_high * @click;
-    factor = @drive;
-};
-
-node out mixer::mul {
-    in0 = sum->out;
-    in1 = env->out;
+# The click higher than the tom's beater: a hand on a skin is a slap and
+# not a knock, and what is left of it above three kilohertz is all of it.
+node drum tunedDrum {
+    pitch = freq->out;
+    velocity = ionode->velocity;
+    attack = 0.3 ms;
+    length = 1.5 ms;
+    corner = 3000;
 };
 
 io ionode;

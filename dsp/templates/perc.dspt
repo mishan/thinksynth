@@ -1,0 +1,82 @@
+# Percussion -- the parts of a synthesized drum: a sine whose pitch falls
+# as the head slackens, a burst of noise for the beater, and the drive and
+# envelope the sum is played through.
+#
+#   use "perc";
+#   node body sweptSine { pitch = @tune; };
+#   node click noiseBurst { length = 2 ms; };
+#   node amp driveAmp { input = body->out + click->out * @click;
+#                       velocity = ionode->velocity; attack = 0.5 ms; };
+#   node ionode { ...; out0 = amp->out; play = amp->play; };
+#
+# Nothing here sustains: a drum is over when its envelope says so.
+
+template sweptSine {
+    description "A sine that starts Pitch Drop above its pitch, as a ratio, and falls to it over Sweep: a struck head.";
+    tags "drum, sine, pitch envelope, percussion";
+
+    @pitch;
+    @pitch.description = "Where the sine settles, Hz";
+
+    @drop = 0.25;
+    @drop.widget = 1;
+    @drop.min = 0;
+    @drop.max = 2;
+    @drop.label = "Pitch Drop";
+
+    @sweep = 28 ms;
+    @sweep.widget = 1;
+    @sweep.min = 1ms;
+    @sweep.max = 300ms;
+    @sweep.label = "Sweep";
+
+    node penv env::ad { a = 0; d = @sweep; };
+    node osc osc::simple {
+        freq = @pitch * (1 + @drop * penv->out);
+        waveform = 0;
+    };
+
+    port out = osc->out;
+};
+
+template noiseBurst {
+    description "White noise under an envelope a few milliseconds long: a beater, a stick, a trigger leaking through.";
+    tags "drum, noise, click, percussion";
+
+    @length;
+    @length.description = "How long the burst lasts";
+
+    node env env::ad { a = 0; d = @length; };
+    node noise osc::noise { color = 0; amp = 1; };
+
+    port out = noise->out * env->out;
+};
+
+template driveAmp {
+    description "A saturator Drive pushes, into an envelope that rises over the attack and falls over Decay to nothing, velocity its peak.";
+    tags "drum, amplifier, saturation, percussion";
+
+    @input;
+    @velocity;
+    @attack;
+    @attack.description = "How long the envelope takes to rise";
+
+    @decay = 420 ms;
+    @decay.widget = 1;
+    @decay.min = 30ms;
+    @decay.max = 3000ms;
+    @decay.label = "Decay";
+
+    @drive = 1.2;
+    @drive.widget = 1;
+    @drive.min = 1;
+    @drive.max = 4;
+    @drive.label = "Drive";
+
+    node env env::ad { a = @attack; d = @decay; p = @velocity; };
+    node sum dist::saturate { in = @input; factor = @drive; };
+    node vca mixer::mul { in0 = sum->out; in1 = env->out; };
+
+    port out = vca->out;
+    port play = env->play;
+};

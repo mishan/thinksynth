@@ -9,11 +9,16 @@
 #
 # Both envelopes are env::ad: a drum has nothing to sustain. The note
 # ends when the longer one ends, which is the amp's.
+#
+# The click and the amp are the percussion library's
+# (dsp/templates/perc.dspt): noiseBurst and driveAmp.
 
 name "Kick 909";
 author "Misha Nasledov";
 description "A falling sine with a noise click and saturation: the dance-floor kick.";
 category "Drums";
+
+use "perc";
 
     @pitch = 190;
     @pitch.widget = 1;
@@ -34,10 +39,7 @@ category "Drums";
     @sweep.label = "Sweep";
 
     @decay = 380 ms;
-    @decay.widget = 1;
     @decay.min = 20ms;
-    @decay.max = 3000ms;
-    @decay.label = "Decay";
 
     @click = 0.5;
     @click.widget = 1;
@@ -46,16 +48,13 @@ category "Drums";
     @click.label = "Click";
 
     @drive = 2.4;
-    @drive.widget = 1;
-    @drive.min = 1;
     @drive.max = 8;
-    @drive.label = "Drive";
 
 node ionode {
     channels = 2;
-    out0 = out->out;
-    out1 = out->out;
-    play = env->play;
+    out0 = amp->out;
+    out1 = amp->out;
+    play = amp->play;
 };
 
 # The pitch envelope, 1 at the hit and 0 after `Sweep'.
@@ -70,30 +69,12 @@ node body osc::simple {
 };
 
 # The beater: two milliseconds of white noise.
-node cenv env::ad {
-    a = 0;
-    d = 2 ms;
-};
+node click noiseBurst { length = 2 ms; };
 
-node noise osc::noise {
-    color = 0;
-    amp = 1;
-};
-
-node env env::ad {
-    a = 0.5 ms;
-    d = @decay;
-    p = ionode->velocity;
-};
-
-node sum dist::saturate {
-    in = body->out + noise->out * cenv->out * @click;
-    factor = @drive;
-};
-
-node out mixer::mul {
-    in0 = sum->out;
-    in1 = env->out;
+node amp driveAmp {
+    input = body->out + click->out * @click;
+    velocity = ionode->velocity;
+    attack = 0.5 ms;
 };
 
 io ionode;
