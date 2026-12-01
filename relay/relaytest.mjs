@@ -2975,8 +2975,10 @@ async function roomsBounded ()
 
     /* A seeded room is charged for what it was seeded with; one made and
        seeded and then refused for it is one of its client's new rooms. */
+    /* Room for one room of sunrise.gen (about 200 KB charged) and not
+       two. */
     const w = await relay({ port: 0, host: '127.0.0.1', tree,
-                            roomsMaxBytes: 200 * 1024,
+                            roomsMaxBytes: 300 * 1024,
                             roomLimits: [{ burst: 3, refillMs: 60000 },
                                          null, null] });
 
