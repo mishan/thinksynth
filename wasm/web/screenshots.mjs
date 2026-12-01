@@ -18,7 +18,7 @@
  */
 
 /*
- * screenshots.mjs -- the browser pictures the README shows.
+ * screenshots.mjs -- the browser pictures the README and docs show.
  *
  *   node screenshots.mjs [BUILD_DIR] [OUT_DIR]
  *

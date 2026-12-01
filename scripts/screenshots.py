@@ -7,7 +7,7 @@
 # Free Software Foundation; either version 2 of the License, or (at your
 # option) any later version.
 
-"""screenshots.py -- the desktop pictures the README shows.
+"""screenshots.py -- the desktop pictures the README and docs show.
 
     scripts/screenshots.py [BUILD_DIR] [OUT_DIR]
 
