@@ -1945,6 +1945,44 @@ static int elementIndex (const string &node)
 
 /* ---- the edits --------------------------------------------------------- */
 
+/* True if the block at `open' is a use of a template, `node v TEMPLATE {',
+   that leaves `arg' unbound: the parameter is then a knob, which binding,
+   wiring or setting it here would quietly stop being. Its reason in `why'. */
+static bool knobOfUse (const vector<string> &lines, size_t open, size_t close,
+                       const string &node, const string &arg, string &why)
+{
+    const string head = codeOf(lines[open]);
+    string::size_type k = head.find("node");
+
+    if (k == string::npos)
+        return false;
+    for (int word = 0; word < 2; word++)
+    {
+        k = head.find_first_not_of(" \t", head.find_first_of(" \t", k));
+        if (k == string::npos)
+            return false;
+    }
+    const string::size_type type = k;
+
+    while (k < head.size() && isWordChar(head[k]))
+        k++;
+
+    /* The io node, `node ionode {', has no type at all. */
+    const string::size_type after = head.find_first_not_of(" \t", k);
+
+    if (k == type || (after != string::npos && head.compare(after, 2, "::") == 0))
+        return false;
+
+    size_t line = 0, last = 0;
+    string::size_type from = 0, to = 0;
+
+    if (findAssign(lines, open, close, arg, line, from, last, to))
+        return false;
+    why = "`" + node + "." + arg + "' is left unbound, so it is a knob; set the "
+          "knob, or bind it in the text";
+    return true;
+}
+
 /* Why writtenPerChannel refused `arg'. */
 static string perChannelWhy (const string &arg)
 {
@@ -2086,6 +2124,8 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
         why = perChannelWhy(arg);
         return REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;
@@ -2238,6 +2278,8 @@ static NodeEdit::Result bindArg (string &source, const string &node,
         why = perChannelWhy(arg);
         return NodeEdit::REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return NodeEdit::REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;
@@ -2364,6 +2406,8 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
         why = perChannelWhy(arg);
         return REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;

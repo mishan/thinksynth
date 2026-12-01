@@ -483,6 +483,24 @@ static bool readValue (thSynth &synth, const string &path, const string &node,
             ok = true;
         }
     }
+    else
+    {
+        /* A use of a template has no node of its own: its binding, as the
+           graph reads it from what the expander kept. */
+        NodeGraph g;
+
+        g.build(tree);
+
+        const int b = g.boxByName(node);
+
+        if (b >= 0 && g.boxes()[b].isUse)
+            for (const NodeGraph::Param &p : g.boxes()[b].params)
+                if (p.name == arg && p.kind == NodeGraph::Param::VALUE && p.hasValue)
+                {
+                    out = p.value;
+                    ok = true;
+                }
+    }
 
     delete tree;
 
@@ -1383,6 +1401,14 @@ int main (int argc, char **argv)
             const string port = fb.ports[ed.fromPort].name;
 
             if (NodeEdit::Text::shared(original, tb.name, arg))
+                continue;
+
+            /* A use's knob: never wired or cut from here (NodeEdit refuses). */
+            bool knob = false;
+
+            for (const NodeGraph::Param &q : tb.params)
+                knob = knob || (q.name == arg && q.knob);
+            if (knob)
                 continue;
 
             if (!spit(tmp, original))

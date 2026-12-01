@@ -54,6 +54,10 @@ public:
     struct Port {
         string name;
         bool isInput;
+        /* A use's output: the node and port it is written out as, where it
+           is a wire -- what a probe on it taps. Empty for one that is
+           arithmetic, written out at every read: shown, not tapped. */
+        string tapNode, tapPort;
         /* Offset from the box's top-left, filled in by layout(). */
         double x, y;
     };
@@ -129,10 +133,15 @@ public:
            its own; a chanarg has the channel's, which is worth showing. */
         bool hasValue;
 
+        /* A use's parameter it leaves unbound: the knob `source' names, set
+           as a knob is and never wired or bound from here. */
+        bool knob;
+
         Param (void) : kind(VALUE), value(0), min(0), max(0), step(0),
                        hasRange(false), rangeMin(0), rangeMax(0),
                        isExpr(false),
-                       isPort(false), isOutput(false), hasValue(false) { }
+                       isPort(false), isOutput(false), hasValue(false),
+                       knob(false) { }
     };
 
     struct Box {
@@ -303,6 +312,16 @@ public:
         string exprNode;    /* the node whose arg it feeds        */
         string exprArg;
 
+        /* A use of a template, drawn as one box (thUseBox, the expander's
+           record of it). Its inputs are the template's numeric parameters
+           and its outputs its ports; the nodes written out for it are not
+           drawn, and a wire into or out of one is drawn to or from this
+           box, as the file spells it. Its params are its bindings: a
+           number, a wire, a control, arithmetic, or, left unbound, the
+           knob it is. */
+        bool isUse;
+        string useTempl;
+
         /* The synthesised node whose `out' this box's output really is --
            the last of the chain the desugar built. The box name is the
            stable one and is what a `# @probe' line holds; this is what the
@@ -316,7 +335,7 @@ public:
                      ctlValue(0), ctlMin(0), ctlMax(1), ctlStep(0),
                      groupHead(false),
                      attachedTo(-1), attachSlot(0), attachH(0),
-                     isProbe(false), isExpr(false) { }
+                     isProbe(false), isExpr(false), isUse(false) { }
     };
 
     struct Edge {

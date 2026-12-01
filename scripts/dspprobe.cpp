@@ -235,6 +235,7 @@ struct PortRef
     string arm;     /* what a probe is armed on  */
     string ref;     /* what the note's tree calls it */
     string port;
+    string refPort; /* and its port there */
 };
 
 /* Every output port the graph model has, which is what a probe is for. Uses
@@ -254,11 +255,18 @@ void outputPorts (const NodeGraph &g, vector<PortRef> &out)
             if (bx.ports[p].isInput)
                 continue;
 
+            /* A use's port that is arithmetic, or a binding's arithmetic,
+               has no one point to tap (NodeGraph::tapAt). */
+            if ((bx.isUse && bx.ports[p].tapNode.empty()) ||
+                (bx.isExpr && bx.exprOutNode.empty()))
+                continue;
+
             PortRef r;
 
             r.arm = bx.name;
-            r.ref = bx.isExpr ? bx.exprOutNode : bx.name;
+            r.ref = bx.isExpr ? bx.exprOutNode : bx.isUse ? bx.ports[p].tapNode : bx.name;
             r.port = bx.ports[p].name;
+            r.refPort = bx.isUse ? bx.ports[p].tapPort : r.port;
 
             out.push_back(r);
         }
@@ -403,7 +411,7 @@ Result checkFile (const string &pluginPath, const char *file, int windows,
                 break;
             }
 
-            referenceSum(synth, 0, ports[p].ref, ports[p].port, windowlen,
+            referenceSum(synth, 0, ports[p].ref, ports[p].refPort, windowlen,
                          reference);
 
             /* The tap is a window behind: it published what was computed
@@ -531,8 +539,11 @@ HoverResult checkHover (const string &pluginPath, const char *file,
                 if (!g.tapAt((int)b, (int)k, t.arm, t.port))
                     continue;
 
-                t.ref = g.boxes()[b].isExpr ? g.boxes()[b].exprOutNode
-                                            : t.arm;
+                const NodeGraph::Box &bx = g.boxes()[b];
+
+                t.ref = bx.isExpr ? bx.exprOutNode
+                      : bx.isUse ? bx.ports[k].tapNode : t.arm;
+                t.refPort = bx.isUse ? bx.ports[k].tapPort : t.port;
                 taps.push_back(t);
             }
         }
@@ -603,7 +614,7 @@ HoverResult checkHover (const string &pluginPath, const char *file,
         {
             thMidiNote *note = c->getNote(NOTES[n]);
             thNode *nd = note ? note->synthTree()->findNode(t.ref) : NULL;
-            const thArg *a = nd ? nd->getArg(t.port) : NULL;
+            const thArg *a = nd ? nd->getArg(t.refPort) : NULL;
 
             if (a == NULL)
                 continue;
