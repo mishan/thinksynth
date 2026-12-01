@@ -42,6 +42,7 @@
 #include "NodePalette.h"
 #include "../NodeCatalog.h"
 #include "NodeEditor.h"
+#include "thTemplates.h"
 
 #include "thUtil.h"
 #include "Dialogs.h"
@@ -222,7 +223,14 @@ NodeEditor::NodeEditor (thSynth *synth)
 
     /* The list under the canvas, when it is asked for. A group, since
        GTK's own role for a paned, generic, takes no name. */
-    graphSplit_.set_start_child(scroller_);
+    canvasBox_.append(pathBar_);
+    canvasBox_.append(scroller_);
+    scroller_.set_vexpand(true);
+    pathBar_.set_spacing(6);
+    pathBar_.set_visible(false);
+    pathBar_.property_accessible_role() = Gtk::Accessible::Role::GROUP;
+    nameAs(pathBar_, "Where you are");
+    graphSplit_.set_start_child(canvasBox_);
     graphSplit_.set_resize_start_child(true);
     graphSplit_.set_shrink_start_child(false);
     graphSplit_.set_end_child(outlineScroll_);
@@ -393,6 +401,22 @@ NodeEditor::NodeEditor (thSynth *synth)
 
     canvas_.signal_selected().connect(
         sigc::mem_fun(*this, &NodeEditor::onSelected));
+    canvas_.signal_use_opened().connect(
+        sigc::mem_fun(*this, &NodeEditor::onUseOpened));
+    {
+        /* Escape the canvas left alone, nothing being held: up a level. */
+        Glib::RefPtr<Gtk::EventControllerKey> keys =
+            Gtk::EventControllerKey::create();
+
+        keys->signal_key_pressed().connect(
+            [this] (guint keyval, guint, Gdk::ModifierType) {
+                if (keyval != GDK_KEY_Escape || !looking())
+                    return false;
+                goBack();
+                return true;
+            }, false);
+        add_controller(keys);
+    }
 
     canvas_.signal_selection().connect(
         sigc::mem_fun(*this, &NodeEditor::onSelectionChanged));
@@ -417,6 +441,8 @@ NodeEditor::NodeEditor (thSynth *synth)
         sigc::mem_fun(*this, &NodeEditor::onRenamed));
     params_.signal_expression_edited().connect(
         sigc::mem_fun(*this, &NodeEditor::onExpressionEdited));
+    params_.signal_bound().connect(
+        sigc::mem_fun(*this, &NodeEditor::onBound));
     params_.setText(&text_);
 
     canvas_.set_has_tooltip(true);
@@ -923,9 +949,13 @@ bool NodeEditor::open (const string &filename, int chan)
 
     disarmAllProbes();
 
+    /* Another file opens at its patch, whatever use this one was inside. */
+    const string prevInside = inside_;
+
     text_ = text;
     source_ = filename;
     channel_ = chan;
+    inside_.clear();
 
     if (!reload())
     {
@@ -933,6 +963,7 @@ bool NodeEditor::open (const string &filename, int chan)
         source_ = prevSource;
         channel_ = prevChannel;
         inlineSave_ = prevSave;
+        inside_ = prevInside;
 
         probes_ = armed;
         reapplyProbes();
@@ -940,6 +971,8 @@ bool NodeEditor::open (const string &filename, int chan)
         return false;
     }
 
+    if (!prevInside.empty())
+        showInside("");
     saved_ = text_;
     history_.clear();
     settle();
@@ -1011,6 +1044,8 @@ bool NodeEditor::reload (const NodeLayout::PosMap *carry)
             ctlText_[b.ctlArg] = b.ctlValue;
 
     canvas_.setGraph(&graph_);
+    if (looking())
+        showInside(inside_);
 
     /* Probes recorded in the file, the first time it is read.
      *
@@ -1062,7 +1097,7 @@ bool NodeEditor::reload (const NodeLayout::PosMap *carry)
        which is a way of not fixing it. Fit is a button for when an overview
        is what you want. */
     params_.setBox(NULL, -1);
-    palette_.setSensitive(true);
+    palette_.setSensitive(!looking());
     deleteBtn_.set_sensitive(false);
     updateDirty();
 
@@ -1087,6 +1122,9 @@ bool NodeEditor::reload (const NodeLayout::PosMap *carry)
 
 void NodeEditor::onArrange (void)
 {
+    if (looking())
+        return;
+
     if (tree_ == NULL)
         return;
 
@@ -1222,6 +1260,9 @@ void NodeEditor::onRevert (void)
 
 void NodeEditor::onBoxMoved (int box)
 {
+    if (looking())
+        return;
+
     Gesture gesture(*this, "move " + graph_.boxes()[box].name);
 
     writeLayout();
@@ -1230,6 +1271,9 @@ void NodeEditor::onBoxMoved (int box)
 /* Presses moving the same boxes, each soon after the last, are one step. */
 void NodeEditor::onNudged (int box)
 {
+    if (looking())
+        return;
+
     string which;
 
     for (int b : canvas_.selection())
@@ -1250,6 +1294,9 @@ NodeParamsView::Header NodeEditor::header (void) const
 
 void NodeEditor::onHeaderEdited (string field, string value)
 {
+    if (looking())
+        return;
+
     if (source_.empty())
         return;
 
@@ -1275,6 +1322,9 @@ void NodeEditor::onHeaderEdited (string field, string value)
 
 bool NodeEditor::rename (int box, const string &to)
 {
+    if (looking())
+        return false;
+
     if (source_.empty() || box < 0 || box >= (int)graph_.boxes().size())
         return false;
 
@@ -1362,6 +1412,9 @@ bool NodeEditor::rename (int box, const string &to)
 
 void NodeEditor::onExpressionEdited (string node, string arg, string text)
 {
+    if (looking())
+        return;
+
     if (source_.empty())
         return;
 
@@ -1397,6 +1450,21 @@ void NodeEditor::onExpressionEdited (string node, string arg, string text)
     params_.setBox(&graph_, canvas_.selected());
 }
 
+void NodeEditor::onBound (string node, string arg, bool here, double value)
+{
+    if (looking())
+        return;
+
+    const string what = node + "." + arg;
+    Gesture gesture(*this, (here ? "set " : "give back ") + what);
+
+    if (!rewire([&] (string &text, string &why)
+            { return NodeEdit::Text::setBound(text, node, arg, here, value, why); },
+            here ? what + " is set here." : what + " is its template's again."))
+        params_.setBox(&graph_, canvas_.selected());
+    say(status_.get_text());
+}
+
 /* An icon: what it would take is its name and its tooltip. */
 void NodeEditor::nameDelete (const string &what)
 {
@@ -1418,10 +1486,130 @@ bool NodeEditor::deletable (const NodeGraph::Box &b)
  *
  * Controls are deletable now that they can be created. The io node is still
  * not: a .dsp without one does not load. */
+static void later (std::function<void ()> run);
+
+/* The use `path' opened, read-only, or the patch for "" or a path that
+   names no use now. By value: a caller's may be a box's name in the view
+   this rebuilds. */
+void NodeEditor::showInside (string path)
+{
+    if (path.empty() || tree_ == NULL || !insideGraph_.buildInside(tree_, path))
+    {
+        const bool was = looking();
+
+        inside_.clear();
+        canvas_.setReadOnly(false);
+        canvas_.setGraph(&graph_);
+        params_.setText(&text_);
+        if (was)
+            setStatus("The patch.");
+    }
+    else
+    {
+        inside_ = path;
+        insideGraph_.layout();
+        canvas_.setReadOnly(true);
+        canvas_.setGraph(&insideGraph_);
+        params_.setText(NULL);
+        setStatus("Inside " + path + ", template " + useTemplate(path) +
+                  ": read-only. Escape goes back.");
+    }
+    params_.setBox(NULL, -1);
+    palette_.setSensitive(!looking());
+    deleteBtn_.set_sensitive(false);
+    fillPathBar();
+    refreshOutline();
+    say(status_.get_text());
+}
+
+const thUseBox *NodeEditor::useRecord (const string &path) const
+{
+    if (tree_ != NULL)
+        for (const thUseBox &u : tree_->templateRecord().uses)
+            if (u.name == path)
+                return &u;
+    return NULL;
+}
+
+string NodeEditor::useTemplate (const string &path) const
+{
+    const thUseBox *u = useRecord(path);
+
+    return u != NULL ? u->templ : "";
+}
+
+void NodeEditor::onUseOpened (int box)
+{
+    const NodeGraph &g = shown();
+
+    if (box >= 0 && box < (int)g.boxes().size() && g.boxes()[box].isUse)
+        showInside(g.boxes()[box].name);
+}
+
+/* One level up: the use this one is inside, or the patch. */
+void NodeEditor::goBack (void)
+{
+    const thUseBox *u = useRecord(inside_);
+
+    showInside(u != NULL ? u->parent : "");
+}
+
+/* `Patch > player > wind': each level a button back to it, the last the
+   one shown. Hidden at the patch. */
+void NodeEditor::fillPathBar (void)
+{
+    while (Gtk::Widget *w = pathBar_.get_first_child())
+        pathBar_.remove(*w);
+    pathBar_.set_visible(looking());
+    if (!looking())
+        return;
+
+    std::vector<string> levels(1, "");
+
+    for (string::size_type at = 0;
+         (at = inside_.find('.', at)) != string::npos; at++)
+        levels.push_back(inside_.substr(0, at));
+    levels.push_back(inside_);
+
+    for (size_t i = 0; i < levels.size(); i++)
+    {
+        const string &to = levels[i];
+        const string name = to.empty() ? string("Patch")
+                                       : to.substr(to.rfind('.') + 1);
+
+        if (i > 0)
+            pathBar_.append(*Gtk::manage(new Gtk::Label(">")));
+        if (i + 1 == levels.size())
+        {
+            Gtk::Label *here = Gtk::manage(new Gtk::Label(
+                name + " (" + useTemplate(to) + ")"));
+
+            here->add_css_class("heading");
+            pathBar_.append(*here);
+            continue;
+        }
+
+        Gtk::Button *go = Gtk::manage(new Gtk::Button(name));
+
+        nameAs(*go, to.empty() ? string("Back to the patch") : "Back to " + to);
+        go->signal_clicked().connect([this, to] {
+            later([this, to] { showInside(to); });
+        });
+        pathBar_.append(*go);
+    }
+}
+
 void NodeEditor::onSelected (int box)
 {
-    params_.setBox(&graph_, box);
+    params_.setBox(&shown(), box);
     refreshOutline();
+
+    if (looking())
+    {
+        if (box >= 0 && box < (int)insideGraph_.boxes().size())
+            say(insideGraph_.boxes()[box].name + ", " + insideGraph_.boxes()[box].plugin);
+        return;
+    }
 
     /* A group is still a group when one of its members is pressed to drag it,
        and this fires for that. So ask the canvas how many are actually held
@@ -1477,6 +1665,9 @@ void NodeEditor::say (const string &text)
  * rather than only in the status bar afterwards. */
 void NodeEditor::onSelectionChanged (int n)
 {
+    if (looking())
+        return;
+
     if (n <= 1)
         return;             /* onSelected has it */
 
@@ -1527,6 +1718,9 @@ vector<string> NodeEditor::takenNames (void) const
    a patch scrolled to its top was one nobody could see arrive. */
 void NodeEditor::onPaletteAdd (string spelling)
 {
+    if (looking())
+        return;
+
     double x, y, w, h;
 
     canvas_.visibleRect(x, y, w, h);
@@ -1537,6 +1731,9 @@ void NodeEditor::onPaletteAdd (string spelling)
    pixels. */
 void NodeEditor::onPaletteDrop (const string &spelling, double x, double y)
 {
+    if (looking())
+        return;
+
     double gx, gy;
 
     canvas_.toContent(x, y, gx, gy);
@@ -1932,6 +2129,9 @@ void NodeEditor::editControlFromForm (ControlForm *form)
  * cutting the wire it feeds is what removes it. */
 void NodeEditor::onDeleteNode (void)
 {
+    if (looking())
+        return;
+
     if (source_.empty())
         return;
 
@@ -2301,6 +2501,9 @@ bool NodeEditor::restore (const NodeHistory::Snapshot &s, const string &done)
 
 void NodeEditor::onUndo (void)
 {
+    if (looking())
+        return;
+
     const string what = history_.undoName();
     NodeHistory::Snapshot s, back;
 
@@ -2317,6 +2520,9 @@ void NodeEditor::onUndo (void)
 
 void NodeEditor::onRedo (void)
 {
+    if (looking())
+        return;
+
     const string what = history_.redoName();
     NodeHistory::Snapshot s, back;
 
@@ -2441,6 +2647,9 @@ void NodeEditor::createFileAt (string path)
  * to save. */
 void NodeEditor::onParamEdited (int box, string name, double value)
 {
+    if (looking())
+        return;
+
     if (box < 0 || box >= (int)graph_.boxes().size())
         return;
 
@@ -2544,6 +2753,9 @@ bool NodeEditor::reparse (void)
 
 void NodeEditor::onConnect (int fromBox, int fromPort, int toBox, int toPort)
 {
+    if (looking())
+        return;
+
     connectPorts(fromBox, fromPort, toBox, toPort);
 }
 
@@ -2591,7 +2803,7 @@ void NodeEditor::refreshOutline (void)
     if (!outlineScroll_.get_visible())
         return;
 
-    const std::vector<NodeGraph::Box> &boxes = graph_.boxes();
+    const std::vector<NodeGraph::Box> &boxes = shown().boxes();
     std::vector<int> listed;
     std::vector<std::string> rows;
 
@@ -2652,13 +2864,13 @@ void NodeEditor::showWiring (int b)
     while (Gtk::Widget *w = wiring_.get_first_child())
         wiring_.remove(*w);
 
-    const std::vector<NodeGraph::Box> &boxes = graph_.boxes();
+    const std::vector<NodeGraph::Box> &boxes = shown().boxes();
 
     if (b < 0 || b >= (int)boxes.size() || boxes[b].isProbe)
         return;
 
     const NodeGraph::Box &box = boxes[b];
-    const std::vector<NodeGraph::Edge> &edges = graph_.edges();
+    const std::vector<NodeGraph::Edge> &edges = shown().edges();
     auto row = [this](std::initializer_list<Gtk::Widget *> kids)
     {
         Gtk::Box *r = Gtk::manage(new Gtk::Box(Gtk::Orientation::HORIZONTAL,
@@ -2703,7 +2915,7 @@ void NodeEditor::showWiring (int b)
 
         /* An expression's inputs are its text's, which a cut cannot
            rewrite (onDisconnect refuses). */
-        if (edge < 0 || box.isExpr)
+        if (edge < 0 || box.isExpr || looking())
         {
             row({ label(what) });
             continue;
@@ -2726,6 +2938,9 @@ void NodeEditor::showWiring (int b)
         });
         row({ label(what), cut });
     }
+
+    if (looking())
+        return;
 
     if (!ins.empty() && !box.isExpr)
     {
@@ -2869,6 +3084,9 @@ void NodeEditor::showWiring (int b)
 
 void NodeEditor::onDisconnect (int edge)
 {
+    if (looking())
+        return;
+
     if (edge < 0 || edge >= (int)graph_.edges().size())
         return;
 
@@ -2906,6 +3124,9 @@ void NodeEditor::onDisconnect (int edge)
  * change rather than one per pixel. */
 void NodeEditor::onControlChanged (int box, double value, bool commit)
 {
+    if (looking())
+        return;
+
     if (box < 0 || box >= (int)graph_.boxes().size())
         return;
 
@@ -3395,6 +3616,9 @@ void NodeEditor::paintProbe (int box, const Cairo::RefPtr<Cairo::Context> &cr,
 /* Right-click: offer to watch this port, or to stop watching it. */
 void NodeEditor::onContextRequested (int box, int port, double x, double y)
 {
+    if (looking())
+        return;
+
     if (box < 0 || box >= (int)graph_.boxes().size())
         return;
 
@@ -3569,6 +3793,9 @@ string NodeEditor::wireName (int edge) const
 
 void NodeEditor::onWireSelected (int edge)
 {
+    if (looking())
+        return;
+
     if (edge >= 0 && edge < (int)graph_.edges().size())
     {
         setStatus("The wire " + wireName(edge) + ".  Delete cuts it.");
@@ -3578,6 +3805,9 @@ void NodeEditor::onWireSelected (int edge)
 
 void NodeEditor::onWireContext (int edge, double x, double y)
 {
+    if (looking())
+        return;
+
     if (edge < 0 || edge >= (int)graph_.edges().size())
         return;
 
@@ -3609,6 +3839,9 @@ void NodeEditor::onWireContext (int edge, double x, double y)
 
 void NodeEditor::onProbeActivated (int box)
 {
+    if (looking())
+        return;
+
     const int i = probeForBox(box);
 
     if (i < 0)

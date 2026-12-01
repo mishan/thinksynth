@@ -21,11 +21,13 @@
 #include <stdio.h>
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include <filesystem>
 
 #include "think.h"
 #include "NodeGraph.h"
+#include "NodeEdit.h"
 
 /* Geometry. Chosen so the median graph (13 nodes, 8 layers) fits a normal
    window without scrolling; the largest (56 nodes, 17 layers) will scroll. */
@@ -377,11 +379,284 @@ void NodeGraph::collectParams (thSynthTree *tree, thNode *n, Box &b)
     }
 }
 
+/* `node->port' or `@control', as a file spells a leaf. */
+static string spelled (const thUseLeaf &l)
+{
+    return l.isChan ? "@" + l.node : l.node + "->" + l.arg;
+}
+
+/* A wire from where `resolve' says `l' comes from into `toBox'.`toPort'; the
+   port added to the source if it has none by that name. False, and no
+   wire, for a leaf with no box. */
+bool NodeGraph::wireLeaf (const thUseLeaf &l, int toBox, int toPort,
+                          const Resolve &resolve)
+{
+    string port;
+    const int from = resolve(l, port);
+
+    if (from < 0)
+        return false;
+
+    Edge e;
+
+    e.fromBox = from;
+    e.toBox = toBox;
+    e.toPort = toPort;
+    e.fromPort = port.empty() ? 0 : findPort(boxes_[from], port, false);
+    if (e.fromPort < 0)
+    {
+        Port p;
+
+        p.name = port;
+        p.isInput = false;
+        p.x = p.y = 0;
+        boxes_[from].ports.push_back(p);
+        e.fromPort = (int)boxes_[from].ports.size() - 1;
+    }
+    edges_.push_back(e);
+    return true;
+}
+
+/* Into `toBox'.`arg': one read alone as a wire, anything else that reads
+   as an expression box named `name'. */
+void NodeGraph::feedText (thSynthTree *tree, const string &name,
+                          const thUseText &t, int toBox, const string &arg,
+                          const Resolve &resolve)
+{
+    int toPort = findPort(boxes_[toBox], arg, true);
+
+    if (toPort < 0)
+    {
+        Port port;
+
+        port.name = arg;
+        port.isInput = true;
+        port.x = port.y = 0;
+        boxes_[toBox].ports.push_back(port);
+        toPort = (int)boxes_[toBox].ports.size() - 1;
+    }
+    if (t.leaves.empty())
+        return;
+    if (t.leaves.size() == 1 && t.text == spelled(t.leaves[0]))
+    {
+        wireLeaf(t.leaves[0], toBox, toPort, resolve);
+        return;
+    }
+
+    Box b;
+
+    b.isExpr = true;
+    b.name = name;
+    b.plugin = "expression";
+    b.exprText = t.text;
+    b.exprNode = boxes_[toBox].name;
+    b.exprArg = arg;
+
+    /* A read's arithmetic is the desugar's like any arg's, so a probe has
+       its last node; a binding's is written in wherever its template reads
+       it, and has none. */
+    for (const thExprBox &x : tree->exprBoxes())
+        if (x.node == b.exprNode && x.arg == arg && !x.made.empty())
+            b.exprOutNode = x.made.back();
+
+    vector<thUseLeaf> fed;
+
+    for (const thUseLeaf &l : t.leaves)
+    {
+        string unused;
+
+        if (resolve(l, unused) < 0)
+            continue;
+
+        Port port;
+
+        port.name = spelled(l);
+        port.isInput = true;
+        port.x = port.y = 0;
+        b.ports.push_back(port);
+        fed.push_back(l);
+    }
+
+    Port out;
+
+    out.name = "out";
+    out.isInput = false;
+    out.x = out.y = 0;
+    b.ports.push_back(out);
+    boxes_.push_back(b);
+
+    const int eb = (int)boxes_.size() - 1;
+
+    for (size_t k = 0; k < fed.size(); k++)
+        wireLeaf(fed[k], eb, (int)k, resolve);
+
+    Edge e;
+
+    e.fromBox = eb;
+    e.fromPort = (int)boxes_[eb].ports.size() - 1;
+    e.toBox = toBox;
+    e.toPort = toPort;
+    edges_.push_back(e);
+}
+
+/* A node's box: its ports from its plugin, its params from its args. */
+NodeGraph::Box NodeGraph::nodeBox (thSynthTree *tree, thNode *n)
+{
+    Box b;
+
+    b.name = n->name();
+
+    thPlugin *p = n->plugin();
+
+    if (p)
+    {
+        /* thPluginManager stores a filesystem path
+           ("plugins/misc/midi2freq.so"); show it the way the .dsp spells
+           it, "misc::midi2freq", so the box matches the source. */
+        string path = p->path();
+
+        /* The last two components -- <category>/<name> -- become
+           "category::name". Done through fs::path rather than by hunting
+           for '/', because a plugin root derived from the executable's
+           own location carries native separators, which on Windows are
+           backslashes. */
+        const std::filesystem::path pp(path);
+
+        const std::string name = pp.stem().string();
+        const std::string category = pp.parent_path().filename().string();
+
+        if (!category.empty() && !name.empty())
+            b.plugin = category + "::" + name;
+        else
+            b.plugin = path;
+
+        for (int k = 0; k < p->argCount(); k++)
+        {
+            if (!p->argIsPort(k))
+                continue;       /* plugin-internal state, not a port */
+
+            Port port;
+
+            port.name = p->getArgName(k);
+            port.isInput = (p->getArgDir(k) == thPlugin::ARG_IN);
+            port.x = port.y = 0;
+
+            b.ports.push_back(port);
+        }
+    }
+
+    collectParams(tree, n, b);
+
+    return b;
+}
+
+/* A use's box (thUseBox): an input per numeric parameter, its params its
+   bindings or the knob it leaves unbound, and an output per port. */
+NodeGraph::Box NodeGraph::useBox (thSynthTree *tree, const thUseBox &u)
+{
+    Box b;
+
+    b.isUse = true;
+    b.name = u.name;
+    b.useTempl = u.templ;
+    b.plugin = u.templ;
+
+    for (const thUseParam &q : u.params)
+    {
+        Param prm;
+
+        prm.name = q.name;
+        if (q.isString)
+        {
+            prm.kind = Param::TEXT;
+            prm.source = q.binding.text;
+            b.params.push_back(prm);
+            continue;
+        }
+
+        prm.isPort = true;
+        prm.defaulted = q.hasDefault;
+        if (!q.bound)
+        {
+            thArg *ca = tree->getChanArg(q.knob);
+
+            prm.kind = Param::CHANARG;
+            prm.knob = true;
+            prm.source = "@" + q.knob;
+            if (ca != NULL && ca->type() == thArg::ARG_VALUE && ca->len() > 0)
+            {
+                prm.value = (*ca)[0];
+                prm.hasValue = true;
+                prm.min = ca->min();
+                prm.max = ca->max();
+                prm.label = ca->label();
+            }
+        }
+        else
+        {
+            const string &text = q.binding.text;
+            double v = 0;
+            const bool lone = q.binding.leaves.size() == 1;
+
+            prm.source = text;
+            if (NodeEdit::valueOf(text, v))
+            {
+                prm.kind = Param::VALUE;
+                prm.value = (float)v;
+                prm.hasValue = true;
+                prm.source.clear();
+            }
+            else if (q.binding.leaves.empty())
+                prm.kind = Param::VALUE;        /* arithmetic of numbers: shown */
+            else if (lone && q.binding.leaves[0].isChan &&
+                     text == "@" + q.binding.leaves[0].node)
+                prm.kind = Param::CHANARG;
+            else if (lone && !q.binding.leaves[0].isChan &&
+                     text == q.binding.leaves[0].node + "->" + q.binding.leaves[0].arg)
+                prm.kind = Param::POINTER;
+            else
+            {
+                /* As a node's arg written as arithmetic is: a wire from
+                   its expression box. */
+                prm.kind = Param::POINTER;
+                prm.isExpr = true;
+            }
+        }
+        b.params.push_back(prm);
+
+        Port in;
+
+        in.name = q.name;
+        in.isInput = true;
+        in.x = in.y = 0;
+        b.ports.push_back(in);
+    }
+
+    for (const thUsePort &p : u.ports)
+    {
+        Port out;
+        const size_t at = p.wire.find("->");
+
+        out.name = p.name;
+        out.isInput = false;
+        out.x = out.y = 0;
+        if (at != string::npos)
+        {
+            out.tapNode = p.wire.substr(0, at);
+            out.tapPort = p.wire.substr(at + 2);
+        }
+        b.ports.push_back(out);
+    }
+
+    return b;
+}
+
 bool NodeGraph::build (thSynthTree *tree)
 {
     boxes_.clear();
     edges_.clear();
     byName_.clear();
+    inside_ = false;
 
     if (tree == NULL)
         return false;
@@ -412,6 +687,19 @@ bool NodeGraph::build (thSynthTree *tree)
             madeBy[x.made[k]] = &x;
     }
 
+    /* The nodes written out for a use of a template, which is drawn as one
+       box instead (pass 3a), and the args outside any use that read a
+       use's port, drawn from the record as the file spells them (pass 4b):
+       the expanded graph has the port's text in their place. */
+    const thTemplateRecord &record = tree->templateRecord();
+    std::set<string> madeByUse, readArgs;
+
+    for (const thUseBox &u : record.uses)
+        if (u.parent.empty())
+            madeByUse.insert(u.made.begin(), u.made.end());
+    for (const thPortRead &r : record.reads)
+        readArgs.insert(r.node + "\n" + r.arg);
+
     for (thSynthTree::NodeMap::const_iterator i = nodes.begin();
          i != nodes.end(); ++i)
     {
@@ -420,53 +708,10 @@ bool NodeGraph::build (thSynthTree *tree)
         if (n == NULL)
             continue;
 
-        if (madeBy.count(n->name()))
+        if (madeBy.count(n->name()) || madeByUse.count(n->name()))
             continue;
 
-        Box b;
-
-        b.name = n->name();
-
-        thPlugin *p = n->plugin();
-
-        if (p)
-        {
-            /* thPluginManager stores a filesystem path
-               ("plugins/misc/midi2freq.so"); show it the way the .dsp spells
-               it, "misc::midi2freq", so the box matches the source. */
-            string path = p->path();
-
-            /* The last two components -- <category>/<name> -- become
-               "category::name". Done through fs::path rather than by hunting
-               for '/', because a plugin root derived from the executable's
-               own location carries native separators, which on Windows are
-               backslashes. */
-            const std::filesystem::path pp(path);
-
-            const std::string name = pp.stem().string();
-            const std::string category = pp.parent_path().filename().string();
-
-            if (!category.empty() && !name.empty())
-                b.plugin = category + "::" + name;
-            else
-                b.plugin = path;
-
-            for (int k = 0; k < p->argCount(); k++)
-            {
-                if (!p->argIsPort(k))
-                    continue;       /* plugin-internal state, not a port */
-
-                Port port;
-
-                port.name = p->getArgName(k);
-                port.isInput = (p->getArgDir(k) == thPlugin::ARG_IN);
-                port.x = port.y = 0;
-
-                b.ports.push_back(port);
-            }
-        }
-
-        collectParams(tree, n, b);
+        Box b = nodeBox(tree, n);
 
         boxes_.push_back(b);
         byName_[b.name] = (int)boxes_.size() - 1;
@@ -681,6 +926,20 @@ bool NodeGraph::build (thSynthTree *tree)
         }
     }
 
+    /* Pass 3a: one box per use of a template, in place of the nodes
+     * written out for it (thUseBox). An input per numeric parameter and an
+     * output per port; its params its bindings, as the file writes them,
+     * or the knob a parameter left unbound is. Before the edges, so a wire
+     * from one of its ports has a box to start at. */
+    for (const thUseBox &u : record.uses)
+    {
+        if (!u.parent.empty())
+            continue;
+
+        boxes_.push_back(useBox(tree, u));
+        byName_[u.name] = (int)boxes_.size() - 1;
+    }
+
     /* Pass 3b: one box per expression, in place of the nodes it became.
      *
      * Created after the controls because a leaf may be an `@name' and the
@@ -715,9 +974,18 @@ bool NodeGraph::build (thSynthTree *tree)
 
     map<string, int> exprOf;
 
+    /* An expression on a node a use made is inside the use; one on an arg
+       that reads a use's port is drawn from the record, as written. */
+    const auto drawnElsewhere = [&](const thExprBox &x) {
+        return madeByUse.count(x.node) > 0 || readArgs.count(x.node + "\n" + x.arg) > 0;
+    };
+
     for (size_t i = 0; i < tree->exprBoxes().size(); i++)
     {
         const thExprBox &x = tree->exprBoxes()[i];
+
+        if (drawnElsewhere(x))
+            continue;
 
         Box b;
 
@@ -773,6 +1041,9 @@ bool NodeGraph::build (thSynthTree *tree)
     for (size_t i = 0; i < tree->exprBoxes().size(); i++)
     {
         const thExprBox &x = tree->exprBoxes()[i];
+
+        if (drawnElsewhere(x))
+            continue;
 
         const int eb = exprOf[x.node + "." + x.arg];
 
@@ -885,7 +1156,7 @@ bool NodeGraph::build (thSynthTree *tree)
         {
             thArg *arg = a->second;
 
-            if (arg == NULL)
+            if (arg == NULL || readArgs.count(n->name() + "\n" + a->first))
                 continue;
 
             /* `in1 = @blim' is a connection from the @blim control, and
@@ -1026,6 +1297,65 @@ bool NodeGraph::build (thSynthTree *tree)
             if (e.fromPort >= 0 && e.toPort >= 0)
                 edges_.push_back(e);
         }
+    }
+
+    /* Pass 4b: the wires a use's bindings and the reads of its ports make,
+     * as the file spells them -- `jet.pressure = wind->pressure * 2' a wire
+     * from wind's port into an expression box, not the port's text written
+     * out with its leaves wired past the use. */
+    const Resolve resolve = [&](const thUseLeaf &l, string &port) {
+        thExprLeaf leaf;
+
+        leaf.isChan = l.isChan;
+        leaf.node = l.node;
+        leaf.arg = l.arg;
+        port = l.isChan ? "" : l.arg;
+        return leafSource(leaf);
+    };
+    const auto wire = [&](const thUseLeaf &l, int toBox, int toPort) {
+        return wireLeaf(l, toBox, toPort, resolve);
+    };
+    const auto feed = [&](const string &name, const thUseText &t, int toBox,
+                          const string &arg) {
+        feedText(tree, name, t, toBox, arg, resolve);
+    };
+
+    for (const thUseBox &u : record.uses)
+    {
+        const auto ub = byName_.find(u.name);
+
+        if (!u.parent.empty() || ub == byName_.end())
+            continue;
+        for (const thUseParam &q : u.params)
+            if (q.isString)
+                continue;
+            else if (q.bound)
+                feed(u.name + "." + q.name, q.binding, ub->second, q.name);
+            else
+            {
+                thUseLeaf knob;
+
+                knob.isChan = true;
+                knob.node = q.knob;
+                wire(knob, ub->second, findPort(boxes_[ub->second], q.name, true));
+            }
+    }
+
+    for (const thPortRead &r : record.reads)
+    {
+        const auto dst = byName_.find(r.node);
+
+        if (dst == byName_.end())
+            continue;
+        feed(r.node + "." + r.arg, r.reads, dst->second, r.arg);
+        for (Param &prm : boxes_[dst->second].params)
+            if (prm.name == r.arg)
+            {
+                prm.source = r.reads.text;
+                prm.isExpr = !(r.reads.leaves.size() == 1 &&
+                               r.reads.text == spelled(r.reads.leaves[0]));
+                prm.hasValue = false;
+            }
     }
 
     /* Pass 5: give the io node's parameters to whichever half owns them.
@@ -1982,6 +2312,14 @@ bool NodeGraph::tapAt (int box, int port, string &node, string &arg) const
         b.isProbe || (b.isExpr && b.ports[port].isInput))
         return false;
 
+    /* No one point in the graph carries it: a use's input is its binding,
+       written in wherever its template reads it; a port of one that is
+       arithmetic, and a binding's arithmetic, are written out at every
+       read. */
+    if ((b.isUse && (b.ports[port].isInput || b.ports[port].tapNode.empty())) ||
+        (b.isExpr && b.exprOutNode.empty()))
+        return false;
+
     node = b.name;
     arg = b.ports[port].name;
 
@@ -2580,4 +2918,129 @@ void NodeGraph::setControlValue (int box, float value)
                 boxes_[i].params[k].value = value;
                 boxes_[i].params[k].hasValue = true;
             }
+}
+
+bool NodeGraph::buildInside (thSynthTree *tree, const string &path)
+{
+    boxes_.clear();
+    edges_.clear();
+    byName_.clear();
+    inside_ = true;
+
+    if (tree == NULL)
+        return false;
+
+    const thUseBox *u = NULL;
+
+    for (const thUseBox &x : tree->templateRecord().uses)
+        if (x.name == path)
+            u = &x;
+    if (u == NULL)
+        return false;
+
+    Box in, out;
+
+    in.name = "parameters";
+    out.name = "ports";
+    for (const thUseParam &q : u->params)
+    {
+        Param prm;
+
+        prm.name = q.name;
+        prm.kind = Param::TEXT;
+        prm.source = q.bound ? q.binding.text : q.knob.empty() ? "" : "@" + q.knob;
+        in.params.push_back(prm);
+        if (q.isString)
+            continue;
+
+        Port port;
+
+        port.name = q.name;
+        port.isInput = false;
+        port.x = port.y = 0;
+        in.ports.push_back(port);
+    }
+    boxes_.push_back(in);
+    boxes_.push_back(out);
+    byName_[in.name] = 0;
+    byName_[out.name] = 1;
+
+    for (const thUseNode &n : u->nodes)
+    {
+        const auto t = tree->nodes().find(n.name);
+
+        if (t == tree->nodes().end() || t->second == NULL)
+            continue;
+        boxes_.push_back(nodeBox(tree, t->second));
+        byName_[n.name] = (int)boxes_.size() - 1;
+    }
+    for (const thUseBox &x : tree->templateRecord().uses)
+        if (x.parent == path)
+        {
+            boxes_.push_back(useBox(tree, x));
+            byName_[x.name] = (int)boxes_.size() - 1;
+        }
+
+    /* A leaf as the template writes it: `@p' its parameter, `n->port' its
+       node or inner use, named here as written out. */
+    const Resolve resolve = [&](const thUseLeaf &l, string &port) {
+        port = l.isChan ? l.node : l.arg;
+        if (l.isChan)
+            return findPort(boxes_[0], l.node, false) < 0 ? -1 : 0;
+
+        const auto f = byName_.find(path + "." + l.node);
+
+        return f == byName_.end() ? -1 : f->second;
+    };
+
+    for (const thUseNode &n : u->nodes)
+    {
+        const auto b = byName_.find(n.name);
+
+        if (b == byName_.end())
+            continue;
+        for (const auto &a : n.args)
+        {
+            /* A string parameter has no port: its name is shown. */
+            string unused;
+            bool wired = false;
+
+            for (const thUseLeaf &l : a.second.leaves)
+                wired = wired || resolve(l, unused) >= 0;
+            if (!wired)
+                continue;
+            feedText(tree, n.name + "." + a.first, a.second, b->second, a.first, resolve);
+            for (Param &prm : boxes_[b->second].params)
+                if (prm.name == a.first)
+                {
+                    prm.kind = Param::POINTER;
+                    prm.source = a.second.text;
+                    prm.isExpr = !(a.second.leaves.size() == 1 &&
+                                   a.second.text == spelled(a.second.leaves[0]));
+                    prm.hasValue = false;
+                }
+        }
+    }
+    for (const thUseBox &x : tree->templateRecord().uses)
+    {
+        const auto b = byName_.find(x.name);
+
+        if (x.parent != path || b == byName_.end())
+            continue;
+        for (const thUseParam &q : x.params)
+            if (q.bound && !q.isString)
+                feedText(tree, x.name + "." + q.name, q.binding, b->second, q.name, resolve);
+            else if (!q.isString)
+            {
+                thUseLeaf knob;
+
+                knob.isChan = true;
+                knob.node = q.knob;
+                wireLeaf(knob, b->second, findPort(boxes_[b->second], q.name, true), resolve);
+            }
+    }
+    for (const thUsePort &p : u->ports)
+        feedText(tree, "ports." + p.name, p.reads, 1, p.name, resolve);
+
+    return true;
 }

@@ -54,7 +54,7 @@ import { DEFAULT_PIECE, docOf, fileNames, files, filesFor, hashOf, hasSeen,
 import { Editor, colourOf } from './editor.js';
 import { createComposerView } from './composerview.js';
 import { createEvolve } from './evolveui.js';
-import { createNodeView, loadModel, parsesIn } from './nodeview.js';
+import { createNodeView, library, loadModel, parsesIn } from './nodeview.js';
 import { GRAPH, roomHistory } from './roomundo.js';
 import { createPanes } from './panes.js';
 import { createSynth } from './host.js';
@@ -2763,6 +2763,7 @@ async function start ()
     {
         ctx = new AudioContext({ latencyHint: 'interactive' });
         synth = await createSynth(ctx, { onLog: log,
+                                         onLibrary: library,
                                          onTape: tape,
                                          onParamEdits: paramsEdited,
                                          onMidi: (msgs) => midiOutUI.take(msgs),

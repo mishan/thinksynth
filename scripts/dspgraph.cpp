@@ -73,6 +73,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <algorithm>
 #include <set>
 
 static bool overlaps (const NodeGraph::Box &a, const NodeGraph::Box &b)
@@ -355,6 +356,137 @@ int main (int argc, char **argv)
             { printf("FAIL  %s: %s is not found by its name\n", argv[f],
                      boxes[b].name.c_str());
               problems++; }
+
+        /* a use of a template is one box, its inputs its numeric parameters
+           and its outputs its ports; and nothing drawn -- no box, no
+           param's source, no port -- names a node written out for one,
+           since those are the expansion's and not the file's */
+        {
+            std::set<string> made;
+            const thTemplateRecord &rec = tree->templateRecord();
+
+            for (const thUseBox &u : rec.uses)
+                if (u.parent.empty())
+                {
+                    made.insert(u.made.begin(), u.made.end());
+
+                    const int ub = g.boxByName(u.name);
+                    string want, got;
+
+                    if (ub < 0 || !boxes[ub].isUse || boxes[ub].useTempl != u.templ)
+                    { printf("FAIL  %s: use %s is not a box of template %s\n", argv[f],
+                             u.name.c_str(), u.templ.c_str());
+                      problems++; continue; }
+                    for (const thUseParam &q : u.params)
+                        if (!q.isString)
+                            want += " >" + q.name;
+                    for (const thUsePort &q : u.ports)
+                        want += " <" + q.name;
+                    for (const NodeGraph::Port &q : boxes[ub].ports)
+                        got += string(q.isInput ? " >" : " <") + q.name;
+                    if (got != want)
+                    { printf("FAIL  %s: use %s's ports are%s, not%s\n", argv[f],
+                             u.name.c_str(), got.c_str(), want.c_str());
+                      problems++; }
+                }
+
+            const auto names = [&](const string &text) {
+                for (const string &m : made)
+                    if (text == m || text.find(m + "->") != string::npos)
+                        return true;
+                return false;
+            };
+
+            for (size_t b = 0; b < boxes.size(); b++)
+            {
+                if (names(boxes[b].name))
+                { printf("FAIL  %s: %s is drawn, a node a use made\n", argv[f],
+                         boxes[b].name.c_str());
+                  problems++; }
+                for (const NodeGraph::Param &q : boxes[b].params)
+                    if (names(q.source))
+                    { printf("FAIL  %s: %s.%s reads `%s', a node a use made\n",
+                             argv[f], boxes[b].name.c_str(), q.name.c_str(),
+                             q.source.c_str());
+                      problems++; }
+                for (const NodeGraph::Port &q : boxes[b].ports)
+                    if (names(q.name))
+                    { printf("FAIL  %s: %s has a port `%s', a node a use made\n",
+                             argv[f], boxes[b].name.c_str(), q.name.c_str());
+                      problems++; }
+            }
+        }
+
+        /* inside each use, at every level: its template's own nodes and its
+           inner uses as boxes, nothing deeper, every arg the template wires
+           drawn wired, and one wire per input */
+        for (const thUseBox &u : tree->templateRecord().uses)
+        {
+            NodeGraph in;
+            std::set<string> want, got, deeper;
+
+            if (!in.buildInside(tree, u.name))
+            { printf("FAIL  %s: no view inside %s\n", argv[f], u.name.c_str());
+              problems++; continue; }
+            in.layout();
+            for (const thUseNode &n : u.nodes)
+                want.insert(n.name);
+            for (const thUseBox &x : tree->templateRecord().uses)
+                if (x.parent == u.name)
+                {
+                    want.insert(x.name);
+                    deeper.insert(x.made.begin(), x.made.end());
+                }
+            for (size_t b = 2; b < in.boxes().size(); b++)
+                if (!in.boxes()[b].isExpr)
+                    got.insert(in.boxes()[b].name);
+            if (got != want)
+            { printf("FAIL  %s: inside %s are %zu boxes, not its %zu nodes and uses\n",
+                     argv[f], u.name.c_str(), got.size(), want.size());
+              problems++; }
+
+            std::set<std::pair<int, int> > fed;
+            std::set<string> strings;
+            bool twice = false;
+
+            for (const thUseParam &q : u.params)
+                if (q.isString)
+                    strings.insert(q.name);
+
+            for (const NodeGraph::Edge &e : in.edges())
+                twice = !fed.insert(std::make_pair(e.toBox, e.toPort)).second || twice;
+            for (const thUseNode &n : u.nodes)
+            {
+                const int b = in.boxByName(n.name);
+
+                for (const auto &a : n.args)
+                    if (b >= 0 && std::any_of(a.second.leaves.begin(), a.second.leaves.end(),
+                                              [&](const thUseLeaf &l) {
+                                                  return !l.isChan || strings.count(l.node) == 0; }))
+                    {
+                        int port = -1;
+
+                        for (size_t k = 0; k < in.boxes()[b].ports.size(); k++)
+                            if (in.boxes()[b].ports[k].isInput &&
+                                in.boxes()[b].ports[k].name == a.first)
+                                port = (int)k;
+                        if (!fed.count(std::make_pair(b, port)))
+                        { printf("FAIL  %s: inside %s, %s.%s (%s) is drawn unwired\n",
+                                 argv[f], u.name.c_str(), n.name.c_str(),
+                                 a.first.c_str(), a.second.text.c_str());
+                          problems++; }
+                    }
+            }
+            if (twice)
+            { printf("FAIL  %s: inside %s, two wires into one input\n", argv[f],
+                     u.name.c_str());
+              problems++; }
+            for (const NodeGraph::Box &b : in.boxes())
+                if (deeper.count(b.name))
+                { printf("FAIL  %s: inside %s, %s is drawn, an inner use's node\n",
+                         argv[f], u.name.c_str(), b.name.c_str());
+                  problems++; }
+        }
 
         /* every wire attached at both ends, to ports facing the right way */
         for (size_t e = 0; e < edges.size(); e++)
@@ -1055,11 +1187,19 @@ int main (int argc, char **argv)
               problems++; continue; }
 
             /* Close above it: the whole point is that it reads as part of
-               that node rather than as something nearby. */
-            if (host.y - (bx.y + bx.h) > 160.0)
-            { printf("FAIL  %s: @%s is %.0fpx above %s, not on it\n",
-                     argv[f], bx.ctlArg.c_str(),
-                     host.y - (bx.y + bx.h), host.name.c_str());
+               that node rather than as something nearby. A use of a
+               template carries all its template's knobs, so a stack can be
+               tall: each strip close above the strip below it, or the box. */
+            double below = host.y;
+
+            for (size_t o = 0; o < boxes.size(); o++)
+                if (o != b && boxes[o].attachedTo == bx.attachedTo &&
+                    boxes[o].y > bx.y && boxes[o].y < below)
+                    below = boxes[o].y;
+            if (below - (bx.y + bx.h) > 160.0)
+            { printf("FAIL  %s: @%s is %.0fpx above what it stacks on over %s, "
+                     "not on it\n", argv[f], bx.ctlArg.c_str(),
+                     below - (bx.y + bx.h), host.name.c_str());
               problems++; continue; }
 
             /* And its wire still lands on a real port of the host, which is

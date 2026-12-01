@@ -36,6 +36,7 @@
  *   dspedit FILE rename-node FROM TO
  *   dspedit FILE rename-control FROM TO
  *   dspedit FILE set-expression NODE ARG TEXT
+ *   dspedit FILE set-bound NODE ARG 0|1 VALUE
  *   dspedit FILE layout-write -p PLUGINS
  *
  * The last one is not an edit to the patch but to its layout block: the
@@ -170,6 +171,9 @@ int main (int argc, char **argv)
     }
     else if (op == "set-expression" && rest == 3)
         r = NodeEdit::Text::setExpression(source, a[0], a[1], a[2], why);
+    else if (op == "set-bound" && rest == 4)
+        r = NodeEdit::Text::setBound(source, a[0], a[1], atoi(a[2]) != 0,
+                                     atof(a[3]), why);
     else
         return usage();
 

@@ -129,6 +129,7 @@ export async function createSynth (ctx, { windowlen = 128,
                                           onEdited = () => {},
                                           onChannels = () => {},
                                           onRecorded = () => {},
+                                          onLibrary = () => {},
                                           onMirror = null,
                                           mirrorScript = 'mirror.js' } = {})
 {
@@ -537,6 +538,7 @@ export async function createSynth (ctx, { windowlen = 128,
         libraries.set(name, text);
         libraryRev++;
         ear?.postMessage({ type: 'instrument', name, text });
+        onLibrary(name, text);
     };
 
     earStart = () =>

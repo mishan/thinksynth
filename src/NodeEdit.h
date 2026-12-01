@@ -223,6 +223,13 @@ public:
                                   const string &arg, double value,
                                   string &why);
 
+        /* A parameter of the use `node' set here, at `value', where it is
+           its template's knob; or, not `bound', given back to the
+           template's default and knob, its line removed. */
+        static Result setBound (string &source, const string &node,
+                                const string &arg, bool bound, double value,
+                                string &why);
+
         static Result setChanArg (string &source, const string &name,
                                   double value, string &why);
 
@@ -407,6 +414,11 @@ public:
        the grammar's conversion so the file keeps the unit it had. */
     static bool formatWithUnits (double value, const string &units,
                                  string &out);
+
+    /* A right-hand side that is one number, a unit or a named constant
+       allowed (`5 Hz', `-6 dB'), folded as the grammar folds it; false for
+       anything else, arithmetic included. */
+    static bool valueOf (const string &rhs, double &out);
 
     /* The unit suffix on a right-hand side, or "" if there is none. Public
        because the round-trip check wants to assert on it. */

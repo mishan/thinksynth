@@ -1755,7 +1755,9 @@ static string indentOf (const vector<string> &lines, size_t open, size_t close)
 static bool insertAssign (vector<string> &lines, size_t open, size_t close,
                           const string &arg, const string &text)
 {
-    if (open != close)
+    /* A line of its own only where the closing line is the brace: one
+       that ends a statement too would be split by it. */
+    if (open != close && trim(codeOf(lines[close])).compare(0, 1, "}") == 0)
     {
         lines.insert(lines.begin() + close,
                      indentOf(lines, open, close) + arg + " = " + text + ";");
@@ -1765,9 +1767,9 @@ static bool insertAssign (vector<string> &lines, size_t open, size_t close,
 
     /* The brace that closes this node, counted the way findNodeBlock counts
        it, and over codeOf so that a `}' inside a comment or a string is not
-       mistaken for it. */
+       mistaken for it; opened already on an earlier line. */
     const string code = codeOf(lines[close]);
-    int depth = 0;
+    int depth = open == close ? 0 : 1;
 
     for (string::size_type k = 0; k < code.size(); k++)
     {
@@ -1943,7 +1945,129 @@ static int elementIndex (const string &node)
     return atoi(node.c_str() + b + 1);
 }
 
+bool NodeEdit::valueOf (const string &rhs, double &out)
+{
+    return parseRhs(rhs, out);
+}
+
 /* ---- the edits --------------------------------------------------------- */
+
+/* The parameter `arg' of the patch's use `node', as the expander records
+   it; false if `node' is no use or `arg' none of its parameters. */
+static bool useParam (const string &source, const string &node,
+                      const string &arg, thUseParam &out)
+{
+    vector<thLexToken> t;
+    thTemplateRecord record;
+    thLexToken bad;
+    string why;
+
+    if (!templated(source) || !thLexString(source, t) ||
+        !thExpandTemplates(t, why, bad, record))
+        return false;
+    for (const thUseBox &u : record.uses)
+        for (const thUseParam &q : u.params)
+            if (u.parent.empty() && u.name == node && q.name == arg)
+            {
+                out = q;
+                return true;
+            }
+
+    return false;
+}
+
+/* The unit the knob `knob' is declared in, `@knob = 5 ms;' in the patch
+   or its template: "" for none, or if the file does not expand. */
+static string knobUnits (const string &source, const string &knob)
+{
+    vector<thLexToken> t;
+    thLexToken bad;
+    string why, rhs;
+
+    if (!thLexString(source, t) || !thExpandTemplates(t, why, bad))
+        return "";
+    for (size_t i = 0; i + 3 < t.size(); i++)
+        if ((i == 0 || t[i - 1].text == ";" || t[i - 1].text == "}") &&
+            t[i].kind == thLexToken::PUNCT && t[i].text == "@" &&
+            t[i + 1].text == knob && t[i + 2].text == "=")
+        {
+            for (size_t k = i + 3; k < t.size() && t[k].text != ";"; k++)
+                rhs += t[k].text + " ";
+            break;
+        }
+
+    return NodeEdit::unitsOf(trim(rhs));
+}
+
+/* Removes the statement `arg = ...;' from the block, and its line with it
+   when nothing else is written there. */
+static bool dropAssign (vector<string> &lines, size_t open, size_t close,
+                        const string &arg)
+{
+    size_t line = 0, last = 0;
+    string::size_type from = 0, to = 0;
+
+    if (!findAssign(lines, open, close, arg, line, from, last, to))
+        return false;
+
+    const string::size_type eq = lines[line].rfind('=', from);
+    const string::size_type start = lines[line].rfind(arg, eq);
+    string::size_type end = lines[last].find(';', to);
+
+    if (eq == string::npos || start == string::npos || end == string::npos)
+        return false;
+    end = lines[last].find_first_not_of(" \t", end + 1);
+
+    const string rest = lines[line].substr(0, start) +
+                        (end == string::npos ? "" : lines[last].substr(end));
+
+    lines.erase(lines.begin() + line + 1, lines.begin() + last + 1);
+    if (trim(codeOf(rest)).empty())
+        lines.erase(lines.begin() + line);
+    else
+        lines[line] = rest;
+
+    return true;
+}
+
+/* True if the block at `open' is a use of a template, `node v TEMPLATE {',
+   that leaves `arg' unbound: the parameter is then a knob, which binding,
+   wiring or setting it here would quietly stop being. Its reason in `why'. */
+static bool knobOfUse (const vector<string> &lines, size_t open, size_t close,
+                       const string &node, const string &arg, string &why)
+{
+    const string head = codeOf(lines[open]);
+    string::size_type k = head.find("node");
+
+    if (k == string::npos)
+        return false;
+    k = head.find_first_not_of(" \t", k + 4);
+    k = k == string::npos ? k : head.find_first_of(" \t{", k);
+    k = k == string::npos ? k : head.find_first_not_of(" \t", k);
+
+    /* The io node, `node ionode {', has no type at all. */
+    if (k == string::npos || head[k] == '{')
+        return false;
+
+    const string::size_type type = k;
+
+    while (k < head.size() && isWordChar(head[k]))
+        k++;
+
+    const string::size_type after = head.find_first_not_of(" \t", k);
+
+    if (k == type || (after != string::npos && head.compare(after, 2, "::") == 0))
+        return false;
+
+    size_t line = 0, last = 0;
+    string::size_type from = 0, to = 0;
+
+    if (findAssign(lines, open, close, arg, line, from, last, to))
+        return false;
+    why = "`" + node + "." + arg + "' is left unbound, so it is a knob; set the "
+          "knob, or bind it in the text";
+    return true;
+}
 
 /* Why writtenPerChannel refused `arg'. */
 static string perChannelWhy (const string &arg)
@@ -2086,6 +2210,8 @@ NodeEdit::Result NodeEdit::Text::setValue (string &source, const string &node,
         why = perChannelWhy(arg);
         return REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;
@@ -2238,6 +2364,8 @@ static NodeEdit::Result bindArg (string &source, const string &node,
         why = perChannelWhy(arg);
         return NodeEdit::REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return NodeEdit::REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;
@@ -2328,6 +2456,13 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
                                        const string &arg, double value,
                                        string &why)
 {
+    /* Cut, a parameter its template has a default for goes back to it,
+       knob and all, rather than to a 0 the template never meant. */
+    if (thUseParam q; useParam(source, node, arg, q) && q.bound && q.hasDefault &&
+                      (isExpressionRhs(q.binding.text) ||
+                       q.binding.text.find("->") != string::npos ||
+                       q.binding.text.compare(0, 1, "@") == 0))
+        return setBound(source, node, arg, false, 0, why);
     IN_TEMPLATE_SCOPE(disconnect(source, node, arg, value, why));
     why.clear();
 
@@ -2364,6 +2499,8 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
         why = perChannelWhy(arg);
         return REFUSED;
     }
+    if (knobOfUse(lines, open, close, node, arg, why))
+        return REFUSED;
 
     size_t line = 0, last = 0;
     string::size_type from = 0, to = 0;
@@ -2408,6 +2545,59 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
     source = joinLines(lines, endsWithNewline);
 
     return OK;
+}
+
+NodeEdit::Result NodeEdit::Text::setBound (string &source, const string &node,
+                                           const string &arg, bool bound,
+                                           double value, string &why)
+{
+    why.clear();
+    if (unreadable(source, why))
+        return REFUSED;
+
+    thUseParam q;
+
+    if (!useParam(source, node, arg, q))
+    {
+        why = "`" + node + "' is no use of a template with a parameter `" + arg + "'";
+        return REFUSED;
+    }
+    if (q.isString)
+    {
+        why = "`" + node + "." + arg + "' is a name; edit it in the text";
+        return REFUSED;
+    }
+    if (q.bound == bound)
+    {
+        why = "`" + node + "." + arg + (bound ? "' is set here already"
+                                              : "' is its template's already");
+        return REFUSED;
+    }
+
+    string text;
+
+    if (bound && !formatWithUnits(value, knobUnits(source, q.knob), text))
+    {
+        why = "cannot write that value in a .dsp";
+        return UNWRITABLE;
+    }
+
+    return inScope(source, why, [&](string &work) {
+        vector<string> lines;
+        bool endsWithNewline = true;
+        size_t open = 0, close = 0;
+
+        splitLines(work, lines, endsWithNewline);
+        if (!findNodeBlock(lines, node, open, close) ||
+            !(bound ? insertAssign(lines, open, close, arg, text)
+                    : dropAssign(lines, open, close, arg)))
+        {
+            why = "`" + node + "." + arg + "' is not written where this editor can change it";
+            return UNWRITABLE;
+        }
+        work = joinLines(lines, endsWithNewline);
+        return OK;
+    });
 }
 
 bool NodeEdit::Text::shared (const string &source, const string &node,
@@ -2747,17 +2937,78 @@ NodeEdit::Result NodeEdit::Text::addNode (string &source, const string &node,
     return OK;
 }
 
+static NodeEdit::Result removeBlock (string &source, const string &node,
+                                     int &removed, string &why);
+
+/* The knobs the use `node' leaves unbound, its inner uses' too. */
+static std::set<string> knobsOf (const string &source, const string &node)
+{
+    vector<thLexToken> t;
+    thTemplateRecord record;
+    thLexToken bad;
+    string why;
+    std::set<string> out;
+
+    if (!templated(source) || !thLexString(source, t) ||
+        !thExpandTemplates(t, why, bad, record))
+        return out;
+    for (const thUseBox &u : record.uses)
+        if (u.name == node || u.name.compare(0, node.size() + 1, node + ".") == 0)
+            for (const thUseParam &q : u.params)
+                if (!q.knob.empty())
+                    out.insert(q.knob);
+
+    return out;
+}
+
 NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
                                        int &removed, string &why)
 {
-    IN_TEMPLATE_SCOPE(removeNode(source, node, removed, why));
+    const std::set<string> knobs = knobsOf(source, node);
+    const Result r = removeBlock(source, node, removed, why);
+
+    /* A knob nothing reads now -- no use left unbinding it, no read in the
+       patch -- goes with the use that made it the patch's. */
+    for (const string &k : knobs)
+    {
+        string work = source, unused;
+        int reads = 0;
+        const Result gone = r == OK ? removeControl(work, k, reads, unused) : r;
+
+        if (gone == OK && reads == 0)
+            source = work;
+
+        /* Only its fields written, `@k.label' with no `@k =': the lines go
+           all the same, once no template declares it, or they would set
+           fields of nothing. */
+        else if (gone == NO_NODE && !knobOfTemplate(source, k))
+            inScope(source, unused, [&](string &text) {
+                vector<string> lines;
+                bool endsWithNewline = true;
+
+                splitLines(text, lines, endsWithNewline);
+                for (size_t i = lines.size(); i > 0; i--)
+                    if (trim(codeOf(lines[i - 1])).compare(0, k.size() + 2, "@" + k + ".") == 0)
+                        lines.erase(lines.begin() + (i - 1));
+                text = joinLines(lines, endsWithNewline);
+                return OK;
+            });
+    }
+
+    return r;
+}
+
+static NodeEdit::Result removeBlock (string &source, const string &node,
+                                     int &removed, string &why)
+{
+    IN_TEMPLATE_SCOPE(removeBlock(source, node, removed, why));
     why.clear();
     removed = 0;
 
     if (node.empty())
     {
         why = "no node named";
-        return REFUSED;
+        return NodeEdit::REFUSED;
     }
 
     vector<string> lines;
@@ -2771,7 +3022,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
     if (!findNodeBlock(lines, node, open, close, &element))
     {
         why = "no `node " + node + "' block in the file";
-        return NO_NODE;
+        return NodeEdit::NO_NODE;
     }
 
     /* One element of an array is the block that makes every element:
@@ -2780,7 +3031,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
     {
         why = "`" + node + "' is one element of an array; edit the "
               "array's block in the text";
-        return REFUSED;
+        return NodeEdit::REFUSED;
     }
 
     /* Anything reading from it has to stop, or the file loads with
@@ -2869,7 +3120,7 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
 
     source = joinLines(lines, endsWithNewline);
 
-    return OK;
+    return NodeEdit::OK;
 }
 
 /* Found as the parser finds it: outside every brace, comment and string, a

@@ -83,7 +83,7 @@ import { hidToggle } from './hid.js';
 import { phoneToggle } from './phonepane.js';
 import { createVideoView } from './videoview.js';
 import { MidiOutControls } from './midioutui.js';
-import { createNodeView } from './nodeview.js';
+import { createNodeView, library } from './nodeview.js';
 import { TapeDiff } from './tapediff.js';
 import { Keyboard, TypingKeys, noteName, showRange } from './keyboard.js';
 import { createKeyFocus } from './keyfocus.js';
@@ -3679,6 +3679,7 @@ async function start ()
     {
         ctx = new AudioContext({ latencyHint: 'interactive' });
         synth = await createSynth(ctx, { onLog: log,
+                                         onLibrary: library,
                                          onTape: (m) =>
                                          {
                                              micPeak = m.capture ?? 0;

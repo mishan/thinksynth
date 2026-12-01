@@ -173,6 +173,10 @@ public:
     using NodeEditor::onEditControl;
     using NodeEditor::rename;
     using NodeEditor::onExpressionEdited;
+    using NodeEditor::onBound;
+    using NodeEditor::looking;
+    using NodeEditor::shown;
+    using NodeEditor::goBack;
 
     /* The box index of the first probe panel, or -1. */
     int firstPanel (void) const
@@ -2221,6 +2225,94 @@ void checkUndo (thSynth &synth)
  * an editor attached to a channel the synth is playing: a control, a node's
  * value, one element of an array -- which is every element -- and an arg of
  * the io node. */
+/* A use opened, and one inside it: its template drawn, read-only, and no
+   act there -- a delete, an undo, a value typed, a box moved, a save --
+   writing a byte. Back a level at a time, and to the patch. */
+void checkInside (thSynth &synth, const string &corpus)
+{
+    const string copy = thUtil::tempFile("editorcheck-inside-");
+
+    std::filesystem::copy_file(corpus + "/trumpet.dsp", copy,
+                               std::filesystem::copy_options::overwrite_existing);
+
+    TestEditor *ed = Gtk::manage(new TestEditor(&synth));
+    Gtk::Window *w = new Gtk::Window();
+    std::vector<NodeCanvasWidget *> canvases;
+
+    w->set_child(*ed);
+    w->present();
+    pump(0.2);
+    collectWidgets(ed, canvases);
+
+    const auto read = [&] {
+        ifstream in(copy.c_str(), std::ios::binary);
+
+        return string((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+    };
+
+    if (canvases.empty() || !ed->open(copy))
+    {
+        ok(false, "the editor opens a copy of trumpet.dsp");
+        delete w;
+        return;
+    }
+
+    NodeCanvasWidget *canvas = canvases[0];
+
+    ed->save();
+
+    const string saved = read(), text = ed->text();
+    const int player = ed->graph().boxByName("player");
+
+    canvas->signal_use_opened().emit(player);
+
+    const NodeGraph &in = ed->shown();
+
+    ok(ed->looking() && canvas->graph() == &in && canvas->readOnly() &&
+       in.boxByName("parameters") >= 0 && in.boxByName("player.lips") >= 0 &&
+       in.boxByName("player.wind") >= 0,
+       "a use opened shows its template's nodes, read-only");
+
+    canvas->signal_use_opened().emit(in.boxByName("player.wind"));
+
+    const NodeGraph &deeper = ed->shown();
+    const int any = deeper.boxByName("player.wind.env");
+
+    ok(any >= 0 && deeper.boxByName("player.lips") < 0,
+       "and a use inside it, its own");
+
+    canvas->setSelected(any);
+    ed->onDeleteNode();
+    ed->onUndo();
+    for (size_t b = 0; b < ed->graph().boxes().size(); b++)
+        for (const NodeGraph::Param &p : ed->graph().boxes()[b].params)
+            ed->onParamEdited((int)b, p.name, 0.25);
+    ed->onBoxMoved(any);
+    ok(ed->text() == text, "inside, a delete, an undo, a value typed at "
+       "any box and a move change nothing");
+    ed->save();
+    ok(read() == saved, "and a save writes what it wrote at the patch");
+    ed->onRevert();
+    ok(ed->looking() && ed->shown().boxByName("player.wind.env") >= 0,
+       "read again, it is still open");
+
+    ok(ed->open(copy) && !ed->looking() && canvas->graph() == &ed->graph() &&
+       !canvas->readOnly(), "a file opened from inside a use opens at its patch");
+    canvas->signal_use_opened().emit(ed->graph().boxByName("player"));
+    canvas->signal_use_opened().emit(ed->shown().boxByName("player.wind"));
+    ed->goBack();
+    ok(ed->shown().boxByName("player.lips") >= 0 && ed->looking(),
+       "back a level, the use it was inside");
+    ed->goBack();
+    ok(!ed->looking() && canvas->graph() == &ed->graph() && !canvas->readOnly() &&
+       ed->graph().boxByName("player") == player,
+       "and back again, the patch, editable");
+
+    delete w;
+    std::filesystem::remove(copy);
+}
+
 void checkUndoLive (thSynth &synth)
 {
     const int chan = 7;
@@ -2510,7 +2602,7 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
 
             std::set<string> held;
             const string shown = keys(held);
-            const int op = (int)pick(10);
+            const int op = (int)pick(11);
             const string prev = want;
             const string before = ed->text();
             string what, join;
@@ -2733,6 +2825,31 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
 
                 ed->onExpressionEdited(node, arg, text);
             }
+            else if (op == 10)
+            {
+                /* A use's parameter set here or given back. */
+                vector<pair<int, string> > params;
+
+                for (size_t b = 0; b < nb; b++)
+                    for (const NodeGraph::Param &p : g.boxes()[b].params)
+                        if (g.boxes()[b].isUse && p.defaulted)
+                            params.push_back(make_pair((int)b, p.name));
+
+                if (params.empty())
+                    continue;
+
+                const pair<int, string> &at = params[pick(params.size())];
+                const string node = g.boxes()[at.first].name;
+                const bool here = pick(2) == 0;
+
+                what = "set here " + node + "." + at.second;
+
+                if (NodeEdit::Text::setBound(want, node, at.second, here, 0.5,
+                                             why) != NodeEdit::OK)
+                    refused++;
+
+                ed->onBound(node, at.second, here, 0.5);
+            }
             else if (op >= 8)
             {
                 vector<string> &from = op == 8 ? past : future;
@@ -2814,7 +2931,7 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
                 }
             }
 
-            if (op < 8 && ed->text() != before)
+            if ((op < 8 || op == 10) && ed->text() != before)
             {
                 if (join.empty() || join != lastJoin)
                     past.push_back(before);
@@ -5220,6 +5337,7 @@ int run (const string &pluginPath, const char *file)
     checkRandomEdits(synth, pluginPath);
     checkUndo(synth);
     checkUndoLive(synth);
+    checkInside(synth, getenv("THINK_DSP_PATH") ? getenv("THINK_DSP_PATH") : "dsp");
     checkSaveCorpus(synth, pluginPath);
     checkNodePanel(synth, file);
     checkEffectPanel(synth, pluginPath);

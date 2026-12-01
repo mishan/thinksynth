@@ -1041,6 +1041,145 @@ static void checkNodeText (const string &pluginPath)
           "and a Name is refused to a caller without the text");
 }
 
+/* A use of a template: its bindings as a node's args are, and each
+   parameter with a template default set here or given back by a toggle. */
+static void checkUse (const string &pluginPath)
+{
+    const string text =
+        "name \"P\";\n"
+        "template voice {\n    @note;\n    @attack = 5;\n    @attack.widget = 1;\n"
+        "    @attack.min = 1;\n    @attack.max = 100;\n"
+        "    node osc osc::simple { freq = @note; amp = 1; };\n"
+        "    node env math::mul { in0 = osc->out; in1 = @attack; };\n"
+        "    port out = env->out;\n};\n"
+        "node v voice { note = ionode->note; };\n"
+        "node w voice { note = 3; attack = 0.5; };\n"
+        "node x voice { note = 3; attack = 5 ms; };\n"
+        "node y voice { note = 3; attack = 2 * 0.25; };\n"
+        "node mix math::add { in0 = v->out; in1 = w->out; };\n"
+        "node ionode { channels = 1; out0 = mix->out; play = 1; };\n"
+        "io ionode;\n";
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    thSynthTree *tree = synth.parseTreeText("panelcheck", text);
+    NodeGraph graph, inside;
+
+    if (tree == NULL || !graph.build(tree) || !inside.buildInside(tree, "v"))
+    {
+        fail("the template fixture builds a graph", "");
+        delete tree;
+        return;
+    }
+    delete tree;
+
+    const auto box = [&] (const string &name)
+    {
+        for (size_t i = 0; i < graph.boxes().size(); i++)
+            if (graph.boxes()[i].name == name)
+                return (int)i;
+        return -1;
+    };
+
+    NodePanel panel;
+    thPanel built;
+
+    panel.setText(&text);
+    panel.setBox(&graph, box("w"));
+    panel.build(built);
+    check(built.title == "w" && built.subtitle == "voice",
+          "a use's panel is titled by it and names its template",
+          built.title + " / " + built.subtitle);
+
+    struct Row {
+        const char *what, *box, *row;
+        bool present;
+        thPanelRow::Kind kind;
+        bool editable;
+        double value;
+    };
+    const Row rows[] = {
+        { "a use's Name, offered", "w", "#name", true, thPanelRow::TEXT, true, 0 },
+        { "a number bound, offered", "w", "attack", true, thPanelRow::NUMBER, true, 0.5 },
+        { "set here, on", "w", "attack.here", true, thPanelRow::TOGGLE, true, 1 },
+        { "a knob, shown", "v", "attack", true, thPanelRow::READONLY, false, 5 },
+        { "set here, off", "v", "attack.here", true, thPanelRow::TOGGLE, true, 0 },
+        { "no default, no toggle", "v", "note.here", false, thPanelRow::TOGGLE, false, 0 },
+        { "a number with a unit, offered", "x", "attack", true, thPanelRow::NUMBER, true, 220.5 },
+        { "arithmetic of numbers, shown", "y", "attack", true, thPanelRow::READONLY, false, 0 },
+    };
+
+    for (const Row &r : rows)
+    {
+        panel.setBox(&graph, box(r.box));
+        panel.build(built);
+
+        const thPanelRow *got = built.find(r.row);
+
+        check(!r.present ? got == NULL
+                         : got != NULL && got->kind == r.kind &&
+                               got->editable == r.editable &&
+                               (r.kind == thPanelRow::TEXT || got->value == r.value),
+              string("use: ") + r.what,
+              got ? std::to_string(got->kind) + " " + got->text : string("(no row)"));
+    }
+
+    /* Inside a use, looking: nothing offered, every edit refused. */
+    {
+        bool offered = false, taken = false;
+        thPanelEdit edit;
+
+        for (size_t b = 0; b < inside.boxes().size(); b++)
+        {
+            panel.setBox(&inside, (int)b);
+            panel.build(built);
+            offered = offered || NodePanel::settable(&inside, (int)b);
+            for (const thPanelRow &r : built.rows)
+            {
+                offered = offered || r.editable;
+                taken = taken || panel.propose(r.id, "1", edit).ok;
+            }
+        }
+        check(inside.boxes().size() > 2 && !offered && !taken,
+              "inside a use, the panel offers nothing and takes nothing");
+    }
+
+    struct Intent {
+        const char *what, *box, *row, *text;
+        bool ok, changed;
+        thPanelEdit::Kind kind;
+        const char *field;
+        double value;
+    };
+    const Intent intents[] = {
+        { "given back", "w", "attack.here", "0", true, true,
+          thPanelEdit::NODE_BIND, "attack", 0 },
+        { "set here at the knob's value", "v", "attack.here", "1", true, true,
+          thPanelEdit::NODE_BIND, "attack", 5 },
+        { "set here already, nothing to do", "w", "attack.here", "1", true, false,
+          thPanelEdit::NODE_BIND, "attack", 0.5 },
+        { "a number bound, as a node's", "w", "attack", "0.7", true, true,
+          thPanelEdit::NODE_VALUE, "attack", 0.7 },
+        { "a knob typed into, refused", "v", "attack", "7", false, false,
+          thPanelEdit::NODE_VALUE, "", 0 },
+        { "no default, refused", "v", "note.here", "0", false, false,
+          thPanelEdit::NODE_BIND, "", 0 },
+    };
+
+    for (const Intent &i : intents)
+    {
+        thPanelEdit edit;
+
+        panel.setBox(&graph, box(i.box));
+
+        const thPanelResult r = panel.propose(i.row, i.text, edit);
+
+        check(r.ok == i.ok &&
+                  (!i.ok || (r.changed == i.changed && edit.kind == i.kind &&
+                             edit.row == i.field && edit.value == i.value &&
+                             (edit.kind != thPanelEdit::NODE_BIND || edit.node == i.box))),
+              string("use propose: ") + i.what, r.why);
+    }
+}
+
 /* ---- a composer stage's panel ---------------------------------------- */
 
 /* The piece.
@@ -2612,6 +2751,7 @@ int main (int argc, char **argv)
 
     checkNodes(pluginPath, graph);
     checkNodeText(pluginPath);
+    checkUse(pluginPath);
     checkStages(pluginPath, piece);
     checkRate(pluginPath, instrument);
 

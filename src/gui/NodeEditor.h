@@ -52,6 +52,8 @@ class thSynth;
  * is concerned: what this window writes, it writes to the .dsp on disk, and
  * only when asked.
  */
+struct thUseBox;
+
 class NodeEditor : public Gtk::Box
 {
 public:
@@ -137,6 +139,17 @@ protected:
     /* Arithmetic typed over `node'.`arg''s, in the box's panel or the
        arg's row: spliced in and the graph parsed again from it. */
     void onExpressionEdited (string node, string arg, string text);
+    void onBound (string node, string arg, bool here, double value);
+
+    /* Inside a use, read-only: `inside_' its path, "" at the patch. */
+    void showInside (string path);
+    void onUseOpened (int box);
+    void goBack (void);
+    void fillPathBar (void);
+    const thUseBox *useRecord (const string &path) const;
+    string useTemplate (const string &path) const;
+    bool looking (void) const { return !inside_.empty(); }
+    const NodeGraph &shown (void) const { return looking() ? insideGraph_ : graph_; }
     void onSelected (int box);
 
     /* A rubber band gathered several boxes; `n' of them. */
@@ -504,6 +517,8 @@ private:
     thSynthTree *tree_;     /* owned by this window */
 
     NodeGraph graph_;
+    string inside_;
+    NodeGraph insideGraph_;
 
     /* Where this .dsp came from, and where Save writes it back to. Read on
        open and written on save; never edited in place. */
@@ -596,6 +611,8 @@ private:
     Gtk::ScrolledWindow toolbarScroll_;
     Gtk::Paned outer_{Gtk::Orientation::HORIZONTAL};  /* palette | the rest   */
     Gtk::Paned split_{Gtk::Orientation::HORIZONTAL};  /* canvas  | parameters */
+    Gtk::Box canvasBox_{Gtk::Orientation::VERTICAL};
+    Gtk::Box pathBar_{Gtk::Orientation::HORIZONTAL};
     Gtk::ScrolledWindow scroller_;
     NodeCanvasWidget canvas_;
 

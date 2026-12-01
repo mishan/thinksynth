@@ -30,6 +30,7 @@
  * what goes wrong.
  */
 
+#include <functional>
 #include <string>
 #include <vector>
 #include <map>
@@ -46,6 +47,9 @@ using std::pair;
 
 class thSynthTree;
 class thNode;
+struct thUseLeaf;
+struct thUseText;
+struct thUseBox;
 
 class NodeGraph {
 public:
@@ -54,6 +58,10 @@ public:
     struct Port {
         string name;
         bool isInput;
+        /* A use's output: the node and port it is written out as, where it
+           is a wire -- what a probe on it taps. Empty for one that is
+           arithmetic, written out at every read: shown, not tapped. */
+        string tapNode, tapPort;
         /* Offset from the box's top-left, filled in by layout(). */
         double x, y;
     };
@@ -129,10 +137,19 @@ public:
            its own; a chanarg has the channel's, which is worth showing. */
         bool hasValue;
 
+        /* A use's parameter it leaves unbound: the knob `source' names, set
+           as a knob is and never wired or bound from here. */
+        bool knob;
+
+        /* A use's parameter its template has a default for, so it may be
+           given back to it. */
+        bool defaulted;
+
         Param (void) : kind(VALUE), value(0), min(0), max(0), step(0),
                        hasRange(false), rangeMin(0), rangeMax(0),
                        isExpr(false),
-                       isPort(false), isOutput(false), hasValue(false) { }
+                       isPort(false), isOutput(false), hasValue(false),
+                       knob(false), defaulted(false) { }
     };
 
     struct Box {
@@ -303,6 +320,16 @@ public:
         string exprNode;    /* the node whose arg it feeds        */
         string exprArg;
 
+        /* A use of a template, drawn as one box (thUseBox, the expander's
+           record of it). Its inputs are the template's numeric parameters
+           and its outputs its ports; the nodes written out for it are not
+           drawn, and a wire into or out of one is drawn to or from this
+           box, as the file spells it. Its params are its bindings: a
+           number, a wire, a control, arithmetic, or, left unbound, the
+           knob it is. */
+        bool isUse;
+        string useTempl;
+
         /* The synthesised node whose `out' this box's output really is --
            the last of the chain the desugar built. The box name is the
            stable one and is what a `# @probe' line holds; this is what the
@@ -316,7 +343,7 @@ public:
                      ctlValue(0), ctlMin(0), ctlMax(1), ctlStep(0),
                      groupHead(false),
                      attachedTo(-1), attachSlot(0), attachH(0),
-                     isProbe(false), isExpr(false) { }
+                     isProbe(false), isExpr(false), isUse(false) { }
     };
 
     struct Edge {
@@ -339,6 +366,17 @@ public:
        plugin, so plugin-internal state (thPlugin::ARG_STATE) is left out --
        a delay line's ring buffer is not something anyone should be wiring. */
     bool build (thSynthTree *tree);
+
+    /* The view inside the use `path' (`player', `player.wind'): its
+       template's own nodes, real and named as written out; its inner uses
+       folded, as a patch's are; its parameters the outputs of a box named
+       `parameters', each labeled with what this use binds it to; its ports
+       the inputs of one named `ports'. Wired as the template writes it.
+       False if `path' names no use. */
+    bool buildInside (thSynthTree *tree, const string &path);
+
+    /* True for a view inside a use, which no edit may be made through. */
+    bool inside (void) const { return inside_; }
 
     /* Assigns layers, orders within layers, and pixel positions. */
     void layout (void);
@@ -564,6 +602,17 @@ public:
 private:
     static int findPort (const Box &b, const string &name, bool wantInput);
 
+    /* Where a leaf's wire starts: a box, and its port by name ("" for the
+       first), or -1. */
+    typedef std::function<int (const thUseLeaf &, string &)> Resolve;
+
+    Box nodeBox (thSynthTree *tree, thNode *n);
+    Box useBox (thSynthTree *tree, const thUseBox &u);
+    bool wireLeaf (const thUseLeaf &l, int toBox, int toPort,
+                   const Resolve &resolve);
+    void feedText (thSynthTree *tree, const string &name, const thUseText &t,
+                   int toBox, const string &arg, const Resolve &resolve);
+
     /* Decides which controls attach to which box. Called by layout(). */
     void assignAttachments (void);
     void collectParams (thSynthTree *tree, thNode *n, Box &b);
@@ -574,6 +623,7 @@ private:
     vector<Box> boxes_;
     vector<Edge> edges_;
     map<string, int> byName_;   /* node name -> box index (the sink, for io) */
+    bool inside_ = false;
 
     double width_, height_;
     int layers_;

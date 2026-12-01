@@ -231,13 +231,20 @@ loads as a patch of its own,
 and `scripts/dspexpand --catalog file.dsp` prints the templates' docs,
 parameters and ports, and the knobs uses share, as JSON.
 
-**The editor** writes the patch and never a template: a node or a control
-inside a template is not reachable from the patch's canvas or panel, a
-template's knob moved on the panel is written to the patch's own `@p` line
-(added if the patch has none), and a template's knob cannot be renamed or
-removed from a patch. An edit that would leave the file not reading is
-refused and changes nothing. A template's block must have its lines to
-itself for the editor to write the file at all.
+**The editor** writes the patch and never a template. A use is one box on
+the canvas, its inputs the template's numeric parameters and its outputs
+its ports; the nodes written out for it are not drawn. Its panel shows each
+binding, and each parameter the template has a default for has a "set
+here" toggle: on writes `p = VALUE;` into the use's block, off removes the
+line and the template's default and knob come back, as cutting a wire into
+it does. A template's knob moved on the panel is written to the patch's own
+`@p` line (added if the patch has none), and a template's knob cannot be
+renamed or removed from a patch; deleting a use takes the patch's lines for
+a knob nothing else reads. On the desktop a use opens (double-click, or
+Enter) onto its template's nodes, read-only, with a bar to go back. An
+edit that would leave the file not reading is refused and changes nothing.
+A template's block must have its lines to itself for the editor to write
+the file at all.
 
 **Libraries.** Templates many patches share live in a library,
 `templates/NAME.dspt`, which a patch reads with a line at its top, before

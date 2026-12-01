@@ -483,6 +483,24 @@ static bool readValue (thSynth &synth, const string &path, const string &node,
             ok = true;
         }
     }
+    else
+    {
+        /* A use of a template has no node of its own: its binding, as the
+           graph reads it from what the expander kept. */
+        NodeGraph g;
+
+        g.build(tree);
+
+        const int b = g.boxByName(node);
+
+        if (b >= 0 && g.boxes()[b].isUse)
+            for (const NodeGraph::Param &p : g.boxes()[b].params)
+                if (p.name == arg && p.kind == NodeGraph::Param::VALUE && p.hasValue)
+                {
+                    out = p.value;
+                    ok = true;
+                }
+    }
 
     delete tree;
 
@@ -845,6 +863,36 @@ int main (int argc, char **argv)
             else if (!quiet)
                 printf("ok    setExpression: %s\n", c.what);
         }
+
+        /* An arg the file never gave, added to a block whose last statement
+           runs onto the closing brace's line: after it, not inside it. */
+        string text = "node o a::b { freq = 1 +\n    2; };\n", why;
+        const string want = "node o a::b { freq = 1 +\n    2; amp = 0.5; };\n";
+
+        if (NodeEdit::Text::setValue(text, "o", "amp", 0.5, why) != NodeEdit::OK ||
+            text != want)
+        {
+            printf("FAIL  setValue: a new line after a statement on the closing "
+                   "brace's line (%s)\n%s", why.c_str(), text.c_str());
+            failed++;
+        }
+        else if (!quiet)
+            printf("ok    setValue: a new line after a statement on the closing "
+                   "brace's line\n");
+
+        /* A node written with no space before its brace is a node, and the
+           io node's word after its name is no template. */
+        text = "node ionode{ channels = 1; };\nnode o osc::simple{ };\n";
+
+        if (NodeEdit::Text::connect(text, "ionode", "out0", "o", "out", why) != NodeEdit::OK ||
+            text.find("out0 = o->out;") == string::npos)
+        {
+            printf("FAIL  connect: into an io node written `ionode{' (%s)\n%s",
+                   why.c_str(), text.c_str());
+            failed++;
+        }
+        else if (!quiet)
+            printf("ok    connect: into an io node written `ionode{'\n");
     }
 
     int unwritable = 0, noops = 0, respelt = 0;
@@ -1383,6 +1431,14 @@ int main (int argc, char **argv)
             const string port = fb.ports[ed.fromPort].name;
 
             if (NodeEdit::Text::shared(original, tb.name, arg))
+                continue;
+
+            /* A use's knob: never wired or cut from here (NodeEdit refuses). */
+            bool knob = false;
+
+            for (const NodeGraph::Param &q : tb.params)
+                knob = knob || (q.name == arg && q.knob);
+            if (knob)
                 continue;
 
             if (!spit(tmp, original))

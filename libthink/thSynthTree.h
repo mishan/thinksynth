@@ -25,6 +25,7 @@
 #include "thExport.h"
 
 #include "thExpr.h"
+#include "thTemplates.h"
 #include "thNode.h"
 
 class thSynth;
@@ -230,6 +231,15 @@ public:
     /* One per expression the desugar rewrote, empty before it runs. See
        thExprBox. */
     const vector<thExprBox> &exprBoxes (void) const { return exprBoxes_; }
+
+    /* What each use of a template was, and each read of a use's port,
+       kept for an editor to draw the use as one box (thTemplateRecord).
+       Not carried by the copy constructor, as exprBoxes are not. */
+    const thTemplateRecord &templateRecord (void) const { return templateRecord_; }
+    void setTemplateRecord (const thTemplateRecord &r) { templateRecord_ = r; }
+
+    /* The use a node was written out for, the innermost, or NULL. */
+    const thUseBox *useMaking (const string &name) const;
 
     /* The record whose synthesised nodes include `name', or NULL. */
     const thExprBox *exprBoxMaking (const string &name) const;
@@ -465,6 +475,7 @@ private:
 
     /* What desugarExprs() left behind, for the editor. Not copied either. */
     std::vector<thExprBox> exprBoxes_;
+    thTemplateRecord templateRecord_;
 
     string name_, desc_, category_;
     std::map<string, string> controller_;     /* by device */

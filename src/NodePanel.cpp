@@ -66,20 +66,14 @@ static bool offered (const NodeGraph::Param &p)
     return p.kind == NodeGraph::Param::VALUE && !p.isOutput && p.hasValue;
 }
 
-/* A use's own node, `voice.env': its template's, which no edit of the
-   patch writes (docs/DSP_FORMAT.md), so its values are shown, not
-   offered. */
-static bool ofUse (const NodeGraph::Box *b)
-{
-    return !b->isExpr && !b->isProbe && !b->isControl &&
-           b->name.find('.') != string::npos;
-}
+/* A use's toggle for `param': set here, or its template's. */
+static const char HERE[] = ".here";
 
 bool NodePanel::settable (const NodeGraph *graph, int box)
 {
     const NodeGraph::Box *b = boxOf(graph, box);
 
-    if (b == NULL || ofUse(b))
+    if (b == NULL || graph->inside())
         return false;
 
     for (size_t i = 0; i < b->params.size(); i++)
@@ -371,10 +365,7 @@ bool NodePanel::build (thPanel &out) const
     /* A probe and an expression have no name of their own in the text. */
     if (text_ != NULL && !b->isProbe && !b->isExpr)
     {
-        thPanelRow name = textRow(NAME_ROW, "Name", b->isControl ? b->ctlArg : b->name);
-
-        name.editable = name.editable && !ofUse(b);
-        build.add(name, "", "");
+        build.add(textRow(NAME_ROW, "Name", b->isControl ? b->ctlArg : b->name), "", "");
     }
 
     /* The arithmetic an arg is written as, in the file's own spelling:
@@ -406,21 +397,48 @@ bool NodePanel::build (thPanel &out) const
             if (b->params[i].isOutput != (outputs == 1))
                 continue;
 
-            thPanelRow r = rowFor(b->params[i]);
+            const NodeGraph::Param &p = b->params[i];
+            thPanelRow r = rowFor(p);
 
-            r.editable = r.editable && !ofUse(b);
-            if (b->params[i].isExpr && !ofUse(b) &&
-                written(b->name, b->params[i].name, text))
+            if (p.isExpr && written(b->name, p.name, text))
             {
                 r.kind = thPanelRow::TEXT;
                 r.editable = true;
                 r.text = text;
             }
+            if (p.knob)
+                r.desc = describe(p, "Its template's knob, left unbound: "
+                                     "set it on its strip, or set it here.");
+            if (b->isUse && p.kind == NodeGraph::Param::VALUE && !p.hasValue)
+            {
+                r.kind = thPanelRow::READONLY;
+                r.editable = false;
+                r.text = p.source;
+            }
 
             build.add(r, outputs ? "Outputs" : "", "");
+
+            if (!b->isUse || !p.defaulted || text_ == NULL)
+                continue;
+
+            thPanelRow here;
+
+            here.id = p.name + HERE;
+            here.label = r.label + " set here";
+            here.kind = thPanelRow::TOGGLE;
+            here.editable = true;
+            here.value = p.knob ? 0 : 1;
+            here.desc = "On, this use's own; off, its template's default "
+                        "and knob.";
+            build.add(here, "", "");
         }
 
     build.finish(out);
+
+    /* Inside a use, looking: shown, not offered. */
+    if (graph_->inside())
+        for (thPanelRow &r : out.rows)
+            r.editable = false;
 
     return !out.rows.empty();
 }
@@ -465,9 +483,12 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
         return thPanelResult::refuse("no such node");
     }
 
+    if (graph_->inside())
+        return thPanelResult::refuse("inside a use, nothing is edited");
+
     if (row == NAME_ROW)
     {
-        if (text_ == NULL || b->isProbe || b->isExpr || ofUse(b))
+        if (text_ == NULL || b->isProbe || b->isExpr)
             return thPanelResult::refuse("no name to change here");
 
         out.kind = thPanelEdit::NODE_RENAME;
@@ -490,6 +511,25 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
     if (row == EXPR_ROW)
         return thPanelResult::refuse("that arithmetic is edited in the text");
 
+    const size_t cut = row.size() - (sizeof HERE - 1);
+
+    if (b->isUse && row.size() > sizeof HERE - 1 && row.compare(cut, string::npos, HERE) == 0)
+    {
+        for (const NodeGraph::Param &p : b->params)
+            if (p.name == row.substr(0, cut) && p.defaulted && text_ != NULL &&
+                (valueText == "0" || valueText == "1"))
+            {
+                out.kind = thPanelEdit::NODE_BIND;
+                out.node = b->name;
+                out.row = p.name;
+                out.value = valueText == "1" ? p.value : 0;
+                return against(p.knob ? "0" : "1");
+            }
+
+        return thPanelResult::refuse(row.substr(0, cut) + " is not set here "
+                                     "or given back by " + valueText);
+    }
+
     size_t at = 0;
 
     while (at < b->params.size() && b->params[at].name != row)
@@ -502,7 +542,7 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
 
     /* A shown row is not an offered one, and a panel drawn before the graph
        was rewired may still have one. The thing to change is the wire. */
-    if (!offered(p) || ofUse(b))
+    if (!offered(p))
         return thPanelResult::refuse(row + " is not a value this node owns");
 
     const thPanelRow described = rowFor(p);

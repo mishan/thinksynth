@@ -1091,13 +1091,38 @@ int thSynth::armAt (int channum, const string &node, const string &arg,
         }
     }
 
+    /* A use of a template is one box on the canvas and no node: a probe on
+       its port taps the node the port is written out as, where the port is
+       a wire. One that is arithmetic is written out at every read, and
+       there is no one point to tap. */
+    string tap = arg;
+
+    if (n == NULL)
+        for (const thUseBox &u : tree->templateRecord().uses)
+            if (u.name == node)
+                for (const thUsePort &p : u.ports)
+                    if (p.name == arg)
+                    {
+                        const size_t at = p.wire.find("->");
+
+                        if (at == string::npos)
+                        {
+                            why = "port '" + arg + "' of '" + node + "' is arithmetic, "
+                                  "written out where it is read, so there is no one "
+                                  "point to tap";
+                            return -1;
+                        }
+                        n = tree->findNode(p.wire.substr(0, at));
+                        tap = p.wire.substr(at + 2);
+                    }
+
     if (n == NULL)
     {
         why = "no node called '" + node + "'";
         return -1;
     }
 
-    thArg *a = n->getArg(arg);
+    thArg *a = n->getArg(tap);
 
     if (a == NULL)
     {

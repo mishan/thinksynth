@@ -94,7 +94,8 @@ public:
         KEY_UP,
         KEY_DOWN,
         KEY_DELETE,         /* Delete and Backspace */
-        KEY_SELECT_ALL      /* Ctrl+A, Cmd+A on a Mac */
+        KEY_SELECT_ALL,     /* Ctrl+A, Cmd+A on a Mac */
+        KEY_ENTER
     };
 
     /* Held with a key or a press. MOD_CTRL is Cmd on a Mac. */
