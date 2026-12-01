@@ -3953,6 +3953,30 @@ try
         await page.click('#nodezoom1');
     }
 
+    /* A patch with a use of a library's template draws it, the library
+       given to the page's own copy of the model too. */
+    {
+        const was = await page.$eval('#patch', (s) => s.value);
+
+        await page.selectOption('#patch', 'trumpet.dsp');
+        await page.evaluate(() => window.solo.settled());
+
+        const player = await page.evaluate(() =>
+        {
+            const g = window.solo.node();
+
+            for (let i = 0; i < g.boxes; i++)
+                if (g.box(i).name === 'player')
+                    return g.box(i).name;
+
+            return null;
+        });
+
+        check(player === 'player', 'trumpet.dsp draws its use of brass as one box');
+        await page.selectOption('#patch', was);
+        await page.evaluate(() => window.solo.settled());
+    }
+
     const graph = await page.evaluate(() => window.solo.node());
     const offered = await page.$$eval('#nodefile option',
                                       (os) => os.map((o) => o.value));
