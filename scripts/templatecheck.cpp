@@ -1100,7 +1100,11 @@ static const Refusal refusals[] = {
       "`s' is a string: bind it to one", 2 },
     { "templates nested past the most a patch is written out to",
       "template t0 { node m math::mul { in0 = 1; }; port o = m->out; };\ntemplate t1 { node u0 t0 { }; node u1 t0 { }; node u2 t0 { }; node u3 t0 { }; node u4 t0 { }; node u5 t0 { }; node u6 t0 { }; node u7 t0 { }; node u8 t0 { }; node u9 t0 { }; port o = u0->o; };\ntemplate t2 { node u0 t1 { }; node u1 t1 { }; node u2 t1 { }; node u3 t1 { }; node u4 t1 { }; node u5 t1 { }; node u6 t1 { }; node u7 t1 { }; node u8 t1 { }; node u9 t1 { }; port o = u0->o; };\ntemplate t3 { node u0 t2 { }; node u1 t2 { }; node u2 t2 { }; node u3 t2 { }; node u4 t2 { }; node u5 t2 { }; node u6 t2 { }; node u7 t2 { }; node u8 t2 { }; node u9 t2 { }; port o = u0->o; };\ntemplate t4 { node u0 t3 { }; node u1 t3 { }; node u2 t3 { }; node u3 t3 { }; node u4 t3 { }; node u5 t3 { }; node u6 t3 { }; node u7 t3 { }; node u8 t3 { }; node u9 t3 { }; port o = u0->o; };\ntemplate t5 { node u0 t4 { }; node u1 t4 { }; node u2 t4 { }; node u3 t4 { }; node u4 t4 { }; node u5 t4 { }; node u6 t4 { }; node u7 t4 { }; node u8 t4 { }; node u9 t4 { }; port o = u0->o; };\nnode big t5 { };\n",
-      "template `t5' written out is more than 200000 tokens", 6 },
+      "template `t5' written out is more than", 6 },
+    { "templates each under the most, past it together",
+      "template t0 { node m math::mul { in0 = 1; }; port o = m->out; };\ntemplate t1 { node u0 t0 { }; node u1 t0 { }; node u2 t0 { }; port o = u0->o; };\ntemplate t2 { node u0 t1 { }; node u1 t1 { }; node u2 t1 { }; port o = u0->o; };\ntemplate t3 { node u0 t2 { }; node u1 t2 { }; node u2 t2 { }; port o = u0->o; };\ntemplate t4 { node u0 t3 { }; node u1 t3 { }; node u2 t3 { }; port o = u0->o; };\ntemplate t5 { node u0 t4 { }; node u1 t4 { }; node u2 t4 { }; port o = u0->o; };\ntemplate t6 { node u0 t5 { }; node u1 t5 { }; node u2 t5 { }; port o = u0->o; };\ntemplate t7 { node u0 t6 { }; node u1 t6 { }; node u2 t6 { }; port o = u0->o; };\ntemplate big0 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big1 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big2 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big3 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big4 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big5 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big6 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big7 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big8 { node a t7 { }; node b t7 { }; port o = a->o; };\ntemplate big9 { node a t7 { }; node b t7 { }; port o = a->o; };\n",
+      "template `big3' written out is more than the 200000 tokens every template "
+      "in a file may take in all", 12 },
     { "`template' with no block, before an array",
       "template t;\nnode o[2] osc::simple { freq = 440; };\n"
       "node m math::mul { in0 = o[0]->out; in1 = 1; };\n",
@@ -1522,21 +1526,28 @@ corpus (const string &plugins, int argc, char **argv, int first)
         if (!thTemplateUses(tokens).empty())
         {
             string twin = text, why;
-            Tokens again;
+            Tokens again = tokens;
+            std::set<string> pasted;
 
             /* Each `use' statement's own span, last first, however it is
-               laid out. */
-            for (size_t k = tokens.size(); k-- > 0;)
-                if (tokens[k].kind == thLexToken::WORD && tokens[k].text == "use" &&
-                    k + 2 < tokens.size() && tokens[k + 1].kind == thLexToken::STRING &&
-                    punct(tokens[k + 2], ";") && (k == 0 || punct(tokens[k - 1], ";")))
-                {
-                    string libText;
+               laid out; then the `use' lines those libraries brought, until
+               none is left, each library pasted once. */
+            for (int pass = 0; pass < 16 && !thTemplateUses(again).empty(); pass++)
+            {
+                for (size_t k = again.size(); k-- > 0;)
+                    if (again[k].kind == thLexToken::WORD && again[k].text == "use" &&
+                        k + 2 < again.size() && again[k + 1].kind == thLexToken::STRING &&
+                        punct(again[k + 2], ";") && (k == 0 || punct(again[k - 1], ";")))
+                    {
+                        string libText;
 
-                    thTemplateLibrary(tokens[k + 1].text, libText, why);
-                    twin.replace(tokens[k].off, tokens[k + 2].end - tokens[k].off, libText);
-                }
-            thLexString(twin, again);
+                        if (pasted.insert(again[k + 1].text).second)
+                            thTemplateLibrary(again[k + 1].text, libText, why);
+                        twin.replace(again[k].off, again[k + 2].end - again[k].off,
+                                     libText);
+                    }
+                thLexString(twin, again);
+            }
             if (!thTemplateUses(again).empty())
                 report(false, string(argv[i]) + ": its libraries pasted in",
                        "a `use' is left in the twin");
@@ -2425,6 +2436,7 @@ libraries (void)
     library("late", "template z { node m math::mul { in0 = 1; }; port o = m->out; };\n"
                     "use \"tlib\";\n");
     library("nest", "use \"nolib\";\n");
+    library("lleak", "template lk { node a t2 { }; port o = a->o; };\n");
     library("notonly", "node x math::mul { in0 = 1; };\n");
     library("badlex", "template q {\n    description \"no end\n};\n");
     library("broken", "template b {\n    node m math::mul { in0 = zz->out; };\n"
@@ -2472,8 +2484,18 @@ static const LibraryRefusal libraryRefusals[] = {
       "templates/nest.dspt, using `nolib'", "no template library `nolib'", 1 },
     { "a template of a library reached only through another",
       "use \"uses\";\nnode a t2 { };\n",
-      "template `t2' is library `tlib''s, which this file reaches only through "
-      "another: add `use \"tlib\";'", "", 2 },
+      "template `t2' is in library `tlib', which this file does not name: "
+      "add `use \"tlib\";'", "", 2 },
+    { "a template of the file's own using one of a library reached through another",
+      "use \"uses\";\ntemplate own { node a t2 { }; port o = a->o; };\n",
+      "template `t2' is in library `tlib', which this file does not name", "", 2 },
+    { "a library's template using one of a library it does not name",
+      "use \"tlib\";\nuse \"lleak\";\n",
+      "template `t2' is in library `tlib', which library `lleak' does not name", "", 2 },
+    { "a template of the file's own named like one a library loads for another",
+      "use \"uses\";\ntemplate t2 { node m math::mul { in0 = 1; }; port o = m->out; };\n",
+      "template `t2' is already defined, by templates/tlib.dspt 11:10, which a "
+      "library this file uses loads", "", 2 },
     { "a library holding a node", "use \"notonly\";\n",
       "a library holds templates only", "templates/notonly.dspt 11:1", 1 },
     { "a library that does not lex", "use \"badlex\";\n",

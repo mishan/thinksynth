@@ -165,9 +165,10 @@ io ionode;
 ```
 
 `node v voice` is a use: a type with no `::` is a template's name. A template
-is defined before its first use, and holds parameters, nodes, ports, and its
-`description` and `tags`; not the io node, a `controller`, another template's
-use, or any name from outside it. It sees its parameters and its own nodes.
+is defined before its first use, and holds parameters, nodes, uses of
+templates defined before it, ports, and its `description` and `tags`; not the
+io node, a `controller`, or any name from outside it. It sees its parameters,
+its own nodes and its uses' ports.
 
 **Parameters are inputs and knobs alike.** Inside, `@p` is whatever the use
 binds: a wire, a number with its unit, a patch's control, an expression,
@@ -203,6 +204,20 @@ is not a node: its expression is written out at every read, so arithmetic in
 a port is computed once for each read. Keep ports wires to node outputs and
 the arithmetic in nodes.
 
+**Templates using templates.** A use inside a template is written as one in a
+patch, its bindings reading the template's parameters, nodes and other uses'
+ports, and its knobs prefixed with `knobs "P"` if wanted. A parameter it
+leaves unbound is the outer template's, declared as the inner template
+declares it: the outer template may not write its own `@p` lines for it, or
+`@p;`, since a knob has one declaration; to declare another, bind the inner
+use to a parameter of the outer's own. Two inner uses leaving one name unbound
+share it. An inner string parameter is bound to a string. The nodes of a use
+inside a use are named `b.wind.env`, and a knob one feeds is headed on the
+panel by the innermost use, `env (wind)`, unless another node would head so
+too, when each takes its whole path, `env (b1.wind)`. A template cannot use
+itself or one defined after it, and a patch or a template written out past
+200000 tokens is refused, since nesting multiplies at each level.
+
 **Names.** A use's nodes are named `v.env`, `v.freq`, which no source spells,
 so they cannot be wired to from outside and a patch node `env` beside them is
 another node. A use and a patch node may not share a name. A misspelled
@@ -234,13 +249,19 @@ use "breath";
 
 `dsp/templates/breath.dspt` is a player's breath -- an envelope, a tongued
 start and a late vibrato that moves the breath with the pitch -- and the
-tail a bore rings on with, which trumpet, trombone, horn and tuba share.
+tail a bore rings on with.
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,
 digits and `_`; a library used twice, one that is not there (answered with
-the nearest and the list), a `use` in a library, and a template two
-libraries or a library and the file both define are refused. Using a library
+the nearest and the list), and a template two libraries or a library and the
+file both define are refused. A library may itself `use` others, before its
+templates: they load first, each once however many use it, and libraries
+using each other are refused, naming the chain. A file uses the templates
+of the libraries it names only, and a library those of its own and the ones
+it names; a template reached only through another library is refused,
+saying which `use` to add. `dsp/templates/brass.dspt` uses `breath` for a
+brass player, which trumpet, trombone, horn and tuba are. Using a library
 is pasting it in place of its `use` line: the patch plays, shows its
 controls and edits as that file would. What is said of a library's line
 says the patch's line that uses it, and the library's own line and column:
