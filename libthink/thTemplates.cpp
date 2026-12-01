@@ -502,10 +502,19 @@ Expander::readTemplate (size_t b, size_t e)
                             " tokens every template in a file may take in all: "
                             "templates used inside templates multiply at each "
                             "level");
+            /* Each once: two uses of one template give one declaration,
+               and a chain of such would double it at every link. */
             for (const auto &k : inner.knobs_)
                 for (const Source &src : k.second.from)
                     for (const Origin &g : origins(src))
-                        t.origins[k.first].push_back(g);
+                    {
+                        vector<Origin> &o = t.origins[k.first];
+
+                        if (std::none_of(o.begin(), o.end(), [&](const Origin &h) {
+                                return h.templ == g.templ && h.param == g.param &&
+                                       h.strings == g.strings; }))
+                            o.push_back(g);
+                    }
             t.body = flat;
             break;
         }
@@ -1436,6 +1445,12 @@ Expander::run (Tokens &out)
 
         if (!resolve(Tokens(in_.begin() + st.b, in_.begin() + st.e), "", stack, out))
             return false;
+        if (out.size() > TH_TEMPLATE_TOKENS)
+            return fail(in_[st.b], (outer_.empty() ? string("the patch")
+                                                   : "template " + quote(outer_)) +
+                        " written out is more than " +
+                        std::to_string(TH_TEMPLATE_TOKENS) + " tokens: ports read "
+                        "many times are written out at every read");
     }
 
     if (outer_.empty())
