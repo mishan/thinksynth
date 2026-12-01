@@ -209,6 +209,10 @@ struct Template
     std::map<string, vector<Origin> > origins;    /* by parameter     */
     thLexToken at;
     Tokens body;
+    Tokens source;          /* the body as written, before its uses were
+                               written out: what an editor shows inside */
+    vector<thUseBox> uses;  /* the records of the uses inside it, named
+                               within it (`wind'), each level's */
     std::map<string, vector<std::pair<string, Tokens> > > portFields;
     std::map<string, thLexToken> fieldAt;
     vector<string> portOrder;
@@ -218,6 +222,72 @@ struct Template
     std::set<string> inner;
     std::map<string, Range> ports;                /* each port's expression  */
 };
+
+/* Tokens as a person writes them: `freq->out * (1 + @x)'. */
+string
+written (const Tokens &t)
+{
+    string out;
+
+    for (size_t i = 0; i < t.size(); i++)
+    {
+        const thLexToken &w = t[i];
+        const bool tight = i == 0 || isPunct(w, ")") || isPunct(w, ",") ||
+                           isPunct(w, "->") || isPunct(w, ".") ||
+                           isPunct(t[i - 1], "(") || isPunct(t[i - 1], "@") ||
+                           isPunct(t[i - 1], "->") || isPunct(t[i - 1], ".") ||
+                           (isPunct(t[i - 1], "-") && (i == 1 || isPunct(t[i - 2], "(")));
+
+        out += (tight ? "" : " ") +
+               (w.kind == thLexToken::STRING ? "\"" + w.text + "\"" : w.text);
+    }
+    return out;
+}
+
+/* What `t' reads, each once, left to right: `node->port' and `@control'. */
+vector<thUseLeaf>
+leavesOf (const Tokens &t)
+{
+    vector<thUseLeaf> out;
+    const auto add = [&](const thUseLeaf &l) {
+        for (const thUseLeaf &o : out)
+            if (o.isChan == l.isChan && o.node == l.node && o.arg == l.arg)
+                return;
+        out.push_back(l);
+    };
+
+    for (size_t k = 0; k < t.size(); k++)
+        if (isPunct(t[k], "@") && k + 1 < t.size() && t[k + 1].kind == thLexToken::WORD)
+        {
+            thUseLeaf l;
+
+            l.isChan = true;
+            l.node = t[k + 1].text;
+            add(l);
+            k++;
+        }
+        else if (t[k].kind == thLexToken::WORD && k + 2 < t.size() &&
+                 isPunct(t[k + 1], "->") && t[k + 2].kind == thLexToken::WORD)
+        {
+            thUseLeaf l;
+
+            l.node = t[k].text;
+            l.arg = t[k + 2].text;
+            add(l);
+            k += 2;
+        }
+    return out;
+}
+
+thUseText
+textOf (const Tokens &t)
+{
+    thUseText x;
+
+    x.text = written(t);
+    x.leaves = leavesOf(t);
+    return x;
+}
 
 /* The library a template is from, "" for the file's own. */
 string
@@ -292,6 +362,12 @@ public:
         return out;
     }
 
+    /* Each use, and each use inside one, as an editor draws them. */
+    void records (vector<thUseBox> &out);
+
+    /* Each arg outside a use reading a use's port, as written. */
+    const vector<thPortRead> &portReads (void) const { return reads_; }
+
     /* Each knob two or more uses share, and the uses. */
     std::map<string, vector<string> > shared (void) const;
 
@@ -338,6 +414,7 @@ private:
     std::map<string, Template> &templates_;
     long &budget_;      /* tokens every template written out may still take */
     std::map<string, Use> uses_;
+    vector<thPortRead> reads_;
     vector<string> templateOrder_, useOrder_;
 
     /* The knobs uses leave to the patch, by name: each template that
@@ -426,6 +503,7 @@ private:
     }
 
     bool readTemplate (size_t b, size_t e);
+    void readsOfPorts (size_t b, size_t e);
     bool checkTemplate (const Template &t);
     bool readUse (size_t b, size_t open, const Template &t, const string &prefix);
 
@@ -471,6 +549,7 @@ Expander::readTemplate (size_t b, size_t e)
     t.name = name.text;
     t.at = name;
     t.body.assign(in_.begin() + b + 3, in_.begin() + close);
+    t.source = t.body;
 
     /* Uses inside it are written out here, as a patch's are, so the body
        is flat and a use of this template is any template's. */
@@ -504,6 +583,7 @@ Expander::readTemplate (size_t b, size_t e)
                             "level");
             /* Each once: two uses of one template give one declaration,
                and a chain of such would double it at every link. */
+            inner.records(t.uses);
             for (const auto &k : inner.knobs_)
                 for (const Source &src : k.second.from)
                     for (const Origin &g : origins(src))
@@ -1459,6 +1539,8 @@ Expander::run (Tokens &out)
             continue;
         }
 
+        if (outer_.empty())
+            readsOfPorts(st.b, st.e);
         if (!resolve(Tokens(in_.begin() + st.b, in_.begin() + st.e), "", stack, out))
             return false;
         if (out.size() > TH_TEMPLATE_TOKENS)
@@ -1473,6 +1555,154 @@ Expander::run (Tokens &out)
         out.push_back(in_.back());
 
     return true;
+}
+
+/* The args of the node statement [b, e) that read a use's port, as the
+   file writes them. */
+void
+Expander::readsOfPorts (size_t b, size_t e)
+{
+    size_t open = b;
+
+    if (!isWord(in_[b], "node"))
+        return;
+    while (open < e && !isPunct(in_[open], "{"))
+        open++;
+    for (size_t s = open + 1; s + 2 < e;)
+    {
+        size_t end = s;
+        int depth = 0;
+
+        while (end < e && !(depth == 0 && (isPunct(in_[end], ";") || isPunct(in_[end], "}"))))
+        {
+            depth += isPunct(in_[end], "(") ? 1 : isPunct(in_[end], ")") ? -1 : 0;
+            end++;
+        }
+        if (in_[s].kind == thLexToken::WORD && s + 2 < end && isPunct(in_[s + 1], "="))
+        {
+            const Tokens expr(in_.begin() + s + 2, in_.begin() + end);
+            thPortRead r;
+
+            r.node = in_[b + 1].text;
+            r.arg = in_[s].text;
+            r.reads = textOf(expr);
+            for (const thUseLeaf &l : r.reads.leaves)
+                if (!l.isChan && uses_.count(l.node))
+                {
+                    reads_.push_back(r);
+                    break;
+                }
+        }
+        if (end >= e || isPunct(in_[end], "}"))
+            break;
+        s = end + 1;
+    }
+}
+
+void
+Expander::records (vector<thUseBox> &out)
+{
+    vector<std::pair<string, string> > stack;
+
+    for (const string &name : useOrder_)
+    {
+        const Use &u = uses_.at(name);
+        const Template &t = *u.t;
+        const Tokens &src = t.source;
+        thUseBox box;
+
+        box.name = u.name;
+        box.templ = t.name;
+        for (const Param &p : t.params)
+        {
+            thUseParam q;
+            const auto bound = u.binds.find(p.name);
+
+            q.name = p.name;
+            q.isString = p.isString;
+            if (u.implied.count(p.name))
+                q.knob = bound->second[1].text;
+            else if (bound != u.binds.end())
+            {
+                q.bound = true;
+                q.binding = textOf(bound->second);
+            }
+            else if (p.hasDefault && !p.isString)
+                q.knob = p.name;
+            box.params.push_back(q);
+        }
+
+        /* Its ports and its own nodes as the template writes them. */
+        for (size_t s = 0, e; s < src.size(); s = e)
+        {
+            e = statementEnd(src, s, src.size());
+            if (isWord(src[s], "port") && s + 3 < e && src[s + 1].kind == thLexToken::WORD &&
+                isPunct(src[s + 2], "="))
+            {
+                thUsePort port;
+                Tokens w;
+
+                port.name = src[s + 1].text;
+                port.reads = textOf(Tokens(src.begin() + s + 3, src.begin() + e - 1));
+                if (t.ports.count(port.name) && rename(t, t.ports.at(port.name), u, stack, w))
+                {
+                    while (w.size() >= 2 && isPunct(w.front(), "(") && isPunct(w.back(), ")"))
+                        w = Tokens(w.begin() + 1, w.end() - 1);
+                    if (w.size() == 3 && w[0].kind == thLexToken::WORD && isPunct(w[1], "->"))
+                        port.wire = w[0].text + "->" + w[2].text;
+                }
+                box.ports.push_back(port);
+            }
+            else if (isWord(src[s], "node") && s + 5 < e && src[s + 1].kind == thLexToken::WORD &&
+                     src[s + 2].kind == thLexToken::WORD && isPunct(src[s + 3], "::"))
+            {
+                thUseNode n;
+                size_t k = s + 5;
+
+                n.name = u.name + "." + src[s + 1].text;
+                n.type = src[s + 2].text + "::" + src[s + 4].text;
+                while (k < e && !isPunct(src[k], "{"))
+                    k++;
+                for (size_t a = k + 1; a + 2 < e;)
+                {
+                    size_t end = a;
+                    int depth = 0;
+
+                    while (end < e && !(depth == 0 && (isPunct(src[end], ";") ||
+                                                       isPunct(src[end], "}"))))
+                    {
+                        depth += isPunct(src[end], "(") ? 1 : isPunct(src[end], ")") ? -1 : 0;
+                        end++;
+                    }
+                    if (src[a].kind == thLexToken::WORD && a + 2 < end && isPunct(src[a + 1], "="))
+                        n.args.push_back(std::make_pair(
+                            src[a].text, textOf(Tokens(src.begin() + a + 2, src.begin() + end))));
+                    if (end >= e || isPunct(src[end], "}"))
+                        break;
+                    a = end + 1;
+                }
+                box.nodes.push_back(n);
+            }
+        }
+        for (const Range &r : t.nodes)
+            box.made.push_back(u.name + "." + t.body[r.b + 1].text);
+        out.push_back(box);
+
+        /* The uses inside it, named within this one. */
+        for (thUseBox in : t.uses)
+        {
+            in.name = u.name + "." + in.name;
+            in.parent = in.parent.empty() ? u.name : u.name + "." + in.parent;
+            for (string &m : in.made)
+                m = u.name + "." + m;
+            for (thUseNode &n : in.nodes)
+                n.name = u.name + "." + n.name;
+            for (thUsePort &p : in.ports)
+                if (!p.wire.empty())
+                    p.wire = u.name + "." + p.wire;
+            out.push_back(in);
+        }
+    }
 }
 
 std::map<string, vector<string> >
@@ -1983,6 +2213,15 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 bool
 thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
 {
+    thTemplateRecord unused;
+
+    return thExpandTemplates(tokens, why, bad, unused);
+}
+
+bool
+thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
+                   thTemplateRecord &record)
+{
     const vector<string> names = thTemplateUses(tokens);
 
     /* Most files use no library: those are not copied. */
@@ -2026,6 +2265,9 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
         return false;
 
     tokens.swap(out);
+    record.uses.clear();
+    x.records(record.uses);
+    record.reads = x.portReads();
 
     return true;
 }

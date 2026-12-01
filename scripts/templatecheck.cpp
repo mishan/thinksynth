@@ -3486,6 +3486,76 @@ originsOnce (void)
                               : string("no knob"));
 }
 
+/* What the expander leaves of each use, at every level, and of each read
+   of a use's port: what an editor draws a use from. A knob a use inside
+   passes up is a parameter of each template above it, as any is. */
+static void
+useRecords (void)
+{
+    const string text = R"(name "t";
+template l1 {
+    @g = 0.5;
+    @g.widget = 1;
+    node o osc::simple { freq = 330; amp = @g; waveform = 1; };
+    port out = o->out;
+};
+template l2 {
+    node p l1 knobs "p" { };
+    port out = p->out * 0.5;
+};
+template l3 {
+    @h = 2;
+    node q l2 { };
+    node r math::mul { in0 = q->out; in1 = @h; };
+    port out = r->out;
+};
+node z l3 { };
+node ionode { channels = 1; out0 = z->out; play = 1; };
+io ionode;
+)";
+    Tokens t;
+    string why;
+    thLexToken bad;
+    thTemplateRecord rec;
+    string got;
+
+    thLexString(text, t);
+    if (!thExpandTemplates(t, why, bad, rec))
+        got = "does not expand: " + why;
+    for (const thUseBox &u : rec.uses)
+    {
+        got += u.name + "(" + u.templ + " in '" + u.parent + "')";
+        for (const thUseParam &p : u.params)
+            got += " @" + p.name + (p.bound ? "=" + p.binding.text : " knob " + p.knob);
+        for (const thUsePort &p : u.ports)
+            got += " ->" + p.name + " '" + p.reads.text + "' " + p.wire;
+        for (const thUseNode &n : u.nodes)
+        {
+            got += " [" + n.name + " " + n.type;
+            for (const auto &a : n.args)
+                got += " " + a.first + "=" + a.second.text;
+            got += "]";
+        }
+        got += " made";
+        for (const string &m : u.made)
+            got += " " + m;
+        got += "\n";
+    }
+    for (const thPortRead &r : rec.reads)
+        got += "read " + r.node + "." + r.arg + " '" + r.reads.text + "'\n";
+
+    const string want =
+        "z(l3 in '') @h knob h @pg knob pg ->out 'r->out' z.r->out "
+        "[z.r math::mul in0=q->out in1=@h] made z.q.p.o z.r\n"
+        "z.q(l2 in 'z') @pg knob pg ->out 'p->out * 0.5'  made z.q.p.o\n"
+        "z.q.p(l1 in 'z.q') @g knob pg ->out 'o->out' z.q.p.o->out "
+        "[z.q.p.o osc::simple freq=330 amp=@g waveform=1] made z.q.p.o\n"
+        "read ionode.out0 'z->out'\n";
+
+    report(got == want, "each use, at every level, and each read of a port, as written",
+           got == want ? "" : "\n" + got + "against\n" + want);
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -3793,6 +3863,7 @@ main (int argc, char *argv[])
         knobEditsSayOnly(plugins);
         nestedKnobsEdit(plugins);
         nestedHeadings(plugins);
+        useRecords();
         originsOnce();
         arrayEditsSayOnly(plugins);
     }

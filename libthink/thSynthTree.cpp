@@ -694,6 +694,20 @@ bool thSynthTree::desugarExprs (void)
     return ok;
 }
 
+const thUseBox *
+thSynthTree::useMaking (const string &name) const
+{
+    const thUseBox *found = NULL;
+
+    /* Each level's record lists its nested uses' nodes too: the innermost
+       is the one with the longest name. */
+    for (const thUseBox &u : templateRecord_.uses)
+        for (const string &m : u.made)
+            if (m == name && (found == NULL || u.name.size() > found->name.size()))
+                found = &u;
+    return found;
+}
+
 const thExprBox *thSynthTree::exprBoxMaking (const string &name) const
 {
     for (size_t i = 0; i < exprBoxes_.size(); i++)

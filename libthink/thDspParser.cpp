@@ -1387,8 +1387,9 @@ parseLexed (thSynth *synth, std::vector<thLexToken> &tokens, bool lexed,
 
     std::string why;
     thLexToken bad;
+    thTemplateRecord record;
 
-    if (!thExpandTemplates(tokens, why, bad))
+    if (!thExpandTemplates(tokens, why, bad, record))
     {
         fprintf(stderr, "line %d, col %d: error: %s%s%s\n", bad.line, bad.col,
                 why.c_str(), bad.within.empty() ? "" : "; ", bad.within.c_str());
@@ -1402,6 +1403,8 @@ parseLexed (thSynth *synth, std::vector<thLexToken> &tokens, bool lexed,
 
     Parser parser(synth, *treeOut, tokens);
     const int result = parser.statements() ? 0 : 1;
+
+    (*treeOut)->setTemplateRecord(record);
 
     /* Once a process for each patch: one is often loaded more than once
        -- a reload, a second channel, dspcheck's five loads of each -- and
