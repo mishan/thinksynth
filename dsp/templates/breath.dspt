@@ -49,12 +49,23 @@ template breath {
     @release.max = 2000ms;
     @release.label = "Release";
 
+    @delay = 400 ms;
+    @delay.description = "How long after the note the vibrato starts";
+    @rise = 400 ms;
+    @rise.description = "How long the vibrato takes to grow to its depth";
+    @peak = 1.4;
+    @peak.description = "The envelope's peak at the start, a multiple of Breath, as the tongue lets the air go";
+    @floor = 0.6;
+    @floor.description = "The breath at velocity 0, a fraction of Breath";
+    @swell = 0.4;
+    @swell.description = "What full velocity adds to the breath, a fraction of Breath";
+
     node vib misc::vibrato {
         in = @pitch;
         rate = @vibrate;
         depth = @vibrato;
-        delay = 400 ms;
-        rise = 400 ms;
+        delay = @delay;
+        rise = @rise;
     };
 
     node env env::adsr {
@@ -62,7 +73,7 @@ template breath {
         d = 120 ms;
         s = 1;
         r = @release;
-        p = 1.4;
+        p = @peak;
         trigger = @trigger;
     };
 
@@ -71,7 +82,7 @@ template breath {
     port freq.description = "The pitch with the vibrato on it";
 
     # The breath follows the vibrato's bend, 4% each way at 20 cents.
-    port pressure = @breath * (0.6 + 0.4 * @velocity) * env->out *
+    port pressure = @breath * (@floor + @swell * @velocity) * env->out *
                     (1 + (vib->out / @pitch - 1) * 3.5);
     port pressure.description = "The breath, for a lip or a reed";
 };
