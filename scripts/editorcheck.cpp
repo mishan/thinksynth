@@ -173,6 +173,7 @@ public:
     using NodeEditor::onEditControl;
     using NodeEditor::rename;
     using NodeEditor::onExpressionEdited;
+    using NodeEditor::onBound;
 
     /* The box index of the first probe panel, or -1. */
     int firstPanel (void) const
@@ -2510,7 +2511,7 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
 
             std::set<string> held;
             const string shown = keys(held);
-            const int op = (int)pick(10);
+            const int op = (int)pick(11);
             const string prev = want;
             const string before = ed->text();
             string what, join;
@@ -2733,6 +2734,31 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
 
                 ed->onExpressionEdited(node, arg, text);
             }
+            else if (op == 10)
+            {
+                /* A use's parameter set here or given back. */
+                vector<pair<int, string> > params;
+
+                for (size_t b = 0; b < nb; b++)
+                    for (const NodeGraph::Param &p : g.boxes()[b].params)
+                        if (g.boxes()[b].isUse && p.defaulted)
+                            params.push_back(make_pair((int)b, p.name));
+
+                if (params.empty())
+                    continue;
+
+                const pair<int, string> &at = params[pick(params.size())];
+                const string node = g.boxes()[at.first].name;
+                const bool here = pick(2) == 0;
+
+                what = "set here " + node + "." + at.second;
+
+                if (NodeEdit::Text::setBound(want, node, at.second, here, 0.5,
+                                             why) != NodeEdit::OK)
+                    refused++;
+
+                ed->onBound(node, at.second, here, 0.5);
+            }
             else if (op >= 8)
             {
                 vector<string> &from = op == 8 ? past : future;
@@ -2814,7 +2840,7 @@ void checkRandomEdits (thSynth &synth, const string &pluginPath)
                 }
             }
 
-            if (op < 8 && ed->text() != before)
+            if ((op < 8 || op == 10) && ed->text() != before)
             {
                 if (join.empty() || join != lastJoin)
                     past.push_back(before);

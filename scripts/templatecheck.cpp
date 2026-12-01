@@ -1818,6 +1818,9 @@ everyEdit (void)
                 return NodeEdit::Text::disconnect(s, n, a, 0, w); } });
             edits.push_back({ "setExpression " + at, [=](string &s, string &w) {
                 return NodeEdit::Text::setExpression(s, n, a, "1 + 2", w); } });
+            for (const bool b : { true, false })
+                edits.push_back({ string(b ? "setBound " : "unbind ") + at, [=](string &s, string &w) {
+                    return NodeEdit::Text::setBound(s, n, a, b, 0.25, w); } });
         }
 
         edits.push_back({ "removeNode " + n, [=](string &s, string &w) {
@@ -3556,6 +3559,82 @@ io ionode;
            got == want ? "" : "\n" + got + "against\n" + want);
 }
 
+/* A use's parameter set here or given back to its template: a line of the
+   use's block written or removed, nothing else, and only where the
+   template has a default to give it back to. */
+static void
+bindHere (void)
+{
+    const string base = string("name \"e\";\n") + VOICE + LFO + EDITED;
+    const string wired = [&] {
+        string s = base;
+        s.replace(s.find("trigger = ionode->trigger; }"), 28,
+                  "trigger = ionode->trigger; attack = @gain; }");
+        return s;
+    }();
+    struct Row {
+        const char *what;
+        const string &from;
+        const char *node, *arg;
+        bool bound;
+        const char *after;      /* the use's line after, or NULL: refused */
+    };
+    const Row rows[] = {
+        { "a knob set here", base, "v", "attack", true,
+          "node v voice { note = ionode->note; trigger = ionode->trigger; attack = 0.25; };" },
+        { "a knob set here in an empty block", base, "m", "depth", true,
+          "node m lfo { depth = 0.25; };" },
+        { "a wire given back", wired, "v", "attack", false,
+          "node v voice { note = ionode->note; trigger = ionode->trigger; };" },
+        { "a first line given back", base, "v", "note", false, NULL },
+        { "a knob given back", base, "v", "attack", false, NULL },
+        { "a bound one set here", wired, "v", "attack", true, NULL },
+        { "a node's arg", base, "g", "in0", true, NULL },
+        { "a node's arg given back", base, "g", "in0", false, NULL },
+        { "a use's unknown parameter", base, "v", "zz", true, NULL },
+        { "no such node", base, "zz", "attack", true, NULL },
+    };
+
+    for (const Row &r : rows)
+    {
+        string text = r.from, why;
+        const NodeEdit::Result got = NodeEdit::Text::setBound(text, r.node, r.arg, r.bound, 0.25, why);
+        const string line = "node " + string(r.node) + " ";
+        const size_t at = text.find(line);
+        const string after = at == string::npos ? "" : text.substr(at, text.find('\n', at) - at);
+        string rest = text;
+
+        if (r.after != NULL && at != string::npos)
+            rest.replace(at, after.size(), r.from.substr(at, r.from.find('\n', at) - at));
+        if (r.after == NULL)
+            report(got != NodeEdit::OK && text == r.from, string("set here: ") + r.what + ", refused",
+                   got == NodeEdit::OK ? "written" : "changed the file");
+        else
+            report(got == NodeEdit::OK && after == r.after && rest == r.from,
+                   string("set here: ") + r.what,
+                   got != NodeEdit::OK ? "refused: " + why : "\n" + text);
+    }
+
+    /* Set here and given back is the file it was, byte for byte. */
+    string text = base, why;
+
+    NodeEdit::Text::setBound(text, "v", "attack", true, 0.25, why);
+    const bool set = text != base;
+
+    NodeEdit::Text::setBound(text, "v", "attack", false, 0, why);
+    report(set && text == base, "set here, then given back, is the file as it was", "\n" + text);
+
+    /* Disconnecting a wire into a parameter with a default gives it back,
+       its knob in its place; one with none is set to 0, as a node's is. */
+    text = wired;
+    NodeEdit::Text::disconnect(text, "v", "attack", 0, why);
+    report(text == base, "a wire into a use cut gives the parameter back", "\n" + text);
+    text = base;
+    NodeEdit::Text::disconnect(text, "v", "note", 0, why);
+    report(text.find("node v voice { note = 0;") != string::npos,
+           "a wire into a use's required parameter cut leaves 0", "\n" + text);
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -3864,6 +3943,7 @@ main (int argc, char *argv[])
         nestedKnobsEdit(plugins);
         nestedHeadings(plugins);
         useRecords();
+        bindHere();
         originsOnce();
         arrayEditsSayOnly(plugins);
     }

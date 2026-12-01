@@ -223,6 +223,13 @@ public:
                                   const string &arg, double value,
                                   string &why);
 
+        /* A parameter of the use `node' set here, at `value', where it is
+           its template's knob; or, not `bound', given back to the
+           template's default and knob, its line removed. */
+        static Result setBound (string &source, const string &node,
+                                const string &arg, bool bound, double value,
+                                string &why);
+
         static Result setChanArg (string &source, const string &name,
                                   double value, string &why);
 

@@ -104,6 +104,10 @@ void NodeParamsView::onEdited (const string &row, const string &valueText)
             signal_expression_edited_(edit.node, edit.row, edit.valueText);
             return;
 
+        case thPanelEdit::NODE_BIND:
+            signal_bound_(edit.node, edit.row, edit.valueText == "1", edit.value);
+            return;
+
         default:
             break;
     }

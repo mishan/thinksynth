@@ -80,6 +80,7 @@ struct thUseParam
     std::string name;
     bool isString = false;
     bool bound = false;     /* by a line of the use, not left to a knob */
+    bool hasDefault = false;    /* numeric, with a template default to give it back to */
     thUseText binding;      /* bound: the line's value, as the use writes it */
     std::string knob;       /* unbound and numeric: the knob, `vibrato' or
                                `o1ratio' under a prefix */

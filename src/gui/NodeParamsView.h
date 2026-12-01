@@ -78,6 +78,12 @@ public:
         return signal_expression_edited_;
     }
 
+    /* A use's parameter set here (true, at the value) or given back to
+       its template: node, parameter, which, value. */
+    typedef sigc::signal<void(string, string, bool, double)> type_signal_bound;
+
+    type_signal_bound signal_bound (void) { return signal_bound_; }
+
     /* A value committed: box index, param name, new value. The shape
        NodeEditor was already written against. */
     typedef sigc::signal<void(int, string, double)> type_signal_param_edited;
@@ -95,6 +101,7 @@ private:
     type_signal_header_edited signal_header_edited_;
     type_signal_renamed signal_renamed_;
     type_signal_expression_edited signal_expression_edited_;
+    type_signal_bound signal_bound_;
     const NodeGraph *graph_ = NULL;
     int box_ = -1;
     const string *text_ = NULL;

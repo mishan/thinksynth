@@ -104,6 +104,9 @@ const OK = 0;
 const NODE_VALUE = 3;
 const NUMBER = 2;
 
+/* thPanelEdit::NODE_BIND. */
+const EDIT_BIND = 7;
+
 /* ---- the palette ------------------------------------------------------- */
 
 {
@@ -181,7 +184,7 @@ for (const name of index.filter((n) => n.startsWith('templates/')))
 const names = index.filter((n) => !n.startsWith('samples/') &&
                                   !n.startsWith('templates/'));
 
-let graphs = 0, boxes = 0, edits = 0;
+let graphs = 0, boxes = 0, edits = 0, binds = 0;
 
 for (const name of names)
 {
@@ -220,6 +223,43 @@ for (const name of names)
 
     /* The saved positions in the file, applied over the computed layout. */
     M.ccall('tw_graph_apply_layout', 'number', ['string'], [text]);
+
+    /* Each use's parameter set here or given back, as its panel's toggle
+       asks, held against the desktop's edit. */
+    for (let b = 0; b < built; b++)
+    {
+        if (M._tw_panel_open(NODE_VALUE, b, 0) === 0)
+            continue;
+
+        for (const row of JSON.parse(M.UTF8ToString(M._tw_panel_json())).rows)
+        {
+            if (!row.id.endsWith('.here'))
+                continue;
+
+            const flip = row.value ? '0' : '1';
+            const kind = M.ccall('tw_node_propose', 'number',
+                                 ['number', 'string', 'string', 'string'],
+                                 [b, row.id, flip, text]);
+            const node = call('tw_node_intent_node', [], []);
+            const arg = call('tw_node_intent_row', [], []);
+            const value = M._tw_node_intent_value();
+            const got = kind === EDIT_BIND
+                ? edit('tw_edit_set_bound',
+                       ['string', 'string', 'string', 'number', 'number'],
+                       [text, node, arg, Number(flip), value])
+                : null;
+            const want = execFileSync(dspedit,
+                                      [file, 'set-bound', node, arg, flip,
+                                       String(value)],
+                                      { encoding: 'utf8' });
+
+            if (got === null || got.r !== OK || got.text !== want)
+                fail(`${name}: ${row.id} turned ${flip} is not the desktop's ` +
+                     `edit (${got === null ? `kind ${kind}` : got.why})`);
+            else
+                binds++;
+        }
+    }
 
     /* An edit of each kind the desktop makes, held against the desktop's
        own answer. The first plain value of the first node with one, and
@@ -293,6 +333,12 @@ for (const name of names)
 process.stdout.write(
     `ok    ${graphs} patches built ${boxes} boxes, and ${edits} edits are ` +
     'the edits the desktop makes\n');
+
+if (binds > 0)
+    process.stdout.write(`ok    ${binds} uses' parameters set here or given ` +
+                         'back as the desktop does\n');
+else
+    fail('no use in the corpus has a parameter to set here');
 
 /* ---- and the canvas over every one of them ------------------------------ */
 

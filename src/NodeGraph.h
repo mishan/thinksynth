@@ -137,11 +137,15 @@ public:
            as a knob is and never wired or bound from here. */
         bool knob;
 
+        /* A use's parameter its template has a default for, so it may be
+           given back to it. */
+        bool defaulted;
+
         Param (void) : kind(VALUE), value(0), min(0), max(0), step(0),
                        hasRange(false), rangeMin(0), rangeMax(0),
                        isExpr(false),
                        isPort(false), isOutput(false), hasValue(false),
-                       knob(false) { }
+                       knob(false), defaulted(false) { }
     };
 
     struct Box {

@@ -980,6 +980,17 @@ EMSCRIPTEN_KEEPALIVE int tw_edit_disconnect (const char *text,
     return answer(NodeEdit::Text::disconnect(text_, node, arg, value, why_));
 }
 
+EMSCRIPTEN_KEEPALIVE int tw_edit_set_bound (const char *text,
+                                            const char *node,
+                                            const char *arg, int here,
+                                            double value)
+{
+    text_ = text != NULL ? text : "";
+
+    return answer(NodeEdit::Text::setBound(text_, node, arg, here != 0, value,
+                                           why_));
+}
+
 EMSCRIPTEN_KEEPALIVE int tw_edit_set_chanarg (const char *text,
                                               const char *name, double value)
 {

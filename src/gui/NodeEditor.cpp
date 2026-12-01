@@ -417,6 +417,8 @@ NodeEditor::NodeEditor (thSynth *synth)
         sigc::mem_fun(*this, &NodeEditor::onRenamed));
     params_.signal_expression_edited().connect(
         sigc::mem_fun(*this, &NodeEditor::onExpressionEdited));
+    params_.signal_bound().connect(
+        sigc::mem_fun(*this, &NodeEditor::onBound));
     params_.setText(&text_);
 
     canvas_.set_has_tooltip(true);
@@ -1395,6 +1397,18 @@ void NodeEditor::onExpressionEdited (string node, string arg, string text)
     setStatus("Cannot set " + what + ": " + why + ".");
     say(status_.get_text());
     params_.setBox(&graph_, canvas_.selected());
+}
+
+void NodeEditor::onBound (string node, string arg, bool here, double value)
+{
+    const string what = node + "." + arg;
+    Gesture gesture(*this, (here ? "set " : "give back ") + what);
+
+    if (!rewire([&] (string &text, string &why)
+            { return NodeEdit::Text::setBound(text, node, arg, here, value, why); },
+            here ? what + " is set here." : what + " is its template's again."))
+        params_.setBox(&graph_, canvas_.selected());
+    say(status_.get_text());
 }
 
 /* An icon: what it would take is its name and its tooltip. */

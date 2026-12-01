@@ -1620,6 +1620,7 @@ Expander::records (vector<thUseBox> &out)
 
             q.name = p.name;
             q.isString = p.isString;
+            q.hasDefault = p.hasDefault && !p.isString;
             if (u.implied.count(p.name))
                 q.knob = bound->second[1].text;
             else if (bound != u.binds.end())

@@ -1947,6 +1947,61 @@ static int elementIndex (const string &node)
 
 /* ---- the edits --------------------------------------------------------- */
 
+/* The parameter `arg' of the patch's use `node', as the expander records
+   it; false if `node' is no use or `arg' none of its parameters. */
+static bool useParam (const string &source, const string &node,
+                      const string &arg, thUseParam &out)
+{
+    vector<thLexToken> t;
+    thTemplateRecord record;
+    thLexToken bad;
+    string why;
+
+    if (!templated(source) || !thLexString(source, t) ||
+        !thExpandTemplates(t, why, bad, record))
+        return false;
+    for (const thUseBox &u : record.uses)
+        for (const thUseParam &q : u.params)
+            if (u.parent.empty() && u.name == node && q.name == arg)
+            {
+                out = q;
+                return true;
+            }
+
+    return false;
+}
+
+/* Removes the statement `arg = ...;' from the block, and its line with it
+   when nothing else is written there. */
+static bool dropAssign (vector<string> &lines, size_t open, size_t close,
+                        const string &arg)
+{
+    size_t line = 0, last = 0;
+    string::size_type from = 0, to = 0;
+
+    if (!findAssign(lines, open, close, arg, line, from, last, to))
+        return false;
+
+    const string::size_type eq = lines[line].rfind('=', from);
+    const string::size_type start = lines[line].rfind(arg, eq);
+    string::size_type end = lines[last].find(';', to);
+
+    if (eq == string::npos || start == string::npos || end == string::npos)
+        return false;
+    end = lines[last].find_first_not_of(" \t", end + 1);
+
+    const string rest = lines[line].substr(0, start) +
+                        (end == string::npos ? "" : lines[last].substr(end));
+
+    lines.erase(lines.begin() + line + 1, lines.begin() + last + 1);
+    if (trim(codeOf(rest)).empty())
+        lines.erase(lines.begin() + line);
+    else
+        lines[line] = rest;
+
+    return true;
+}
+
 /* True if the block at `open' is a use of a template, `node v TEMPLATE {',
    that leaves `arg' unbound: the parameter is then a knob, which binding,
    wiring or setting it here would quietly stop being. Its reason in `why'. */
@@ -2372,6 +2427,13 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
                                        const string &arg, double value,
                                        string &why)
 {
+    /* Cut, a parameter its template has a default for goes back to it,
+       knob and all, rather than to a 0 the template never meant. */
+    if (thUseParam q; useParam(source, node, arg, q) && q.bound && q.hasDefault &&
+                      (isExpressionRhs(q.binding.text) ||
+                       q.binding.text.find("->") != string::npos ||
+                       q.binding.text.compare(0, 1, "@") == 0))
+        return setBound(source, node, arg, false, 0, why);
     IN_TEMPLATE_SCOPE(disconnect(source, node, arg, value, why));
     why.clear();
 
@@ -2454,6 +2516,59 @@ NodeEdit::Result NodeEdit::Text::disconnect (string &source, const string &node,
     source = joinLines(lines, endsWithNewline);
 
     return OK;
+}
+
+NodeEdit::Result NodeEdit::Text::setBound (string &source, const string &node,
+                                           const string &arg, bool bound,
+                                           double value, string &why)
+{
+    why.clear();
+    if (unreadable(source, why))
+        return REFUSED;
+
+    thUseParam q;
+
+    if (!useParam(source, node, arg, q))
+    {
+        why = "`" + node + "' is no use of a template with a parameter `" + arg + "'";
+        return REFUSED;
+    }
+    if (q.isString)
+    {
+        why = "`" + node + "." + arg + "' is a name; edit it in the text";
+        return REFUSED;
+    }
+    if (q.bound == bound)
+    {
+        why = "`" + node + "." + arg + (bound ? "' is set here already"
+                                              : "' is its template's already");
+        return REFUSED;
+    }
+
+    string text;
+
+    if (bound && !formatWithUnits(value, "", text))
+    {
+        why = "cannot write that value in a .dsp";
+        return UNWRITABLE;
+    }
+
+    return inScope(source, why, [&](string &work) {
+        vector<string> lines;
+        bool endsWithNewline = true;
+        size_t open = 0, close = 0;
+
+        splitLines(work, lines, endsWithNewline);
+        if (!findNodeBlock(lines, node, open, close) ||
+            !(bound ? insertAssign(lines, open, close, arg, text)
+                    : dropAssign(lines, open, close, arg)))
+        {
+            why = "`" + node + "." + arg + "' is not written where this editor can change it";
+            return UNWRITABLE;
+        }
+        work = joinLines(lines, endsWithNewline);
+        return OK;
+    });
 }
 
 bool NodeEdit::Text::shared (const string &source, const string &node,

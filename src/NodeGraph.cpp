@@ -726,6 +726,7 @@ bool NodeGraph::build (thSynthTree *tree)
             }
 
             prm.isPort = true;
+            prm.defaulted = q.hasDefault;
             if (!q.bound)
             {
                 thArg *ca = tree->getChanArg(q.knob);

@@ -61,7 +61,8 @@ const FIT_FLOOR = 0.85;
 
 /* What tw_node_propose says an edit of a node panel's row is:
    thPanelEdit::Kind, or text typed back as it stands. */
-const EDIT_VALUE = 3, EDIT_INFO = 4, EDIT_RENAME = 5, EDIT_EXPRESSION = 6;
+const EDIT_VALUE = 3, EDIT_INFO = 4, EDIT_RENAME = 5, EDIT_EXPRESSION = 6,
+    EDIT_BIND = 7;
 const ECHO = -2;
 
 const SIG = {
@@ -1645,6 +1646,7 @@ export async function createNodeView ({ files, history = null,
             [EDIT_INFO]: [`set the ${arg}`, null],
             [EDIT_RENAME]: [`rename ${node}`, null],
             [EDIT_EXPRESSION]: [`edit ${target}.${arg}`, null],
+            [EDIT_BIND]: [`${typed === '1' ? 'set' : 'give back'} ${target}.${arg}`, null],
         }[kind];
 
         if (named === undefined)
@@ -1662,6 +1664,11 @@ export async function createNodeView ({ files, history = null,
                 ? edit('tw_edit_set_info', ['string', 'string', 'string'],
                        [arg, typed])
             : kind === EDIT_RENAME ? rename(box, typed)
+            : kind === EDIT_BIND
+                ? edit('tw_edit_set_bound',
+                       ['string', 'string', 'string', 'number', 'number'],
+                       [target, arg, typed === '1' ? 1 : 0,
+                        M._tw_node_intent_value()])
             : edit('tw_edit_set_expression',
                    ['string', 'string', 'string', 'string'],
                    [target, arg, typed]));

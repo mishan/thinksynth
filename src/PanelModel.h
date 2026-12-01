@@ -260,9 +260,11 @@ struct thPanelEdit
 {
     /* NODE_INFO is a header field, `row' naming it; NODE_RENAME a new name
        for box `a'; NODE_EXPRESSION arithmetic for `node'.`row'. Each is
-       text in `valueText' for the caller to splice. */
+       text in `valueText' for the caller to splice. NODE_BIND sets the
+       use `node''s parameter `row' here at `value' ("1") or gives it back
+       to its template ("0"). */
     enum Kind { CHANARG = 0, KNOB, GEN_PARAM, NODE_VALUE, NODE_INFO,
-                NODE_RENAME, NODE_EXPRESSION };
+                NODE_RENAME, NODE_EXPRESSION, NODE_BIND };
 
     Kind kind;
 

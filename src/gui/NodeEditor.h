@@ -137,6 +137,7 @@ protected:
     /* Arithmetic typed over `node'.`arg''s, in the box's panel or the
        arg's row: spliced in and the graph parsed again from it. */
     void onExpressionEdited (string node, string arg, string text);
+    void onBound (string node, string arg, bool here, double value);
     void onSelected (int box);
 
     /* A rubber band gathered several boxes; `n' of them. */
