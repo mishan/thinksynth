@@ -70,6 +70,8 @@
 #include "ArgPanel.h"
 #include "DspCatalog.h"
 #include "NodeEdit.h"
+#include "NodeGraph.h"
+#include "NodeLayout.h"
 #include "dsptext.h"
 #include "think.h"
 #include "thDspParser.h"
@@ -3671,6 +3673,40 @@ deleteKnobs (void)
     }
 }
 
+/* A use's place is saved under its own name; a line a file kept for one
+   of its nodes, from before uses were drawn as one box, places nothing and
+   is gone at the next save. */
+static void
+layoutKeys (const string &plugins)
+{
+    string text = string("name \"e\";\n") + VOICE + LFO + EDITED +
+                  "# @layout v.env 10 20\n# @layout v 30 40\n";
+    thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp", text);
+    NodeGraph g;
+    NodeLayout::PosMap pos;
+
+    if (tree == NULL || !g.build(tree))
+    {
+        report(false, "a use's place is saved under its name", "does not build");
+        delete tree;
+        return;
+    }
+    delete tree;
+    g.layout();
+    NodeLayout::Text::read(text, pos);
+
+    NodeGraph placed = g;
+    const int v = g.boxByName("v");
+
+    NodeLayout::apply(g, pos, placed);
+    NodeLayout::Text::write(text, placed);
+    report(v >= 0 && placed.boxes()[v].x == 30 && placed.boxes()[v].y == 40 &&
+               text.find("# @layout v 30 40\n") != string::npos &&
+               text.find("v.env") == string::npos,
+           "a use's place is saved under its name, a line for its node dropped",
+           "\n" + text.substr(text.find("# @layout")));
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -3981,6 +4017,7 @@ main (int argc, char *argv[])
         useRecords();
         bindHere();
         deleteKnobs();
+        layoutKeys(plugins);
         originsOnce();
         arrayEditsSayOnly(plugins);
     }
