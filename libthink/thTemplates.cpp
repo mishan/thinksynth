@@ -941,6 +941,15 @@ Expander::resolve (const Tokens &t, const string &within,
         wrap(expr, out);
         if (!stack.empty() && out.size() > 20000)
             return tooBig(t[k], stack.back());
+
+        /* Bounded as it grows, not once the statement is whole: one node
+           reading a wide port many times would pass any memory first. */
+        if (out.size() > TH_TEMPLATE_TOKENS)
+            return fail(t[k], (outer_.empty() ? string("the patch")
+                                              : "template " + quote(outer_)) +
+                        " written out is more than " +
+                        std::to_string(TH_TEMPLATE_TOKENS) + " tokens: ports read "
+                        "many times are written out at every read");
         k += 2;
     }
 
