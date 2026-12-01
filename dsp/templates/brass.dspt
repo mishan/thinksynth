@@ -1,0 +1,73 @@
+# Brass -- a brass player: the breath (breath.dspt) blowing waveguide
+# lips on a bore, a mute after the bell, and the tail the bore rings on
+# with. A patch gives the bore and its pitch:
+#
+#   use "brass";
+#   node player brass { pitch = freq->out; trigger = ionode->trigger;
+#                       velocity = ionode->velocity; pedal = 116.5;
+#                       cutoff = 1800; gain = 6; };
+#   node ionode { ...; out0 = player->out; play = player->play; };
+
+use "breath";
+
+template brass {
+    description "A brass player: a breath on waveguide lips and bore, the lips bent with Lip, a mute's band-pass blended in with Mute, and the tail the bore rings on with.";
+    tags "brass, lips, bore, mute";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @trigger;
+    @velocity;
+    @pedal;
+    @pedal.description = "The open bore's lowest resonance, Hz; each note is played as the partial of it a player would take";
+    @cutoff;
+    @cutoff.description = "The mute's band, Hz";
+    @gain;
+    @gain.description = "How loud the bore sounds at Level 1";
+
+    @lip = 0;
+    @lip.widget = 1;
+    @lip.min = -1;
+    @lip.max = 1;
+    @lip.label = "Lip";
+
+    @mute = 0;
+    @mute.widget = 1;
+    @mute.min = 0;
+    @mute.max = 1;
+    @mute.label = "Mute";
+
+    @noise = 0.04;
+    @noise.widget = 1;
+    @noise.min = 0;
+    @noise.max = 0.5;
+    @noise.label = "Noise";
+
+    @level = 1;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 2;
+    @level.label = "Level";
+
+    node wind breath { pitch = @pitch; trigger = @trigger; velocity = @velocity; };
+    node lips osc::lip {
+        freq = wind->freq;
+        pressure = wind->pressure;
+        lip = @lip;
+        pedal = @pedal;
+        noise = @noise;
+    };
+    node muted filt::svf {
+        in = lips->out;
+        cutoff = @cutoff;
+        res = 0.7;
+    };
+    node tail tail { trigger = @trigger; };
+    node mix math::mul {
+        in0 = lips->out * (1 - @mute) + muted->out_band * @mute * 2;
+        in1 = @level * @gain * (0.4 + 0.6 * @velocity) * tail->out;
+    };
+
+    port out = mix->out;
+    port play = tail->play;
+};
