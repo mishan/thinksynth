@@ -38,11 +38,14 @@
  *   dspedit FILE set-expression NODE ARG TEXT
  *   dspedit FILE set-bound NODE ARG 0|1 VALUE
  *   dspedit FILE layout-write -p PLUGINS
+ *   dspedit FILE inside -p PLUGINS
  *
- * The last one is not an edit to the patch but to its layout block: the
+ * layout-write is not an edit to the patch but to its layout block: the
  * graph is built and laid out and the block rewritten from it, which is
  * what a drag in the editor is followed by. It needs the plugins, since
- * laying a graph out means parsing the .dsp.
+ * laying a graph out means parsing the .dsp. inside prints the view inside
+ * each use (NodeGraph::buildInside): a `use PATH' line, then its boxes and
+ * wires, one a line.
  *
  * Exit status is the NodeEdit::Result: 0 is OK, and a refusal prints its
  * sentence on stderr.
@@ -63,6 +66,7 @@
 #include "NodeEdit.h"
 #include "NodeGraph.h"
 #include "NodeLayout.h"
+#include "thTemplates.h"
 
 using std::string;
 
@@ -134,6 +138,36 @@ int main (int argc, char **argv)
         }
 
         fputs(source.c_str(), stdout);
+
+        return 0;
+    }
+
+    if (op == "inside" && rest == 2 && string(a[0]) == "-p")
+    {
+        thSynth synth(a[1], TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+        thSynthTree *tree = synth.parseTree(argv[1]);
+
+        if (tree == NULL)
+        {
+            fprintf(stderr, "dspedit: %s does not parse\n", argv[1]);
+            return 2;
+        }
+
+        for (const thUseBox &u : tree->templateRecord().uses)
+        {
+            NodeGraph g;
+
+            g.buildInside(tree, u.name);
+            printf("use %s\n", u.name.c_str());
+            for (const NodeGraph::Box &b : g.boxes())
+                printf("box %s %s\n", b.name.c_str(), b.plugin.c_str());
+            for (const NodeGraph::Edge &e : g.edges())
+                printf("wire %d:%s -> %d:%s\n", e.fromBox,
+                       g.boxes()[e.fromBox].ports[e.fromPort].name.c_str(),
+                       e.toBox,
+                       g.boxes()[e.toBox].ports[e.toPort].name.c_str());
+        }
+        delete tree;
 
         return 0;
     }

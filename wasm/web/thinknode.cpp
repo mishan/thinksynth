@@ -71,6 +71,7 @@
 #include "NodeEdit.h"
 #include "NodeGraph.h"
 #include "NodeLayout.h"
+#include "thTemplates.h"
 
 /* Where a patch handed over as text is written, so the parser can open it
    like any other file. The module's own MEMFS; nothing leaves the page. */
@@ -97,6 +98,25 @@ NodePanel::Header header_;
 
 /* Each control's label as the file declares it, by name. */
 std::map<std::string, std::string> labels_;
+
+/* Each use in the last text built, by path (`player.wind'). */
+struct Use
+{
+    std::string templ, parent;
+};
+
+std::map<std::string, Use> uses_;
+
+/* The use being looked inside, read-only, and its view; "" at the patch.
+   The patch's graph stays graph_, which every layout write and placement
+   is of, so a write while looking keeps the patch's positions. */
+std::string     inside_;
+NodeGraph       insideGraph_;
+
+NodeGraph &shown (void)
+{
+    return inside_.empty() ? graph_ : insideGraph_;
+}
 
 /* A rename this page made, by layout key, and the text it made, for the
    build of that text to carry the selection across: the build holds it by
@@ -132,10 +152,10 @@ bool writeFile (const char *path, const char *text)
 
 const NodeGraph::Box *boxAt (int b)
 {
-    if (b < 0 || (size_t)b >= graph_.boxes().size())
+    if (b < 0 || (size_t)b >= shown().boxes().size())
         return NULL;
 
-    return &graph_.boxes()[(size_t)b];
+    return &shown().boxes()[(size_t)b];
 }
 
 /* Every edit has the same shape from the page's side: it is handed the
@@ -302,7 +322,8 @@ enum {
     SIG_DELETE,
     SIG_WIRE_SELECTED,
     SIG_WIRE_CONTEXT,
-    SIG_SCROLL
+    SIG_SCROLL,
+    SIG_USE_OPENED
 };
 
 void WebNodeCanvas::scrollShellTo (double x, double y)
@@ -444,6 +465,14 @@ WebNodeCanvas *canvas (void)
             signals_.push_back(s);
         });
 
+    canvas_->signal_use_opened().connect([](int box)
+        {
+            Signal s(SIG_USE_OPENED);
+
+            s.a = box;
+            signals_.push_back(s);
+        });
+
     /* What goes inside a probe panel. The canvas has already clipped to
        the body and translated to its origin; what is drawn there is the
        module's business and not the canvas's. */
@@ -472,17 +501,19 @@ WebNodeCanvas *canvas (void)
    panels is over a box of this graph. */
 const NodeGraph *twGraph (void)
 {
-    return &graph_;
+    return &shown();
 }
 
+/* Inside a use there is no text or header to edit: the panel offers
+   nothing, as the desktop's does. */
 const std::string *twGraphText (void)
 {
-    return &built_;
+    return inside_.empty() ? &built_ : NULL;
 }
 
 const NodePanel::Header *twGraphHeader (void)
 {
-    return &header_;
+    return inside_.empty() ? &header_ : NULL;
 }
 
 extern "C" {
@@ -540,6 +571,20 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_build (const char *text)
         if (b.isControl && tree->getChanArg(b.ctlArg) != NULL)
             labels[b.ctlArg] = tree->getChanArg(b.ctlArg)->label();
 
+    std::map<std::string, Use> uses;
+
+    for (const thUseBox &u : tree->templateRecord().uses)
+        uses[u.name] = Use { u.templ, u.parent };
+
+    /* The view looked at, built again from the new text, or the patch if
+       the path names no use now. */
+    NodeGraph in;
+
+    if (ok && !inside_.empty() && in.buildInside(tree, inside_))
+        in.layout();
+    else
+        in = NodeGraph();
+
     delete tree;
 
     if (!ok)
@@ -572,6 +617,10 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_build (const char *text)
     built_ = text;
     header_ = header;
     labels_ = labels;
+    uses_ = uses;
+    insideGraph_ = in;
+    if (!insideGraph_.inside())
+        inside_.clear();
 
     /* setGraph and not just a redraw, because every index the canvas was
        holding is an index into the boxes that were here a moment ago: the
@@ -581,11 +630,62 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_build (const char *text)
        move read it. */
     if (canvas_ != NULL)
     {
-        canvas_->setGraph(&graph_);
+        canvas_->setReadOnly(!inside_.empty());
+        canvas_->setGraph(&shown());
         canvas_->hold(kept);
     }
 
     return (int)graph_.boxes().size();
+}
+
+/* Looking inside the use `path', read-only, or at the patch for "". False,
+   and nothing changed, if the last text built has no such use. */
+EMSCRIPTEN_KEEPALIVE int tw_graph_enter (const char *path)
+{
+    const std::string to = path != NULL ? path : "";
+
+    if (!to.empty())
+    {
+        thSynthTree *tree = synth()->parseTreeText(TN_FILE, built_);
+        NodeGraph in;
+        const bool ok = tree != NULL && in.buildInside(tree, to);
+
+        delete tree;
+
+        if (!ok)
+            return 0;
+
+        in.layout();
+        insideGraph_ = in;
+    }
+
+    inside_ = to;
+    canvas()->setReadOnly(!inside_.empty());
+    canvas()->setGraph(&shown());
+
+    return 1;
+}
+
+/* The use looked inside, "" at the patch. */
+EMSCRIPTEN_KEEPALIVE const char *tw_graph_inside (void)
+{
+    return inside_.c_str();
+}
+
+/* What the use `path' is a use of, and the use it is inside ("" for the
+   patch's own); "" for no such use. */
+EMSCRIPTEN_KEEPALIVE const char *tw_graph_use_template (const char *path)
+{
+    const auto u = uses_.find(path != NULL ? path : "");
+
+    return u != uses_.end() ? u->second.templ.c_str() : "";
+}
+
+EMSCRIPTEN_KEEPALIVE const char *tw_graph_use_parent (const char *path)
+{
+    const auto u = uses_.find(path != NULL ? path : "");
+
+    return u != uses_.end() ? u->second.parent.c_str() : "";
 }
 
 /* The node `name' just added, put in the middle of what the canvas shows
@@ -602,6 +702,9 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_place (const char *name)
 
     canvas()->visibleRect(x, y, w, h);
     graph_.placeNear(box, x + w / 2, y + h / 2);
+    if (!inside_.empty())
+        return 1;
+
     canvas()->setGraph(&graph_);
     canvas()->setSelected(box);
 
@@ -617,7 +720,7 @@ EMSCRIPTEN_KEEPALIVE void tw_graph_arrange (void)
 
     graph_.layout();
 
-    if (canvas_ != NULL)
+    if (canvas_ != NULL && inside_.empty())
     {
         canvas_->setGraph(&graph_);
         canvas_->hold(kept);
@@ -686,7 +789,22 @@ EMSCRIPTEN_KEEPALIVE const char *tw_layout_probe_visual (int i)
 
 EMSCRIPTEN_KEEPALIVE int tw_graph_box_count (void)
 {
-    return (int)graph_.boxes().size();
+    return (int)shown().boxes().size();
+}
+
+/* Whether the patch has a box named `name', looked inside a use or not:
+   a probe watches the patch's. */
+EMSCRIPTEN_KEEPALIVE int tw_graph_patch_has (const char *name)
+{
+    return graph_.boxByName(name != NULL ? name : "") >= 0 ? 1 : 0;
+}
+
+/* Whether the box is a use of a template, which opens. */
+EMSCRIPTEN_KEEPALIVE int tw_graph_box_is_use (int b)
+{
+    const NodeGraph::Box *box = boxAt(b);
+
+    return box != NULL && box->isUse ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE const char *tw_graph_box_name (int b)
@@ -843,16 +961,16 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_port_is_input (int b, int p)
 
 EMSCRIPTEN_KEEPALIVE int tw_graph_edge_count (void)
 {
-    return (int)graph_.edges().size();
+    return (int)shown().edges().size();
 }
 
 #define TW_EDGE_FIELD(name, member)                                        \
     EMSCRIPTEN_KEEPALIVE int tw_graph_edge_##name (int e)                  \
     {                                                                      \
-        if (e < 0 || (size_t)e >= graph_.edges().size())                   \
+        if (e < 0 || (size_t)e >= shown().edges().size())                  \
             return -1;                                                     \
                                                                            \
-        return graph_.edges()[(size_t)e].member;                           \
+        return shown().edges()[(size_t)e].member;                          \
     }
 
 TW_EDGE_FIELD(from_box,  fromBox)
@@ -883,7 +1001,7 @@ EMSCRIPTEN_KEEPALIVE int tw_graph_can_connect (int fromBox, int fromPort,
 {
     graphWhy_.clear();
 
-    return graph_.canConnect(fromBox, fromPort, toBox, toPort, graphWhy_)
+    return shown().canConnect(fromBox, fromPort, toBox, toPort, graphWhy_)
         ? 1 : 0;
 }
 
@@ -906,7 +1024,7 @@ EMSCRIPTEN_KEEPALIVE const char *tw_graph_why (void)
  * NodePanel all the same, so the three cannot come to disagree. */
 EMSCRIPTEN_KEEPALIVE int tw_graph_box_settable (int b)
 {
-    return NodePanel::settable(&graph_, b) ? 1 : 0;
+    return NodePanel::settable(&shown(), b) ? 1 : 0;
 }
 
 /* ---- the edits ---------------------------------------------------------
@@ -1208,8 +1326,8 @@ EMSCRIPTEN_KEEPALIVE int tw_node_canvas_hit (double x, double y)
 
     canvas()->toContent(x, y, gx, gy);
 
-    return graph_.boxAt(gx, gy) >= 0 || graph_.portAt(gx, gy, box, port) ||
-           graph_.edgeAt(gx, gy) >= 0;
+    return shown().boxAt(gx, gy) >= 0 || shown().portAt(gx, gy, box, port) ||
+           shown().edgeAt(gx, gy) >= 0;
 }
 
 /* What the strip under `x', `y' has no room for, as the desktop's tooltip

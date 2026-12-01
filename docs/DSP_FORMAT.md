@@ -240,8 +240,9 @@ line and the template's default and knob come back, as cutting a wire into
 it does. A template's knob moved on the panel is written to the patch's own
 `@p` line (added if the patch has none), and a template's knob cannot be
 renamed or removed from a patch; deleting a use takes the patch's lines for
-a knob nothing else reads. On the desktop a use opens (double-click, or
-Enter) onto its template's nodes, read-only, with a bar to go back. An
+a knob nothing else reads. A use opens (double-click, or Enter; in the
+browser's list view, its Open button) onto its template's nodes,
+read-only, with a bar of buttons back to each level; Escape goes up one. An
 edit that would leave the file not reading is refused and changes nothing.
 A template's block must have its lines to itself for the editor to write
 the file at all.

@@ -4005,6 +4005,195 @@ try
         await page.evaluate(() => window.solo.settled());
     }
 
+    /* A use of a template opened, as on the desktop: a double-click or
+       Enter shows its template's nodes, read-only, under a bar of buttons
+       back to each level, and Escape goes up one. Nothing done inside
+       writes the patch, and its panel offers nothing. */
+    {
+        const was = await page.$eval('#patch', (s) => s.value);
+        const dsp = () => page.$eval('#dsp', (e) => e.value);
+        const bar = () => page.$eval('#nodepath', (p) =>
+            (p.hidden ? '' : p.textContent));
+        const barIs = (text) => page.waitForFunction((t) =>
+            (document.getElementById('nodepath').hidden
+                ? '' : document.getElementById('nodepath').textContent) === t,
+            text, { timeout: 10000, polling: 100 }).catch(() => {});
+        const boxNamed = (name) => page.evaluate((n) =>
+        {
+            const g = window.solo.node();
+
+            for (let i = 0; i < g.boxes; i++)
+                if (g.box(i).name === n)
+                    return g.box(i);
+
+            return null;
+        }, name);
+        const canvasAt = () => page.$eval('#nodecanvas', (c) =>
+        {
+            const r = c.getBoundingClientRect();
+
+            return { x: r.x, y: r.y };
+        });
+        const press = async (name, clicks) =>
+        {
+            const b = await boxNamed(name);
+            const at = await canvasAt();
+
+            if (b !== null)
+                await page.mouse.click(at.x + b.x + 8, at.y + b.y + 8,
+                                       { clickCount: clicks });
+
+            return b !== null;
+        };
+
+        await page.selectOption('#patch', 'trumpet.dsp');
+        await page.evaluate(() => window.solo.settled());
+        await page.waitForFunction(() =>
+            document.getElementById('nodefile').value === 'trumpet.dsp' &&
+            window.solo.node()?.boxes > 0, null, { timeout: 10000 });
+        await page.click('#nodezoom1');
+        await page.locator('#nodescroll').scrollIntoViewIfNeeded();
+        await page.$eval('#nodescroll', (s) => s.scrollTo(0, 0));
+
+        const patch = await page.evaluate(() => window.solo.node().boxes);
+        const before = await dsp();
+
+        await press('player', 2);
+        await barIs('Patch>player (brass)');
+
+        const opened = await bar();
+        const names = await page.$$eval('#nodepath button',
+                                        (bs) => bs.map((b) => b.ariaLabel));
+        const lips = await boxNamed('player.lips');
+
+        /* Every way in to an edit, tried inside: a drag, Delete, Undo, the
+           toolbar, a box's panel. */
+        if (lips !== null)
+        {
+            const at = await canvasAt();
+
+            await press('player.lips', 1);
+            await page.mouse.move(at.x + lips.x + 8, at.y + lips.y + 8);
+            await page.mouse.down();
+            await page.mouse.move(at.x + lips.x + 48, at.y + lips.y + 48,
+                                  { steps: 4 });
+            await page.mouse.up();
+        }
+
+        await page.keyboard.press('Delete');
+        await page.keyboard.press('Control+z');
+        await page.evaluate(() => window.solo.settled());
+
+        const offers = await page.evaluate(() => ({
+            rows: document.querySelectorAll('#nodeparams .panelrow').length,
+            inputs: document.querySelectorAll(
+                '#nodeparams input, #nodeparams select, #nodeparams textarea')
+                .length,
+            off: ['nodeadd', 'nodeaddcontrol', 'nodearrange', 'nodedelete',
+                  'nodeundo'].filter((id) =>
+                !document.getElementById(id).disabled),
+        }));
+
+        check(opened === 'Patch>player (brass)' &&
+              JSON.stringify(names) === '["Back to the patch"]' &&
+              lips !== null,
+              `a double-click on a use opens it, under a bar: ${opened} ` +
+              JSON.stringify(names));
+        check(await dsp() === before && offers.rows > 0 &&
+              offers.inputs === 0 && offers.off.length === 0,
+              'inside it a drag, Delete and Undo write nothing, its panel ' +
+              'shows and offers nothing, and the edits are off: ' +
+              JSON.stringify(offers));
+
+        /* Escape lets go of the selection, then goes up. */
+        await page.focus('#nodecanvas');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await barIs('');
+
+        const back = await page.evaluate(() => window.solo.node().boxes);
+
+        check(await bar() === '' && back === patch,
+              `Escape goes back to the patch: ${back} boxes of ${patch}`);
+
+        /* Enter with it selected, then a use inside it, and the bar's
+           button back up a level. */
+        await press('player', 1);
+        await page.keyboard.press('Enter');
+        await barIs('Patch>player (brass)');
+
+        const entered = await bar();
+
+        await press('player.wind', 2);
+        await barIs('Patch>player>wind (breath)');
+
+        const deeper = await bar();
+
+        await page.getByRole('button', { name: 'Back to player' }).click();
+        await barIs('Patch>player (brass)');
+
+        const up = await bar();
+
+        await page.getByRole('button', { name: 'Back to the patch' }).click();
+        await barIs('');
+
+        check(entered === 'Patch>player (brass)' &&
+              deeper === 'Patch>player>wind (breath)' &&
+              up === 'Patch>player (brass)' && await bar() === '' &&
+              await dsp() === before,
+              `Enter opens a use, a use inside it opens, and the bar goes ` +
+              `back a level and to the patch: ${entered} | ${deeper} | ${up}`);
+
+        /* A piece with no graph of its own, chosen from inside a use of
+           the last: no bar is left over the empty pane to go back into a
+           patch that is gone. */
+        await page.selectOption('#mode', 'piece');
+        await page.selectOption('#piece', 'pearl.gen');
+        await page.evaluate(() => window.solo.settled());
+        await page.waitForFunction(() =>
+            [...document.getElementById('nodefile').options]
+                .some((o) => o.value === 'dx5.dsp'), null,
+            { timeout: 10000, polling: 100 }).catch(() => {});
+        await page.selectOption('#nodefile', 'dx5.dsp');
+        await page.evaluate(() => window.solo.settled());
+        await page.waitForFunction(() =>
+        {
+            const g = window.solo.node();
+
+            for (let i = 0; i < (g?.boxes ?? 0); i++)
+                if (g.box(i).name === 'op6')
+                    return true;
+
+            return false;
+        }, null, { timeout: 10000, polling: 100 }).catch(() => {});
+        await page.locator('#nodescroll').scrollIntoViewIfNeeded();
+
+        const op6 = await boxNamed('op6');
+
+        await page.$eval('#nodescroll', (s, b) =>
+            s.scrollTo(b.x - 16, b.y - 16), op6 ?? { x: 0, y: 0 });
+        await press('op6', 2);
+        await barIs('Patch>op6 (fmoperator)');
+
+        const inUse = await bar();
+
+        await page.selectOption('#piece', 'glider.gen');
+        await page.waitForFunction(() =>
+            !document.getElementById('nodeempty').hidden, null,
+            { timeout: 10000, polling: 100 }).catch(() => {});
+
+        const emptied = await page.$eval('#nodeempty', (p) => !p.hidden);
+
+        check(inUse === 'Patch>op6 (fmoperator)' && emptied &&
+              await bar() === '',
+              'a piece with no graph, chosen from inside a use, takes its ' +
+              `bar: ${inUse} | ${emptied} | ${await bar()}`);
+
+        await page.selectOption('#mode', 'patch');
+        await page.selectOption('#patch', was);
+        await page.evaluate(() => window.solo.settled());
+    }
+
     const graph = await page.evaluate(() => window.solo.node());
     const offered = await page.$$eval('#nodefile option',
                                       (os) => os.map((o) => o.value));

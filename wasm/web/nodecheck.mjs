@@ -340,6 +340,106 @@ if (binds > 0)
 else
     fail('no use in the corpus has a parameter to set here');
 
+/* ---- inside each use ------------------------------------------------------ */
+
+/* Every use in the corpus opened, each level: its boxes and wires the ones
+   the desktop draws there (dspedit inside), nothing in it offered for an
+   edit, kept across a rebuild of the same text, and the patch again when
+   gone back to or when the text has no such use. */
+{
+    const plugins = path.join(native, 'plugins') + '/';
+    const enter = (to) => M.ccall('tw_graph_enter', 'number', ['string'], [to]);
+    const dump = () =>
+    {
+        const lines = [];
+        const port = (b, p) => `${b}:${call('tw_graph_port_name',
+                                            ['number', 'number'], [b, p])}`;
+
+        for (let b = 0; b < M._tw_graph_box_count(); b++)
+            lines.push(`box ${call('tw_graph_box_name', ['number'], [b])} ` +
+                       call('tw_graph_box_plugin', ['number'], [b]));
+
+        for (let e = 0; e < M._tw_graph_edge_count(); e++)
+            lines.push(`wire ${port(M._tw_graph_edge_from_box(e),
+                                    M._tw_graph_edge_from_port(e))} -> ` +
+                       port(M._tw_graph_edge_to_box(e),
+                            M._tw_graph_edge_to_port(e)));
+
+        return lines.join('\n');
+    };
+    const read = (n) => fs.readFileSync(path.join(dspDir, n), 'utf8');
+    const plain = read('pluck.dsp');
+    let opened = 0;
+
+    for (const name of names)
+    {
+        const file = path.join(dspDir, name);
+        const views = execFileSync(dspedit, [file, 'inside', '-p', plugins],
+                                   { encoding: 'utf8' })
+            .split(/^use /m).slice(1).map((v) =>
+            {
+                const nl = v.indexOf('\n');
+
+                return { use: v.slice(0, nl), want: v.slice(nl + 1).trimEnd() };
+            });
+
+        if (views.length === 0)
+            continue;
+
+        const text = read(name);
+        const boxes = M.ccall('tw_graph_build', 'number', ['string'], [text]);
+
+        for (const { use, want } of views)
+        {
+            const why = [];
+
+            if (enter(use) !== 1)
+                why.push('it does not open');
+            else
+            {
+                const settable = [...Array(M._tw_graph_box_count()).keys()]
+                    .filter((b) => M._tw_graph_box_settable(b) !== 0);
+
+                if (dump() !== want)
+                    why.push('its boxes and wires are not the desktop\'s');
+                if (call('tw_graph_inside', [], []) !== use)
+                    why.push('it is not said to be open');
+                if (settable.length > 0 || M._tw_panel_open(NODE_VALUE, -1, 0))
+                    why.push('something in it is offered for an edit');
+
+                M.ccall('tw_graph_build', 'number', ['string'], [text]);
+
+                if (call('tw_graph_inside', [], []) !== use || dump() !== want)
+                    why.push('a rebuild of the same text left it');
+            }
+
+            if (enter('') !== 1 || M._tw_graph_box_count() !== boxes)
+                why.push('going back is not the patch');
+
+            enter(use);
+            M.ccall('tw_graph_build', 'number', ['string'], [plain]);
+
+            if (call('tw_graph_inside', [], []) !== '')
+                why.push('a text with no such use stays inside it');
+
+            M.ccall('tw_graph_build', 'number', ['string'], [text]);
+
+            if (why.length > 0)
+                fail(`${name}: inside ${use}, ${why.join('; ')}`);
+            else
+                opened++;
+        }
+    }
+
+    log.length = 0;
+
+    if (opened > 0)
+        process.stdout.write(`ok    ${opened} uses opened, each the view the ` +
+                             'desktop draws, read-only, and back\n');
+    else
+        fail('no use in the corpus opened');
+}
+
 /* ---- and the canvas over every one of them ------------------------------ */
 
 /* The other half of the drawing gate: the node canvas, which is the
