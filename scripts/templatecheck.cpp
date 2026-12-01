@@ -3653,6 +3653,10 @@ deleteKnobs (void)
         bool kept;
     } rows[] = {
         { "only it", base, false },
+        { "only it, its value line never written", [&] {
+              string t = base;
+              return t.erase(t.find("@attack = 50 ms;\n"), 17);
+          }(), false },
         { "another use leaving it unbound too",
           with("node v2 voice { note = 60; trigger = 0; };"), true },
         { "the patch reading it", with("node k math::mul { in0 = @attack; };"), true },
@@ -3664,7 +3668,8 @@ deleteKnobs (void)
         int removed = 0;
         const NodeEdit::Result got = NodeEdit::Text::removeNode(text, "v", removed, why);
         const bool gone = text.find("node v voice") == string::npos;
-        const bool kept = text.find("@attack = 50 ms;\n@attack.label = \"Atk\";\n") != string::npos;
+        const bool kept = r.kept ? text.find("@attack = 50 ms;\n@attack.label = \"Atk\";\n") != string::npos
+                                 : text.find("\n@attack") != string::npos;
 
         report(got == NodeEdit::OK && gone && kept == r.kept &&
                    text.find("node g math::mul { in0 = 0;") != string::npos,

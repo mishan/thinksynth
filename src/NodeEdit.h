@@ -415,6 +415,11 @@ public:
     static bool formatWithUnits (double value, const string &units,
                                  string &out);
 
+    /* A right-hand side that is one number, a unit or a named constant
+       allowed (`5 Hz', `-6 dB'), folded as the grammar folds it; false for
+       anything else, arithmetic included. */
+    static bool valueOf (const string &rhs, double &out);
+
     /* The unit suffix on a right-hand side, or "" if there is none. Public
        because the round-trip check wants to assert on it. */
     static string unitsOf (const string &rhs);

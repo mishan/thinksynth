@@ -949,9 +949,13 @@ bool NodeEditor::open (const string &filename, int chan)
 
     disarmAllProbes();
 
+    /* Another file opens at its patch, whatever use this one was inside. */
+    const string prevInside = inside_;
+
     text_ = text;
     source_ = filename;
     channel_ = chan;
+    inside_.clear();
 
     if (!reload())
     {
@@ -959,6 +963,7 @@ bool NodeEditor::open (const string &filename, int chan)
         source_ = prevSource;
         channel_ = prevChannel;
         inlineSave_ = prevSave;
+        inside_ = prevInside;
 
         probes_ = armed;
         reapplyProbes();
@@ -966,6 +971,8 @@ bool NodeEditor::open (const string &filename, int chan)
         return false;
     }
 
+    if (!prevInside.empty())
+        showInside("");
     saved_ = text_;
     history_.clear();
     settle();

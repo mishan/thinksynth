@@ -2297,6 +2297,10 @@ void checkInside (thSynth &synth, const string &corpus)
     ok(ed->looking() && ed->shown().boxByName("player.wind.env") >= 0,
        "read again, it is still open");
 
+    ok(ed->open(copy) && !ed->looking() && canvas->graph() == &ed->graph() &&
+       !canvas->readOnly(), "a file opened from inside a use opens at its patch");
+    canvas->signal_use_opened().emit(ed->graph().boxByName("player"));
+    canvas->signal_use_opened().emit(ed->shown().boxByName("player.wind"));
     ed->goBack();
     ok(ed->shown().boxByName("player.lips") >= 0 && ed->looking(),
        "back a level, the use it was inside");

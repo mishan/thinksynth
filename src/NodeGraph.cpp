@@ -27,6 +27,7 @@
 
 #include "think.h"
 #include "NodeGraph.h"
+#include "NodeEdit.h"
 
 /* Geometry. Chosen so the median graph (13 nodes, 8 layers) fits a normal
    window without scrolling; the largest (56 nodes, 17 layers) will scroll. */
@@ -594,18 +595,19 @@ NodeGraph::Box NodeGraph::useBox (thSynthTree *tree, const thUseBox &u)
         else
         {
             const string &text = q.binding.text;
-            char *end = NULL;
-            const double v = strtod(text.c_str(), &end);
+            double v = 0;
             const bool lone = q.binding.leaves.size() == 1;
 
             prm.source = text;
-            if (end != NULL && end != text.c_str() && *end == '\0')
+            if (NodeEdit::valueOf(text, v))
             {
                 prm.kind = Param::VALUE;
                 prm.value = (float)v;
                 prm.hasValue = true;
                 prm.source.clear();
             }
+            else if (q.binding.leaves.empty())
+                prm.kind = Param::VALUE;        /* arithmetic of numbers: shown */
             else if (lone && q.binding.leaves[0].isChan &&
                      text == "@" + q.binding.leaves[0].node)
                 prm.kind = Param::CHANARG;
@@ -654,6 +656,7 @@ bool NodeGraph::build (thSynthTree *tree)
     boxes_.clear();
     edges_.clear();
     byName_.clear();
+    inside_ = false;
 
     if (tree == NULL)
         return false;
@@ -2922,6 +2925,7 @@ bool NodeGraph::buildInside (thSynthTree *tree, const string &path)
     boxes_.clear();
     edges_.clear();
     byName_.clear();
+    inside_ = true;
 
     if (tree == NULL)
         return false;

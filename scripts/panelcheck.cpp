@@ -1054,14 +1054,16 @@ static void checkUse (const string &pluginPath)
         "    port out = env->out;\n};\n"
         "node v voice { note = ionode->note; };\n"
         "node w voice { note = 3; attack = 0.5; };\n"
+        "node x voice { note = 3; attack = 5 ms; };\n"
+        "node y voice { note = 3; attack = 2 * 0.25; };\n"
         "node mix math::add { in0 = v->out; in1 = w->out; };\n"
         "node ionode { channels = 1; out0 = mix->out; play = 1; };\n"
         "io ionode;\n";
     thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
     thSynthTree *tree = synth.parseTreeText("panelcheck", text);
-    NodeGraph graph;
+    NodeGraph graph, inside;
 
-    if (tree == NULL || !graph.build(tree))
+    if (tree == NULL || !graph.build(tree) || !inside.buildInside(tree, "v"))
     {
         fail("the template fixture builds a graph", "");
         delete tree;
@@ -1101,6 +1103,8 @@ static void checkUse (const string &pluginPath)
         { "a knob, shown", "v", "attack", true, thPanelRow::READONLY, false, 5 },
         { "set here, off", "v", "attack.here", true, thPanelRow::TOGGLE, true, 0 },
         { "no default, no toggle", "v", "note.here", false, thPanelRow::TOGGLE, false, 0 },
+        { "a number with a unit, offered", "x", "attack", true, thPanelRow::NUMBER, true, 220.5 },
+        { "arithmetic of numbers, shown", "y", "attack", true, thPanelRow::READONLY, false, 0 },
     };
 
     for (const Row &r : rows)
@@ -1116,6 +1120,26 @@ static void checkUse (const string &pluginPath)
                                (r.kind == thPanelRow::TEXT || got->value == r.value),
               string("use: ") + r.what,
               got ? std::to_string(got->kind) + " " + got->text : string("(no row)"));
+    }
+
+    /* Inside a use, looking: nothing offered, every edit refused. */
+    {
+        bool offered = false, taken = false;
+        thPanelEdit edit;
+
+        for (size_t b = 0; b < inside.boxes().size(); b++)
+        {
+            panel.setBox(&inside, (int)b);
+            panel.build(built);
+            offered = offered || NodePanel::settable(&inside, (int)b);
+            for (const thPanelRow &r : built.rows)
+            {
+                offered = offered || r.editable;
+                taken = taken || panel.propose(r.id, "1", edit).ok;
+            }
+        }
+        check(inside.boxes().size() > 2 && !offered && !taken,
+              "inside a use, the panel offers nothing and takes nothing");
     }
 
     struct Intent {

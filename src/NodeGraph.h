@@ -375,6 +375,9 @@ public:
        False if `path' names no use. */
     bool buildInside (thSynthTree *tree, const string &path);
 
+    /* True for a view inside a use, which no edit may be made through. */
+    bool inside (void) const { return inside_; }
+
     /* Assigns layers, orders within layers, and pixel positions. */
     void layout (void);
 
@@ -620,6 +623,7 @@ private:
     vector<Box> boxes_;
     vector<Edge> edges_;
     map<string, int> byName_;   /* node name -> box index (the sink, for io) */
+    bool inside_ = false;
 
     double width_, height_;
     int layers_;

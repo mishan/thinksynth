@@ -879,6 +879,20 @@ int main (int argc, char **argv)
         else if (!quiet)
             printf("ok    setValue: a new line after a statement on the closing "
                    "brace's line\n");
+
+        /* A node written with no space before its brace is a node, and the
+           io node's word after its name is no template. */
+        text = "node ionode{ channels = 1; };\nnode o osc::simple{ };\n";
+
+        if (NodeEdit::Text::connect(text, "ionode", "out0", "o", "out", why) != NodeEdit::OK ||
+            text.find("out0 = o->out;") == string::npos)
+        {
+            printf("FAIL  connect: into an io node written `ionode{' (%s)\n%s",
+                   why.c_str(), text.c_str());
+            failed++;
+        }
+        else if (!quiet)
+            printf("ok    connect: into an io node written `ionode{'\n");
     }
 
     int unwritable = 0, noops = 0, respelt = 0;

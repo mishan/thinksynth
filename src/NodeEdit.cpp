@@ -1945,6 +1945,11 @@ static int elementIndex (const string &node)
     return atoi(node.c_str() + b + 1);
 }
 
+bool NodeEdit::valueOf (const string &rhs, double &out)
+{
+    return parseRhs(rhs, out);
+}
+
 /* ---- the edits --------------------------------------------------------- */
 
 /* The parameter `arg' of the patch's use `node', as the expander records
@@ -2013,18 +2018,19 @@ static bool knobOfUse (const vector<string> &lines, size_t open, size_t close,
 
     if (k == string::npos)
         return false;
-    for (int word = 0; word < 2; word++)
-    {
-        k = head.find_first_not_of(" \t", head.find_first_of(" \t", k));
-        if (k == string::npos)
-            return false;
-    }
+    k = head.find_first_not_of(" \t", k + 4);
+    k = k == string::npos ? k : head.find_first_of(" \t{", k);
+    k = k == string::npos ? k : head.find_first_not_of(" \t", k);
+
+    /* The io node, `node ionode {', has no type at all. */
+    if (k == string::npos || head[k] == '{')
+        return false;
+
     const string::size_type type = k;
 
     while (k < head.size() && isWordChar(head[k]))
         k++;
 
-    /* The io node, `node ionode {', has no type at all. */
     const string::size_type after = head.find_first_not_of(" \t", k);
 
     if (k == type || (after != string::npos && head.compare(after, 2, "::") == 0))
@@ -2944,9 +2950,26 @@ NodeEdit::Result NodeEdit::Text::removeNode (string &source, const string &node,
     {
         string work = source, unused;
         int reads = 0;
+        const Result gone = r == OK ? removeControl(work, k, reads, unused) : r;
 
-        if (r == OK && removeControl(work, k, reads, unused) == OK && reads == 0)
+        if (gone == OK && reads == 0)
             source = work;
+
+        /* Only its fields written, `@k.label' with no `@k =': the lines go
+           all the same, once no template declares it, or they would set
+           fields of nothing. */
+        else if (gone == NO_NODE && !knobOfTemplate(source, k))
+            inScope(source, unused, [&](string &text) {
+                vector<string> lines;
+                bool endsWithNewline = true;
+
+                splitLines(text, lines, endsWithNewline);
+                for (size_t i = lines.size(); i > 0; i--)
+                    if (trim(codeOf(lines[i - 1])).compare(0, k.size() + 2, "@" + k + ".") == 0)
+                        lines.erase(lines.begin() + (i - 1));
+                text = joinLines(lines, endsWithNewline);
+                return OK;
+            });
     }
 
     return r;

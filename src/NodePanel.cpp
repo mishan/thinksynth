@@ -73,7 +73,7 @@ bool NodePanel::settable (const NodeGraph *graph, int box)
 {
     const NodeGraph::Box *b = boxOf(graph, box);
 
-    if (b == NULL)
+    if (b == NULL || graph->inside())
         return false;
 
     for (size_t i = 0; i < b->params.size(); i++)
@@ -409,6 +409,12 @@ bool NodePanel::build (thPanel &out) const
             if (p.knob)
                 r.desc = describe(p, "Its template's knob, left unbound: "
                                      "set it on its strip, or set it here.");
+            if (b->isUse && p.kind == NodeGraph::Param::VALUE && !p.hasValue)
+            {
+                r.kind = thPanelRow::READONLY;
+                r.editable = false;
+                r.text = p.source;
+            }
 
             build.add(r, outputs ? "Outputs" : "", "");
 
@@ -428,6 +434,11 @@ bool NodePanel::build (thPanel &out) const
         }
 
     build.finish(out);
+
+    /* Inside a use, looking: shown, not offered. */
+    if (graph_->inside())
+        for (thPanelRow &r : out.rows)
+            r.editable = false;
 
     return !out.rows.empty();
 }
@@ -471,6 +482,9 @@ thPanelResult NodePanel::propose (const string &row, const string &valueText,
 
         return thPanelResult::refuse("no such node");
     }
+
+    if (graph_->inside())
+        return thPanelResult::refuse("inside a use, nothing is edited");
 
     if (row == NAME_ROW)
     {
