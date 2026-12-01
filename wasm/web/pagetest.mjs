@@ -4156,7 +4156,22 @@ try
             { timeout: 10000, polling: 100 }).catch(() => {});
         await page.selectOption('#nodefile', 'dx5.dsp');
         await page.evaluate(() => window.solo.settled());
-        await page.$eval('#nodescroll', (s) => s.scrollTo(0, 0));
+        await page.waitForFunction(() =>
+        {
+            const g = window.solo.node();
+
+            for (let i = 0; i < (g?.boxes ?? 0); i++)
+                if (g.box(i).name === 'op6')
+                    return true;
+
+            return false;
+        }, null, { timeout: 10000, polling: 100 }).catch(() => {});
+        await page.locator('#nodescroll').scrollIntoViewIfNeeded();
+
+        const op6 = await boxNamed('op6');
+
+        await page.$eval('#nodescroll', (s, b) =>
+            s.scrollTo(b.x - 16, b.y - 16), op6 ?? { x: 0, y: 0 });
         await press('op6', 2);
         await barIs('Patch>op6 (fmoperator)');
 
