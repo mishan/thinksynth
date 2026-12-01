@@ -81,12 +81,20 @@ const SIG = {
     WIRE_SELECTED: 11,
     WIRE_CONTEXT: 12,
     SCROLL: 13,
+    USE_OPENED: 14,
 };
+
+/* What the canvas asks of the editor that would write the patch, which
+   inside a use is taken no further: the view's boxes are not the
+   patch's. */
+const WRITES = new Set([SIG.BOX_MOVED, SIG.CONNECT, SIG.DISCONNECT,
+                        SIG.CONTROL, SIG.CONTEXT, SIG.NUDGED, SIG.DELETE,
+                        SIG.WIRE_SELECTED, SIG.WIRE_CONTEXT, SIG.PROBE]);
 
 /* CanvasContent::Key, by a keydown's key, and Ctrl+A by its key code, so
    it is the A key on any layout. */
 const KEYS = { Escape: 1, ArrowLeft: 2, ArrowRight: 3, ArrowUp: 4,
-               ArrowDown: 5, Delete: 6, Backspace: 6 };
+               ArrowDown: 5, Delete: 6, Backspace: 6, Enter: 8 };
 const KEY_SELECT_ALL = 7;
 
 const keyOf = ({ key, code, mods }) => (mods & 2) && code === 'KeyA'
@@ -163,6 +171,11 @@ export async function createNodeView ({ files, history = null,
     let watching = null;        /* how to stop watching it change */
     let hearing = null;         /* and its Undo's steps */
     let selected = -1;
+
+    /* The use looked inside, read-only (`player.wind'), or "" at the
+       patch. */
+    let inside = '';
+    const looking = () => inside !== '';
 
     /* The probes the file's `# @probe' lines name: what each watches, the
        display this page opened for it, the panel it is drawn in, and the
@@ -268,6 +281,9 @@ export async function createNodeView ({ files, history = null,
        one left. */
     function deleteSelection ()
     {
+        if (looking())
+            return;
+
         const victims = [];
         let ioStays = false, exprStays = false;
 
@@ -478,6 +494,9 @@ export async function createNodeView ({ files, history = null,
             const kind = sig.kind;
             const a = sig.a;
 
+            if (looking() && WRITES.has(kind))
+                continue;
+
             switch (kind)
             {
                 case SIG.SELECTED:
@@ -526,6 +545,10 @@ export async function createNodeView ({ files, history = null,
                         openBig(p);
                     break;
                 }
+
+                case SIG.USE_OPENED:
+                    showInside(boxName(a));
+                    break;
 
                 /* What an arrow moved to, kept in view. */
                 case SIG.SCROLL:
@@ -602,7 +625,90 @@ export async function createNodeView ({ files, history = null,
        take without a selection. */
     function offerDelete ()
     {
-        $('nodedelete').disabled = M._tw_node_canvas_selection_count() === 0;
+        $('nodedelete').disabled = looking() ||
+                                   M._tw_node_canvas_selection_count() === 0;
+    }
+
+    /* ---- inside a use ----
+     *
+     * A use opened shows its template's own nodes, read-only, as the
+     * desktop's editor does: the module's queries answer for that view
+     * (thinknode.cpp), and nothing in it is written. */
+    const templateOf = (path) =>
+        call('tw_graph_use_template', ['string'], [path]);
+
+    function showInside (path)
+    {
+        if (M.ccall('tw_graph_enter', 'number', ['string'], [path]) === 0)
+            return;
+
+        const held = $('nodepath').contains(document.activeElement);
+
+        inside = path;
+        looked();
+        drain();
+        view.viewport();
+        paint();
+
+        /* The bar's buttons were made again, the one pressed with them. */
+        if (held)
+            $('nodecanvas').focus({ preventScroll: true });
+
+        onStatus(looking() ? `Inside ${inside}, template ` +
+                             `${templateOf(inside)}: read-only.  Escape ` +
+                             'goes back.'
+                           : 'The patch.');
+    }
+
+    const goBack = () =>
+        showInside(call('tw_graph_use_parent', ['string'], [inside]));
+
+    /* `Patch > player > wind (breath)': each level a button back to it,
+       the last the one shown. Hidden at the patch. And what edits the
+       patch, off while it is not what is shown. */
+    function looked ()
+    {
+        const bar = $('nodepath');
+        const levels = [''];
+
+        for (let at = inside.indexOf('.'); at >= 0;
+             at = inside.indexOf('.', at + 1))
+            levels.push(inside.slice(0, at));
+
+        levels.push(inside);
+
+        /* Made again only when it would say something else: a peer's edit
+           rebuilds, and would take the focus off a button in it. */
+        const says = looking() ? levels.map(templateOf).join() + inside : '';
+
+        bar.hidden = !looking();
+
+        if (bar.dataset.says !== says)
+        {
+            bar.dataset.says = says;
+            bar.replaceChildren(...(!looking() ? [] : levels.flatMap((to, i) =>
+            {
+                const name = to === '' ? 'Patch'
+                                       : to.slice(to.lastIndexOf('.') + 1);
+                const level = i + 1 === levels.length
+                    ? el('span', { textContent: `${name} (${templateOf(to)})`,
+                                   ariaCurrent: 'location' })
+                    : el('button', { type: 'button', textContent: name,
+                                     ariaLabel: to === '' ? 'Back to the patch'
+                                                          : `Back to ${to}`,
+                                     onclick: () => showInside(to) });
+
+                return i === 0 ? [level] : [el('span', { textContent: '>',
+                                                         ariaHidden: 'true' }),
+                                            level];
+            })));
+        }
+
+        for (const id of ['nodeadd', 'nodeaddcontrol', 'nodearrange'])
+            $(id).disabled = looking();
+
+        offerDelete();
+        showSteps();
     }
 
     /* The wire at `edge', cut. The lookup is the desktop's
@@ -945,7 +1051,8 @@ export async function createNodeView ({ files, history = null,
                 visual: call('tw_layout_probe_visual', ['number'], [i]),
             };
 
-            if (boxNamed(w.node) >= 0 &&
+            if (M.ccall('tw_graph_patch_has', 'number', ['string'],
+                        [w.node]) === 1 &&
                 !wanted.some((v) => v.node === w.node && v.arg === w.arg))
                 wanted.push(w);
         }
@@ -1274,7 +1381,7 @@ export async function createNodeView ({ files, history = null,
 
     function openPalette ()
     {
-        if (file === null)
+        if (file === null || looking())
             return;
 
         const at = $('nodeadd').getBoundingClientRect();
@@ -1293,7 +1400,7 @@ export async function createNodeView ({ files, history = null,
 
     function addNode (plugin)
     {
-        if (plugin === undefined)
+        if (plugin === undefined || looking())
             return;
 
         closePalette();
@@ -1468,7 +1575,7 @@ export async function createNodeView ({ files, history = null,
 
     function addControl ()
     {
-        if (file === null)
+        if (file === null || looking())
             return;
 
         /* A name nothing else uses, offered as a starting point, as the
@@ -1651,7 +1758,7 @@ export async function createNodeView ({ files, history = null,
         const target = M.UTF8ToString(M._tw_node_intent_node());
         const arg = M.UTF8ToString(M._tw_node_intent_row());
 
-        if (kind === ECHO)
+        if (kind === ECHO || looking())
             return;
 
         const named = {
@@ -1886,7 +1993,7 @@ export async function createNodeView ({ files, history = null,
             edges.filter((x) => x.toBox === b).map((x) =>
                 [x.toPort, call('tw_graph_box_name', ['number'],
                                 [x.fromBox]), x.fromPort]),
-            M._tw_graph_box_count()]);
+            M._tw_graph_box_count(), inside]);
 
         if (made === box.dataset.made)
             return;
@@ -1907,7 +2014,7 @@ export async function createNodeView ({ files, history = null,
                 : `${portName(b, p)} from ` +
                   outName(from.fromBox, from.fromPort));
 
-            if (from !== undefined && !expr)
+            if (from !== undefined && !expr && !looking())
                 li.append(' ', el('button', {
                     type: 'button', textContent: 'Disconnect',
                     ariaLabel: `Disconnect ${name}.${portName(b, p)}`,
@@ -1918,6 +2025,18 @@ export async function createNodeView ({ files, history = null,
 
         const parts = [el('h3', { textContent: `${name}'s wires` }),
                        el('ul', { ariaLabel: `${name}'s inputs` }, ...rows)];
+
+        if (M._tw_graph_box_is_use(b))
+            parts.push(el('button', { type: 'button',
+                                      textContent: `Open ${name}`,
+                                      onclick: () => showInside(name) }));
+
+        /* Inside a use, its wires are shown and nothing is done to them. */
+        if (looking())
+        {
+            box.replaceChildren(...parts);
+            return;
+        }
 
         /* A wire into one of its inputs, from any output of another box. */
         if (ins.length > 0 && !expr)
@@ -2055,6 +2174,16 @@ export async function createNodeView ({ files, history = null,
             return;
         }
 
+        /* A peer's edit that took the use looked inside away. */
+        const was = inside;
+
+        inside = call('tw_graph_inside', [], []);
+        looked();
+
+        if (was !== inside)
+            onStatus(`${was} is not in the patch any more: back at the ` +
+                     'patch.');
+
         M.ccall('tw_graph_apply_layout', 'number', ['string'], [source]);
         syncProbes();
         showProbes();
@@ -2136,6 +2265,11 @@ export async function createNodeView ({ files, history = null,
                a file where nobody chose it, one key from Delete. */
             selected = -1;
             M._tw_node_canvas_select(-1);
+
+            /* Opened at its patch, whatever use the last was inside. */
+            inside = '';
+            M.ccall('tw_graph_enter', 'number', ['string'], ['']);
+            looked();
             rebuild();
 
             /* On the next frame: the page can name a file before its
@@ -2235,7 +2369,7 @@ export async function createNodeView ({ files, history = null,
        written again from the arranged graph. */
     $('nodearrange').addEventListener('click', () =>
     {
-        if (file === null)
+        if (file === null || looking())
             return;
 
         step('auto-arrange', null, () =>
@@ -2296,14 +2430,15 @@ export async function createNodeView ({ files, history = null,
             if (button === null)
                 continue;
 
-            button.disabled = name == null;
+            button.disabled = name == null || looking();
             button.title = name == null ? verb : `${verb} ${name}`;
         }
     }
 
     const undo = (back) =>
     {
-        if (history === null || file === null || M._tw_node_canvas_busy())
+        if (history === null || file === null || looking() ||
+            M._tw_node_canvas_busy())
             return;
 
         writeNudged();
@@ -2344,6 +2479,18 @@ export async function createNodeView ({ files, history = null,
         e.stopPropagation();
 
         undo(key === 'z' && !e.shiftKey);
+    });
+
+    /* Escape nothing else took, inside a use: up a level. The canvas takes
+       it while it has a selection to let go of. */
+    $('nodeview').addEventListener('keydown', (e) =>
+    {
+        if (e.key !== 'Escape' || !looking() || e.defaultPrevented ||
+            e.target.closest?.('input, select, textarea, dialog'))
+            return;
+
+        e.preventDefault();
+        goBack();
     });
 
     /* And the browser's own menu stays out of the way: a right-click here
@@ -2444,6 +2591,7 @@ export async function createNodeView ({ files, history = null,
 
         return { name: call('tw_graph_box_name', ['number'], [i]),
                  kind: M._tw_graph_box_kind(i),
+                 use: M._tw_graph_box_is_use(i) !== 0,
                  settable,
                  ports,
                  x: M._tw_graph_box_x(i) * zoom,
