@@ -4144,6 +4144,37 @@ try
               `Enter opens a use, a use inside it opens, and the bar goes ` +
               `back a level and to the patch: ${entered} | ${deeper} | ${up}`);
 
+        /* A piece with no graph of its own, chosen from inside a use of
+           the last: no bar is left over the empty pane to go back into a
+           patch that is gone. */
+        await page.selectOption('#mode', 'piece');
+        await page.selectOption('#piece', 'pearl.gen');
+        await page.evaluate(() => window.solo.settled());
+        await page.waitForFunction(() =>
+            [...document.getElementById('nodefile').options]
+                .some((o) => o.value === 'dx5.dsp'), null,
+            { timeout: 10000, polling: 100 }).catch(() => {});
+        await page.selectOption('#nodefile', 'dx5.dsp');
+        await page.evaluate(() => window.solo.settled());
+        await page.$eval('#nodescroll', (s) => s.scrollTo(0, 0));
+        await press('op6', 2);
+        await barIs('Patch>op6 (fmoperator)');
+
+        const inUse = await bar();
+
+        await page.selectOption('#piece', 'glider.gen');
+        await page.waitForFunction(() =>
+            !document.getElementById('nodeempty').hidden, null,
+            { timeout: 10000, polling: 100 }).catch(() => {});
+
+        const emptied = await page.$eval('#nodeempty', (p) => !p.hidden);
+
+        check(inUse === 'Patch>op6 (fmoperator)' && emptied &&
+              await bar() === '',
+              'a piece with no graph, chosen from inside a use, takes its ' +
+              `bar: ${inUse} | ${emptied} | ${await bar()}`);
+
+        await page.selectOption('#mode', 'patch');
         await page.selectOption('#patch', was);
         await page.evaluate(() => window.solo.settled());
     }

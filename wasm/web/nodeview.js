@@ -2534,6 +2534,9 @@ export async function createNodeView ({ files, history = null,
             nudged = false;
             selected = -1;
             M._tw_node_canvas_select(-1);
+            inside = '';
+            M.ccall('tw_graph_enter', 'number', ['string'], ['']);
+            looked();
             syncProbes();
             showParams();
             showSteps();
