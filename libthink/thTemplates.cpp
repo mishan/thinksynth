@@ -1000,6 +1000,13 @@ Expander::rename (const Template &t, Range r, const Use &u,
                 wrap(v, out);
                 if (!stack.empty() && out.size() > 20000)
                     return tooBig(tok, stack.back());
+                if (out.size() > TH_TEMPLATE_TOKENS)
+                    return fail(tok, (outer_.empty() ? string("the patch")
+                                                     : "template " + quote(outer_)) +
+                                " written out is more than " +
+                                std::to_string(TH_TEMPLATE_TOKENS) + " tokens: a "
+                                "parameter read many times is written out at every "
+                                "read");
                 k++;
                 continue;
             }

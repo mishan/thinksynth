@@ -2293,9 +2293,32 @@ io ionode;
 
         why.clear();
         thLexString(wide, t);
-        report(!thExpandTemplates(t, why, bad) && bad.line == 3 && bad.col > 1 &&
+
+        const bool refused = !thExpandTemplates(t, why, bad);
+
+        report(refused && bad.line == 3 && bad.col > 1 &&
                why.find("200000 tokens") != string::npos,
                "a port read many times in one node is refused as it is written out",
+               "line " + std::to_string(bad.line) + " col " + std::to_string(bad.col) +
+               ": " + why);
+    }
+
+    /* So is a template's node reading a parameter many times, bound to a
+       wide port: at the read, as the use's nodes are written out. */
+    {
+        const string wide = string("template wide { node m math::mul { in0 = 1; }; port o = ") +
+                            "m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out + m->out; };\ntemplate t { @p; node n math::mul { in0 = @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p + @p; }; port o = n->out; };\n"
+                            "node w wide { };\nnode u t { p = w->o; };\n";
+        vector<thLexToken> t;
+
+        why.clear();
+        thLexString(wide, t);
+
+        const bool refused = !thExpandTemplates(t, why, bad);
+
+        report(refused && bad.line == 2 && bad.col > 1 &&
+               why.find("200000 tokens") != string::npos,
+               "a bound parameter read many times is refused as it is written out",
                "line " + std::to_string(bad.line) + " col " + std::to_string(bad.col) +
                ": " + why);
     }
