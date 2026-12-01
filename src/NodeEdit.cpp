@@ -1446,14 +1446,18 @@ static NodeEdit::Result inScope (string &source, string &why, Edit edit,
     if (knob != NULL && !from.empty() && src.param != *knob && !src.param.empty())
         given = theirs;
     else if (knob != NULL && !from.empty())
-        for (const string &block : declared)
-        {
-            vector<thLexToken> t;
+    {
+        /* Only the templates its uses take it from: another declaring
+           the knob, in the file or a library, has no say in it. */
+        std::set<string> templs;
 
-            if (thLexString(block, t) && t.size() > 1)
-                for (const string &line : knobLines(vector<string>(1, block), t[1].text, *knob))
-                    given.push_back(line);
-        }
+        for (const thTemplateKnob &s : src.from)
+            templs.insert(s.templ);
+        templs.insert(from);
+        for (const string &templ : templs)
+            for (const string &line : knobLines(declared, templ, *knob))
+                given.push_back(line);
+    }
     for (string line : given)
     {
         line.erase(std::remove_if(line.begin(), line.end(),

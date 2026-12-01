@@ -2067,6 +2067,26 @@ io ionode;
            "a knob's declaration comes from the template its use takes it from",
            r != NodeEdit::OK ? why : controls(plugins, text));
 
+    /* A library's other template declaring the knob with another range
+       has no say in the range of the one used: set back to it, the
+       patch is as it was. */
+    for (const auto &used : vector<std::pair<string, string> >{ { "first", "2" }, { "second", "3" } })
+    {
+        const string start = "name \"e\";\nuse \"twodecl\";\n@x = 1;\nnode a " + used.first +
+            " { };\nnode ionode { channels = 1; out0 = a->o; play = 1; };\nio ionode;\n";
+        string wide = start;
+
+        r = NodeEdit::Text::setControlMeta(wide, "x", 0, 5, "", "", why);
+        text = wide;
+        if (r == NodeEdit::OK)
+            r = NodeEdit::Text::setControlMeta(text, "x", 0, atof(used.second.c_str()), "", "", why);
+        report(r == NodeEdit::OK && wide != start && text == start &&
+               controls(plugins, text).find("x = 1 [0, " + used.second + "]") != string::npos,
+               "a knob set back to the range of the library template it is used from, " +
+               used.first + ", is the template's",
+               r != NodeEdit::OK ? why : text + controls(plugins, text));
+    }
+
     /* Lines laid out with tabs, and no last newline. */
     string tabbed = top;
 
@@ -2536,6 +2556,12 @@ libraries (void)
     library("wlib", "template t {\n    @x;\n"
                     "    node m math::mul { in0 = @x; bogus = 1; bogus2 = 2; };\n"
                     "    port o = m->out;\n};\n");
+    library("twodecl", "template first {\n    @x = 1;\n    @x.widget = 1;\n    @x.min = 0;\n"
+                       "    @x.max = 2;\n    node m math::mul { in0 = @x; };\n"
+                       "    port o = m->out;\n};\n"
+                       "template second {\n    @x = 1;\n    @x.widget = 1;\n    @x.min = 0;\n"
+                       "    @x.max = 3;\n    node m math::mul { in0 = @x; };\n"
+                       "    port o = m->out;\n};\n");
 }
 
 /* What is refused of a library and where: each after `name "t";', its
