@@ -2958,6 +2958,8 @@ bool NodeGraph::buildInside (thSynthTree *tree, const string &path)
     }
     boxes_.push_back(in);
     boxes_.push_back(out);
+    byName_[in.name] = 0;
+    byName_[out.name] = 1;
 
     for (const thUseNode &n : u->nodes)
     {
