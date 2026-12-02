@@ -350,9 +350,14 @@ private:
                     int nprobes);
 
     /* Audio thread. True if every sample this voice put on the io node's
-       out0..outN-1 is finite -- asked before any of it is mixed, because the
-       sum is where a NaN becomes everybody's problem. */
-    bool voiceIsFinite (thSynthTree *tree);
+       out0..outN-1, resolved into outs, is finite -- asked before any of it is
+       mixed, because the sum is where a NaN becomes everybody's problem. */
+    bool voiceIsFinite (thArg *const *outs);
+
+    /* Audio thread. What getBuffer() would copy into bufmix_ for this window:
+       the arg's own buffer when it holds a whole window, which saves a copy
+       per voice per channel, else bufmix_ filled. */
+    const float *outWindow (thArg *arg);
 
     /* Audio thread. Counts what the guard just dropped, and says so once per
        channel per load -- once for a voice and once for the effect, which are
@@ -453,6 +458,7 @@ private:
        length -- 8k at the default window, unbounded in principle, and on the
        one thread that cannot afford to find out. */
     float *bufmix_, *bufamp_;
+    float *bufgain_;       /* bufamp_ / MIDIVALMAX, for every voice's mix */
     float ampY_;           /* where the amp's glide is */
     bool ampPrimed_;
 
