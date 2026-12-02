@@ -1,0 +1,64 @@
+# TS-1 -- Leif Ames's voice, on the synth library's words: two
+# oscillators crossfaded into a resonant low-pass that follows the key,
+# swept by an amplifier's envelope whose sustain falls while held. A
+# patch brings its own two oscillators:
+#
+#   use "ts1";
+#   node voice sweptPair { pitch = freq->out; first = osc->out;
+#                          second = osc2->out; trigger = ionode->trigger;
+#                          velocity = ionode->velocity; };
+#   node osc2 osc::softsqr { freq = voice->pitch2; };
+#   node ionode { ...; out0 = voice->out; play = voice->play; };
+
+use "synth";
+
+template trackLow {
+    description "A resonant low-pass that follows the key: its envelope sweeps it from Cutoff times the note's pitch up to Filter Envelope times that.";
+    tags "filter, low-pass, key tracking, envelope";
+
+    @input;
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @env;
+    @env.description = "The envelope that sweeps it, 0 to 1";
+
+    @cutoff = 4;
+    @cutoff.widget = 1;
+    @cutoff.min = 0;
+    @cutoff.max = 16;
+    @cutoff.label = "Cutoff";
+
+    @famt = 3;
+    @famt.widget = 1;
+    @famt.min = 0;
+    @famt.max = 8;
+    @famt.label = "Filter Envelope";
+
+    node lo math::mul { in0 = @pitch; in1 = @cutoff; };
+    node hi math::mul { in0 = lo->out; in1 = @famt; };
+    node lp rangeVcf { input = @input; env = @env; lo = lo->out; hi = hi->out; };
+
+    port out = lp->out;
+    port cutoff = lp->cutoff;
+};
+
+template sweptPair {
+    description "The TS-1's voice after its oscillators: their blend through a low-pass that follows the key, which the amplifier's envelope sweeps.";
+    tags "voice, ts-1, crossfade, filter envelope, falloff";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @first;
+    @second;
+    @trigger;
+    @velocity;
+
+    node pair oscFade { pitch = @pitch; first = @first; second = @second; };
+    node tone trackLow { input = pair->out; pitch = @pitch; env = amp->env; };
+    node amp adsfrVca { input = tone->out; trigger = @trigger; velocity = @velocity; };
+
+    port out = amp->out;
+    port play = amp->play;
+    port pitch2 = pair->pitch2;
+    port cutoff = tone->cutoff;
+};

@@ -1,29 +1,20 @@
+# The amplifier is the synth library's vca (dsp/templates/synth.dspt).
 
 name "AnaSync";
 author "Leif Ames";
 description "Uses hard sync to add extra resonant formant";
 category "Synths";
 
+use "synth";
+
     @a = 4 ms;
-    @a.widget = 1;
-    @a.min = 0;
     @a.max = 2000ms;
-    @a.label = "Attack";
     @d = 200 ms;
-    @d.widget = 1;
     @d.min = 0;
     @d.max = 2000ms;
-    @d.label = "Decay";
-    @s = 0.8;    # 1 = full, 0 = off
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
+    @s = 0.8;
     @r = 100 ms;
-    @r.widget = 1;
-    @r.min = 0;
     @r.max = 5000ms;
-    @r.label = "Release";
 
     @syncmix = 0.2;
     @syncmix.widget = 1;
@@ -61,9 +52,9 @@ category "Synths";
 
 node ionode {
     channels = 2;
-    out0 = envmixer->out;
-    out1 = envmixer->out;
-    play = env->play;
+    out0 = amp->out;
+    out1 = amp->out;
+    play = amp->play;
 };
 
 node cutcalc math::mul {
@@ -76,22 +67,8 @@ node cutcalc2 math::mul {    # multiply the filter start by famt
     in1 = @famt;
 };
 
-node suscalc math::mul {
-    in0 = ionode->velocity;
-    in1 = @s;
-};
-
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = suscalc->out;
-    r = @r;
-    p = ionode->velocity;
-    trigger = ionode->trigger;
-};
-
 node fmap env::map {
-    in = env->out;
+    in = amp->env;
     inmin = 0;
     inmax = th_max;
     outmin = cutcalc->out;
@@ -125,9 +102,10 @@ node filt filt::res2pole {
     res = @res;
 };
 
-node envmixer mixer::mul {
-    in0 = filt->out;
-    in1 = env->out;
+node amp vca {
+    input = filt->out;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
 io ionode;

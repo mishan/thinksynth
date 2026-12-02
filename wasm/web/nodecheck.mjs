@@ -654,8 +654,10 @@ else
 
         const same = heldNames();
 
+        /* At the first node, since a `use' line must come before it. */
         M.ccall('tw_graph_build', 'number', ['string'],
-                ['node aaa osc::simple { freq = 1; };\n' + text]);
+                [text.replace(/^(?=node )/m,
+                              'node aaa osc::simple { freq = 1; };\n')]);
 
         /* Only a test of names if the node put in renumbered them. */
         const moved = M._tw_node_canvas_selection_count() === 2 &&

@@ -1278,6 +1278,8 @@ add_test(NAME dspblock
                  "${PROJECT_SOURCE_DIR}/dsp/ts1.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/anasync.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/mfm01.dsp")
+set_tests_properties(dspblock PROPERTIES
+    ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 
 # Writes its own graphs, so it needs the plugins and nothing else.
 add_test(NAME ratecheck

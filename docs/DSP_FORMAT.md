@@ -280,7 +280,13 @@ its oscillators: `vcf`, a low-pass an envelope opens (`cutoff`, `depth`,
 `res`), and `vca`, an ADSR velocity scales on an amplifier.
 `dsp/templates/subtractive.dspt` builds voice words on them: `sawSquare`,
 `snapLow` and `sweepLow` (a low-pass its own snapping or full envelope
-opens) and `keyAmp`. Using a library
+opens) and `keyAmp`. The synth library also has the TS-1's parts:
+`adsfrVca`, an amplifier whose sustain falls away while the key is held
+(`f`); `rangeVcf`, a resonant low-pass an envelope sweeps from `lo` to
+`hi`; and `oscFade`, two oscillators blended, the second's pitch a multiple
+of the first's (`oscmul`, `oscfade`). `dsp/templates/ts1.dspt` builds
+`trackLow` on them, a low-pass that follows the key (`cutoff`, `famt`), and
+`sweptPair`, Leif Ames's TS-1 voice after its two oscillators. Using a library
 is pasting it in place of its `use` line: the patch plays, shows its
 controls and edits as that file would. What is said of a library's line
 says the patch's line that uses it, and the library's own line and column:
