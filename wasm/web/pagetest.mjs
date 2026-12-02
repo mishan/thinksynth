@@ -1465,6 +1465,21 @@ try
           'the sustain pedal goes down and up on the key channel\'s ' +
           `SusPedal: ${await pedals()}`);
 
+    /* Channel pressure, and the expression and mod wheel unmapped, onto
+       the key channel's chanargs of their names. */
+    const controls = () => page.evaluate(() => window.chanargs
+        .filter((c) => ['Pressure', 'Expression', 'ModWheel'].includes(c.name))
+        .map((c) => `${c.name} ${c.channel}:${c.value}`).join(', '));
+
+    await midiSend([0xd3, 64]);
+    await midiSend([0xb3, 11, 100]);
+    await midiSend([0xb3, 1, 20]);
+
+    check(await controls() === `Pressure ${keyChannel}:64, ` +
+          `Expression ${keyChannel}:100, ModWheel ${keyChannel}:20`,
+          'channel pressure, expression and the mod wheel go on the key ' +
+          `channel's Pressure, Expression and ModWheel: ${await controls()}`);
+
     await midiSend([0xb3, 64, 127]);
 
     await midiSend([0x80, 60, 0]);

@@ -240,6 +240,10 @@ void gthMidiPlay::play (unsigned char status, unsigned char data1,
             ch.pressure = data1 / 127.0f;
             express(c, false, true, false);
         }
+        else
+            synth_->setChanArg(mapChannel(c),
+                               new thArg(TH_CHANARG_PRESSURE,
+                                         (float)(data1 & 0x7f)));
         break;
 
     case 0xb0:

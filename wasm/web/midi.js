@@ -46,7 +46,10 @@
  * knobs to args (midimap.js); a room passes none, since a knob mapped to
  * an arg there has to reach every peer at the same transport time, which
  * is a stamped knob command and not a write here. 120..127 are channel
- * mode messages, not knobs. Pitch bend and program change are ignored.
+ * mode messages, not knobs. Channel pressure goes to `onPressure', for the
+ * page to put on the channel's Pressure as gthMidiPlay does natively; a
+ * room passes none, for the pedal's reason. Pitch bend and program change
+ * are ignored.
  *
  * Web MIDI hands over one complete message per event, running status
  * already expanded, so data[0] is always a status byte.
@@ -150,7 +153,7 @@ export async function midiAccess ()
  * Returns { forget }, which is openMidi's forget on whatever is open.
  */
 export function midiToggle ({ button, status, onNoteOn, onNoteOff,
-                             onPedal, onControl, routes = null })
+                             onPedal, onControl, onPressure, routes = null })
 {
     const label = button.textContent;
     let open = null;
@@ -178,7 +181,7 @@ export function midiToggle ({ button, status, onNoteOn, onNoteOff,
         try
         {
             open = await openMidi({ onNoteOn, onNoteOff, onPedal, onControl,
-                                    routes, onChange: say });
+                                    onPressure, routes, onChange: say });
         }
         catch (e)
         {
@@ -203,7 +206,8 @@ export function midiToggle ({ button, status, onNoteOn, onNoteOff,
  * message but a let-up while another input's pedal is still down, and
  * `onChange(names)' with the connected inputs' names whenever one comes
  * or goes; `onControl(channel, controller, value)' for every other
- * controller below the mode messages, the channel 0..15. `targets' is
+ * controller below the mode messages, the channel 0..15, and
+ * `onPressure(channel, value)' for channel pressure. `targets' is
  * null for the page's channel, or the engine channels `routes' sent the
  * note or the pedal to: a note's off goes where its on went, and a
  * pedal's let-up where it went down as well.
@@ -216,8 +220,8 @@ export function midiToggle ({ button, status, onNoteOn, onNoteOff,
  * Rejects with a message fit to put on the page.
  */
 export async function openMidi ({ onNoteOn, onNoteOff, onPedal = () => {},
-                                  onControl = () => {}, onChange = () => {},
-                                  routes = null })
+                                  onControl = () => {}, onPressure = () => {},
+                                  onChange = () => {}, routes = null })
 {
     const access = await midiAccess();
 
@@ -378,6 +382,12 @@ export async function openMidi ({ onNoteOn, onNoteOff, onPedal = () => {},
         input.onmidimessage = (e) =>
         {
             const data = e.data;
+
+            if (data.length === 2 && (data[0] & 0xf0) === 0xd0)
+            {
+                onPressure(data[0] & 0x0f, data[1] & 0x7f);
+                return;
+            }
 
             if (data.length < 3)
                 return;

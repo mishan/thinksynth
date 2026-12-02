@@ -138,6 +138,11 @@ function saveLineNumbers (on)
 
 const VELOCITY = 100;
 
+/* The mod wheel and expression controllers (TH_MIDI_CC_MODWHEEL and
+   TH_MIDI_CC_EXPRESSION). */
+const CC_MODWHEEL = 1;
+const CC_EXPRESSION = 11;
+
 /* The panels this page tiles, in the order the document has them.
  *
  * A list of ids and nothing else: what each one is called, how narrow it
@@ -759,11 +764,28 @@ function bendChannel (note)
 /* A MIDI knob, onto each control it is mapped to. */
 function midiKnob (channel, controller, value)
 {
-    for (const arg of midiMap.control(channel, controller, value))
+    const args = midiMap.control(channel, controller, value);
+
+    for (const arg of args)
     {
         synth?.control(controlChannel(), arg, value / 127);
         pollSoon();
     }
+
+    /* Unmapped, the mod wheel and expression go on the key channel's
+       chanargs of their names, as thSynth::handleMidiController puts
+       them natively. */
+    if (args.length === 0 && (controller === CC_MODWHEEL || controller === CC_EXPRESSION))
+        keyChanarg(controller === CC_MODWHEEL ? 'ModWheel' : 'Expression', value);
+}
+
+/* `value', 0..127, on the chanarg `name' of the channel the keys play. */
+function keyChanarg (name, value)
+{
+    const channel = composing() ? keyChannel() : PATCH_CHANNEL;
+
+    if (synth !== null && channel !== null)
+        synth.chanarg(channel, name, value);
 }
 
 /* Whether what is playing is composed: a sequence and a piece are the
@@ -5070,6 +5092,7 @@ async function init ()
         onPedal: (value, targets) => targets === null
             ? pedal(value) : routedPedalTo(value, targets),
         onControl: midiKnob,
+        onPressure: (channel, value) => keyChanarg('Pressure', value),
     });
     midiMap = midiMapView({
         button: $('midilearn'), status: $('midilearnstatus'),

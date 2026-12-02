@@ -18,10 +18,12 @@
 
 /*
  * mpecheck -- MIDI's pitch bend, and an MPE controller's per-note bend,
- * pressure and timbre, reaching the notes they are for.
+ * pressure and timbre, reaching the notes they are for; and without MPE,
+ * channel pressure, the mod wheel and expression on the channel's chanargs.
  *
  * Each row plays MIDI bytes into gthMidiPlay on a real synth and reads back
- * what each held note's voice says its note and aux values are now.
+ * what each held note's voice says its note and aux values are now, or
+ * what the channel's chanargs hold.
  */
 
 #include "config.h"
@@ -122,6 +124,50 @@ static const Row ROWS[] = {
       "93 3c 64  e3 00 50", 20, 60, "note=72.00 a0=0.00 a1=0.00" },
 };
 
+/* "Pressure=<x> Expression=<y> ModWheel=<z>" on a synth channel, each
+   "-" where the channel has no such arg. */
+static string
+controllers (thSynth &synth, int chan)
+{
+    string s;
+
+    for (const char *name : { TH_CHANARG_PRESSURE, TH_CHANARG_EXPRESSION,
+                              TH_CHANARG_MODWHEEL })
+    {
+        thArg *a = synth.getChanArg(chan, name);
+        char v[48];
+
+        snprintf(v, sizeof(v), "%s%s=%s", s.empty() ? "" : " ", name,
+                 a ? std::to_string((int)(*a)[0]).c_str() : "-");
+        s += v;
+    }
+
+    return s;
+}
+
+struct ControlRow
+{
+    const char *name;
+    int         mpe;
+    int         bound;      /* a MIDI Map binding of this controller, or -1 */
+    const char *midi;
+    int         chan;
+    const char *want;
+};
+
+static const ControlRow CONTROL_ROWS[] = {
+    { "channel pressure is the channel's Pressure", -1, -1,
+      "90 3c 64  d0 40 00", 0, "Pressure=64 Expression=- ModWheel=-" },
+    { "CC 11 is its Expression and CC 1 its ModWheel", -1, -1,
+      "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=127 ModWheel=32" },
+    { "another channel's are its own", -1, -1,
+      "b1 0b 7f  d1 40 00", 0, "Pressure=- Expression=- ModWheel=-" },
+    { "under MPE pressure is the note's aux0, not the channel's", 2, -1,
+      "92 3c 64  d2 40 00", 2, "Pressure=- Expression=- ModWheel=-" },
+    { "a MIDI Map binding of CC 11 takes it instead", -1, 11,
+      "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=- ModWheel=32" },
+};
+
 int
 main (int argc, char *argv[])
 {
@@ -168,6 +214,48 @@ main (int argc, char *argv[])
             printf("FAIL  %s\n  read %s, wanted %s\n", row.name, got.c_str(),
                    row.want);
             failed++;
+        }
+    }
+
+    for (const ControlRow &row : CONTROL_ROWS)
+    {
+        thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+        gthMidiPlay midi(&synth);
+        std::istringstream bytes(row.midi);
+        thMidiControllerConnection *link = NULL;
+        unsigned b[3];
+
+        for (int c = 0; c < 3; c++)
+            synth.loadTree(file.string(), c, 100);
+        midi.setMpe(row.mpe);
+        if (row.bound >= 0)
+        {
+            link = new thMidiControllerConnection(0, 1,
+                thMidiControllerConnection::LINEAR, row.chan, row.bound,
+                row.chan, "bound");
+            synth.newMidiControllerConnection(row.chan, row.bound, link);
+        }
+        while (bytes >> std::hex >> b[0] >> b[1] >> b[2])
+        {
+            midi.play(b[0], b[1], b[2]);
+            synth.process();
+        }
+
+        const string got = controllers(synth, row.chan);
+
+        if (got == row.want)
+            printf("ok    %s\n", row.name);
+        else
+        {
+            printf("FAIL  %s\n  read %s, wanted %s\n", row.name, got.c_str(),
+                   row.want);
+            failed++;
+        }
+
+        if (link)
+        {
+            synth.newMidiControllerConnection(row.chan, row.bound, NULL);
+            delete link;
         }
     }
 

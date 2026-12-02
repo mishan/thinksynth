@@ -507,6 +507,15 @@ in the middle, and `aux3` a hush, 0 as patched to 1 silent (`theremin.dsp`, as
 the hands profile sends it). `mixer::pan` is the node that reads `aux0` that way, by constant
 power.
 
+**A channel's controllers are chanargs.** Without MPE, channel pressure
+goes on the channel's `@Pressure`, and the expression pedal (CC 11) and
+the mod wheel (CC 1), unless MIDI Map binds them, on its `@Expression` and
+`@ModWheel`: each the controller's own 0…127, natively and on the solo
+page, as the sustain pedal's `SusPedal` is. A graph that wants one declares
+it, and declaring it at -1 lets the graph tell a controller that has not
+moved from one at 0. A piece moves them with a chanarg sink,
+`chanarg = "Expression"`.
+
 So an arg is an input to the audio-out half if
 
 - the engine reads it — `out<N>`, `play`, `channels`, `poly`, `mono`,

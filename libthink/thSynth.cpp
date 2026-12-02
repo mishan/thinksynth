@@ -1894,6 +1894,16 @@ void thSynth::handleMidiController (unsigned char channel, unsigned int param,
     thMidiControllerConnection *link =
         controllerHandler_->getConnection(mapChannel, param);
 
+    if (!link && (param == TH_MIDI_CC_MODWHEEL || param == TH_MIDI_CC_EXPRESSION))
+    {
+        setChanArg(engineChannel,
+                   new thArg(string(param == TH_MIDI_CC_MODWHEEL
+                                        ? TH_CHANARG_MODWHEEL
+                                        : TH_CHANARG_EXPRESSION),
+                             (float)(value > MIDIVALMAX ? MIDIVALMAX : value)));
+        return;
+    }
+
     if (link)
     {
         const double lo = link->min(), hi = link->max();
