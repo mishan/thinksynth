@@ -20,7 +20,8 @@
  * signalcheck -- thSignal.h's helpers, each against what it is meant to
  * be: a delay line read between samples and across its ends, one-poles
  * at their corner, a DC blocker's settling and passband, the LCG's whole
- * cycle, a resonator's pitch and static gain.
+ * cycle, a resonator's pitch and static gain, a Thiran line's delay and
+ * glide, a loop tuned by thsLoopDelay at its pitch, and the flush.
  *
  * A helper that rounds differently from the statement a plugin wrote
  * passes these; only the plugin's renders compared to the bit see it.
@@ -29,6 +30,7 @@
 #include "config.h"
 
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -263,6 +265,271 @@ resonator ()
     report(fabs(y - 2) < 1e-4, "thsResonator's static gain is g", text);
 }
 
+/* thsThiran's delay: its group delay at a low frequency and its gain,
+   from its impulse response. */
+static void
+thiranDelay ()
+{
+    const unsigned size = 64;
+    static const struct { double delay, want; const char *what; } rows[] = {
+        { 0.5, 0.5, "its floor" },
+        { 1, 1, "a whole sample" },
+        { 1.5, 1.5, "a half sample, from above" },
+        { 1.4999, 1.4999, "a half sample, from below" },
+        { 2.25, 2.25, "a quarter sample" },
+        { 7.3, 7.3, "f 1.3" },
+        { 62.5, 62.5, "its ceiling" },
+        { 0.2, 0.5, "under its floor" },
+        { NAN, 0.5, "a NaN" },
+        { 100, 62.5, "over its ceiling" },
+    };
+
+    for (const auto &r : rows)
+    {
+        float line[size] = {};
+        thsThiran ap;
+        std::vector<double> h;
+
+        for (unsigned n = 0; n < 4 * size; n++)
+        {
+            line[n % size] = n == 0;
+            h.push_back(ap.read(line, size, n % size, r.delay));
+        }
+
+        /* Group delay, Re(sum n h e^-jwn / H), at 20 Hz of 44.1 kHz; and
+           the gain at a quarter of the rate. */
+        const double w = 2 * M_PI * 20 / 44100;
+        std::complex<double> hw, nhw, quarter;
+
+        for (size_t n = 0; n < h.size(); n++)
+        {
+            hw += h[n] * std::polar(1.0, -w * n);
+            nhw += (double)n * h[n] * std::polar(1.0, -w * n);
+            quarter += h[n] * std::polar(1.0, -M_PI / 2 * n);
+        }
+
+        const double group = (nhw / hw).real();
+        char text[96];
+
+        snprintf(text, sizeof(text), "delay %g: group delay %.6f, gain at rate/4 %.7f",
+                 r.delay, group, std::abs(quarter));
+        report(fabs(group - r.want) < 1e-4 && fabs(std::abs(quarter) - 1) < 1e-6,
+               (std::string("thsThiran, ") + r.what).c_str(), text);
+    }
+}
+
+/* A sine through a thsThiran line whose delay glides across whole samples
+   and then holds on one: while it moves the output stays the sine read
+   that far back and no sample steps further from the last than the
+   ideal one does, and once it holds, what the glide left in the allpass
+   has died away. With the fraction in [0, 1) a whole delay is a pole on
+   the unit circle, and that remainder rings at Nyquist for good. */
+static void
+glide ()
+{
+    const unsigned size = 64;
+    static const struct { double rate, hz, from, to, swing, swingHz; const char *what; } rows[] = {
+        { 44100, 1000, 1.5, 40, 0, 0, "a slide up 38.5 samples, 1 kHz at 44.1 kHz" },
+        { 96000, 3000, 40.5, 2, 0, 0, "a slide down 38.5 samples, 3 kHz at 96 kHz" },
+        { 44100, 2000, 30, 30, 3, 6, "a vibrato of 3 samples at 6 Hz, 2 kHz at 44.1 kHz" },
+        { 96000, 500, 30, 30, 20, 40, "a vibrato of 20 samples at 40 Hz, 500 Hz at 96 kHz" },
+    };
+
+    for (const auto &r : rows)
+    {
+        /* A quarter second of glide, which ends each vibrato on its
+           center, and as long held. */
+        const unsigned moving = (unsigned)r.rate / 4;
+        const double w = 2 * M_PI * r.hz / r.rate;
+        float line[size] = {};
+        thsThiran ap;
+        double err = 0, held = 0, step = 0, idealStep = 0, last = 0, lastIdeal = 0;
+
+        for (unsigned n = 0; n < 2 * moving; n++)
+        {
+            const double delay = n >= moving ? r.to : r.from + (r.to - r.from) * n / moving +
+                                 r.swing * sin(2 * M_PI * r.swingHz * n / r.rate);
+            const double ideal = sin(w * (n - delay));
+
+            line[n % size] = (float)sin(w * n);
+
+            const double y = ap.read(line, size, n % size, delay);
+
+            /* After the line has filled and the allpass settled. */
+            if (n > size)
+            {
+                err = fmax(err, fabs(y - ideal));
+                step = fmax(step, fabs(y - last));
+                idealStep = fmax(idealStep, fabs(ideal - lastIdeal));
+            }
+            if (n > moving + size)
+                held = fmax(held, fabs(y - ideal));
+            last = y;
+            lastIdeal = ideal;
+        }
+
+        char text[160];
+
+        snprintf(text, sizeof(text),
+                 "off the ideal by %.2g, held by %.2g; largest step %.4f, the ideal's %.4f", err,
+                 held, step, idealStep);
+        report(idealStep > 0.01 && err < 5e-3 && held < 1e-6 && step < idealStep * 1.01,
+               (std::string("thsThiran glides, ") + r.what).c_str(), text);
+    }
+}
+
+/* A waveguide loop: the line read through a thsThiran, a thsLowpass and
+   a gain, written back, with `in' added. */
+struct Loop
+{
+    std::vector<float> line;
+    unsigned write = 0;
+    thsThiran ap;
+    float lp = 0;
+    double delay;
+    float pole, gain;
+
+    Loop (unsigned size, double delay, float pole, float gain)
+        : line(size), delay(delay), pole(pole), gain(gain) {}
+
+    float tick (float in)
+    {
+        const float y = ap.read(line.data(), (unsigned)line.size(), write, delay);
+
+        lp = thsFlush(thsLowpass(lp, y, pole));
+        line[write] = in + gain * lp;
+        write = write + 1 < line.size() ? write + 1 : 0;
+        return y;
+    }
+};
+
+/* Where `x' rings near `hz': how far the phase of its Hann-windowed DFT
+   at `hz' moves between two spans of `span' samples from `from'. A
+   decaying partial's phase moves by its own frequency's turn, and a span
+   of many periods keeps its neighbors out. */
+static double
+ringsNear (const std::vector<float> &x, size_t from, size_t span, double hz, double rate)
+{
+    std::complex<double> at[2];
+
+    for (int k = 0; k < 2; k++)
+        for (size_t m = 0; m < span; m++)
+        {
+            const size_t n = from + k * span + m;
+            const double hann = 0.5 - 0.5 * cos(2 * M_PI * m / span);
+
+            at[k] += hann * x[n] * std::polar(1.0, -2 * M_PI * hz * n / rate);
+        }
+    return hz + std::arg(at[1] / at[0]) * rate / (2 * M_PI * span);
+}
+
+/* A loop tuned by thsLoopDelay rings at its pitch: every semitone from
+   E1 to E7, and periods on a half sample, where no section reaches and
+   the nearer edge is taken, with a loss filter or none. Taking the
+   fraction for the Thiran's phase delay would be over a cent sharp near
+   E7 at 44.1 kHz. A steeper loss also pulls a loop flat by its damping,
+   which thsLoopDelay does not model. */
+static void
+loopPitch ()
+{
+    static const double rates[] = { 44100, 96000 };
+    static const float poles[] = { 0, 0.3f };
+
+    for (double rate : rates)
+    {
+        double worst = 0;
+        char text[128] = "";
+
+        std::vector<double> pitches = { rate / 16.5, rate / 24.5 };
+
+        for (int note = 28; note <= 100; note++)
+            pitches.push_back(440 * pow(2, (note - 69) / 12.0));
+
+        for (float pole : poles)
+            for (double hz : pitches)
+            {
+                const double delay = thsLoopDelay(hz, rate, thsLowpassDelay(pole, hz, rate));
+                const size_t period = (size_t)(rate / hz), span = 20 * period;
+                Loop loop((unsigned)period + 4, delay, pole, 0.999f);
+                std::vector<float> x;
+
+                for (size_t n = 0; n < 2 * period + 2 * span; n++)
+                    x.push_back(loop.tick(n == 0));
+
+                const double cents = 1200 * log2(ringsNear(x, 2 * period, span, hz, rate) / hz);
+
+                if (fabs(cents) >= worst)
+                {
+                    worst = fabs(cents);
+                    snprintf(text, sizeof(text), "worst %+.3f cents, %.1f Hz, pole %g", cents,
+                             hz, (double)pole);
+                }
+            }
+
+        report(worst < 0.6, (std::string("thsLoopDelay tunes a loop at ") +
+                             std::to_string((int)rate) + " Hz").c_str(), text);
+    }
+}
+
+static void
+flush ()
+{
+    static const struct { float x, want; const char *what; } rows[] = {
+        { 1, 1, "1 stays" },
+        { -0.25f, -0.25f, "-0.25 stays" },
+        { 2e-30f, 2e-30f, "2e-30 stays" },
+        { 0, 0, "0 stays" },
+        { 5e-31f, 0, "5e-31 is 0" },
+        { -5e-31f, 0, "-5e-31 is 0" },
+        { 1e-40f, 0, "a subnormal is 0" },
+        { NAN, 0, "a NaN is 0" },
+    };
+
+    for (const auto &r : rows)
+    {
+        const float got = thsFlush(r.x);
+        char text[64];
+
+        snprintf(text, sizeof(text), "%g", (double)got);
+        report(got == r.want, (std::string("thsFlush, ") + r.what).c_str(), text);
+    }
+
+    /* A loop left to decay, and one a NaN gets into: each rings, stores no
+       subnormal on the way down, and ends with nothing left. */
+    for (bool nan : { false, true })
+    {
+        Loop loop(32, 20.3, 0.5f, 0.5f);
+        float peak = 0;
+        bool subnormal = false, finite = true;
+
+        for (int n = 0; n < 20000; n++)
+        {
+            const float y = loop.tick(n == 0 ? 1 : n == 100 && nan ? NAN : 0);
+
+            peak = fmaxf(peak, fabsf(y));
+            finite = finite && (n < 100 || std::isfinite(y));
+            for (float v : loop.line)
+                subnormal = subnormal || std::fpclassify(v) == FP_SUBNORMAL;
+            subnormal = subnormal || std::fpclassify(loop.ap.last) == FP_SUBNORMAL ||
+                        std::fpclassify(loop.lp) == FP_SUBNORMAL;
+        }
+
+        bool empty = loop.ap.last == 0 && loop.lp == 0;
+
+        for (float v : loop.line)
+            empty = empty && v == 0;
+
+        char text[96];
+
+        snprintf(text, sizeof(text), "peak %g, %s, %s, %s", (double)peak,
+                 subnormal ? "a subnormal stored" : "no subnormal",
+                 finite ? "finite" : "not finite", empty ? "empty" : "state left");
+        report(peak > 0.1f && !subnormal && finite && empty,
+               nan ? "thsFlush clears a loop a NaN got into" : "thsFlush clears a loop's tail",
+               text);
+    }
+}
+
 int
 main ()
 {
@@ -271,5 +538,9 @@ main ()
     dcBlock();
     lcg();
     resonator();
+    thiranDelay();
+    glide();
+    loopPitch();
+    flush();
     return failed ? 1 : 0;
 }
