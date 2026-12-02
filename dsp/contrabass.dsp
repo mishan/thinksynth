@@ -14,9 +14,11 @@
 # sits between a tenth and a ninth of the string: at a simple fraction a
 # string can settle into slipping twice a period.
 #
-# LEGATO. An overlapping note is a slur on the same bow: the string takes
-# the new length at once, as a finger stopping it does, or slides there
-# over `Slide' when it is turned up. A gap is a new stroke.
+# LEGATO. An overlapping note is a slur on the same bow: a finger stops
+# the string at the new length, knocking the bow loose for a few periods,
+# lands a little past the note and settles, and the vibrato starts again;
+# `Slur' scales all of it. Or the string slides there over `Slide' when
+# it is turned up. A gap is a new stroke.
 
 name "Contrabass";
 author "Misha Nasledov";

@@ -7,14 +7,14 @@
 #                     expression = @Expression; modwheel = @ModWheel; };
 #   node string osc::bow { freq = arm->freq; force = arm->force;
 #                          speed = arm->speed; position = arm->position;
-#                          noise = arm->noise; };
+#                          noise = arm->noise; finger = arm->finger; };
 #
 # A patch declares @Pressure, @Expression and @ModWheel at -1, which is
 # "no controller": channel pressure, CC 11 and CC 1 put their 0..127 there
 # when they first move (docs/DSP_FORMAT.md, "The io node").
 
 template bowing {
-    description "A player's bow arm: the bow's speed from expression, else the mod wheel, else the key's velocity; its force from channel pressure, else Force, held to the speed so the string catches at any dynamic; a stroke slow enough for a low string to catch; and a late vibrato.";
+    description "A player's bow arm: the bow's speed from expression, else the mod wheel, else the key's velocity; its force from channel pressure, else Force, held to the speed so the string catches at any dynamic; a stroke slow enough for a low string to catch; a late vibrato; and a slurred note's finger landing, the bow easing and the vibrato starting again.";
     tags "bow, strings, expression, aftertouch, vibrato";
 
     @pitch;
@@ -76,6 +76,12 @@ template bowing {
     @release.max = 2000ms;
     @release.label = "Release";
 
+    @slur = 1;
+    @slur.widget = 1;
+    @slur.min = 0;
+    @slur.max = 2;
+    @slur.label = "Slur";
+
     @strokePeriods = 40;
     @strokePeriods.description = "The fewest periods of the note the bow takes to come up to speed: a stroke quicker than that skates on a low string before it catches";
     @floor = 0.4;
@@ -86,13 +92,38 @@ template bowing {
     @delay.description = "How long after the note the vibrato starts";
     @rise = 400 ms;
     @rise.description = "How long the vibrato takes to grow to its depth";
+    @finger = 6 ms;
+    @finger.description = "How long a finger takes to stop the string at a slurred note, at Slur 1";
+    @settle = 60 ms;
+    @settle.description = "How long the hand takes to settle on a slurred note, the time to come within 37% of it";
+    @land = 0.06;
+    @land.description = "How far past a slurred note the finger lands, a share of the interval, at Slur 1";
+    @landMost = 15;
+    @landMost.description = "The farthest past a slurred note the finger lands, in cents";
+    @settled = 10;
+    @settled.description = "How near a slurred note, in cents, the hand is before its vibrato's delay starts";
+    @ease = 0.1;
+    @ease.description = "How much the bow eases at a slurred note a semitone or more away, a share of its speed, at Slur 1";
+
+    # Where the hand was a moment ago: a slurred note steps away from it,
+    # a new stroke starts on it, and a held one is on it exactly.
+    node hand misc::slew { in = @pitch; time = @settle; };
+
+    # The finger overshoots a slurred note a little, and the ear brings
+    # it in as the hand settles.
+    node landed math::mul {
+        in0 = @pitch;
+        in1 = clamp(pow(@pitch / hand->out, @land * @slur),
+                    exp2(-@landMost / 1200), exp2(@landMost / 1200));
+    };
 
     node vib misc::vibrato {
-        in = @pitch;
+        in = landed->out;
         rate = @vibrate;
         depth = @vibrato;
         delay = @delay;
         rise = @rise;
+        restart = (abs(@pitch / hand->out - 1) - (exp2(@settled / 1200) - 1)) * @slur;
     };
 
     node period misc::freq2samples { freq = @pitch; };
@@ -118,20 +149,32 @@ template bowing {
                (1 - clamp(@modwheel + 1, 0, 1)) * @speed * (@floor + @swell * @velocity));
     };
 
+    # The arm eases off the string as the finger goes down: a semitone
+    # or more away, by Ease.
+    node eased math::mul {
+        in0 = drawn->out;
+        in1 = 1 - @ease * @slur * clamp(abs(@pitch / hand->out - 1) / (exp2(1 / 12) - 1), 0, 1);
+    };
+
+    node fingerTime math::mul { in0 = @finger; in1 = @slur; };
+
     port freq = vib->out;
     port freq.units = "Hz";
     port freq.description = "The pitch with the vibrato on it";
 
-    port speed = stroke->out * drawn->out;
+    port speed = stroke->out * eased->out;
     port speed.description = "The bow's speed, for osc::bow";
 
     # The string's window moves with the bow's speed, so the force follows
     # where the stroke is going, not where it is: the bow sits heavy on the
     # string while it speeds up, and a string catches from heavy.
     port force = (clamp(@pressure + 1, 0, 1) * (0.1 + 1.2 * @pressure / 127) +
-                  (1 - clamp(@pressure + 1, 0, 1)) * @force) * drawn->out * 2;
+                  (1 - clamp(@pressure + 1, 0, 1)) * @force) * eased->out * 2;
     port force.description = "The bow's force, for osc::bow";
 
     port position = @position;
     port noise = @rosin;
+    port finger = fingerTime->out;
+    port finger.units = "samples";
+    port finger.description = "How long a finger takes to stop the string at a slurred note, for osc::bow";
 };

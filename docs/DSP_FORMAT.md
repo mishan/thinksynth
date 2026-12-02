@@ -278,7 +278,10 @@ brass player, which trumpet, trombone, horn and tuba are.
 `dsp/templates/bowing.dspt` is a string player's bow arm: the bow's speed
 from expression, the mod wheel or the key's velocity, its force from channel
 pressure or `force` and held to the speed, a stroke of at least
-`strokePeriods` periods of the note, and a late vibrato.
+`strokePeriods` periods of the note, a late vibrato, and at a slur -- a
+new note on the same bow -- a finger that knocks the bow loose for a few
+periods, lands a little past the note and settles, the bow easing and the
+vibrato starting again, all scaled by `slur`.
 `dsp/templates/bowed.dspt` builds `bowed` on it, the arm on `osc::bow`
 through `filt::body`, which the violin, viola, cello and contrabass patches
 are.

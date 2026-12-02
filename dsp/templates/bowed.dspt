@@ -80,6 +80,7 @@ template bowed {
         speed = arm->speed;
         position = arm->position;
         noise = arm->noise;
+        finger = arm->finger;
     };
     node body filt::body {
         in = string->out;
