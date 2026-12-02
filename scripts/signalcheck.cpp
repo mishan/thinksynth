@@ -458,9 +458,9 @@ loopPitch ()
 
                 const double cents = 1200 * log2(ringsNear(x, 2 * period, span, hz, rate) / hz);
 
-                if (fabs(cents) >= worst)
+                if (!std::isfinite(cents) || fabs(cents) >= worst)
                 {
-                    worst = fabs(cents);
+                    worst = std::isfinite(cents) ? fabs(cents) : INFINITY;
                     snprintf(text, sizeof(text), "worst %+.3f cents, %.1f Hz, pole %g", cents,
                              hz, (double)pole);
                 }
