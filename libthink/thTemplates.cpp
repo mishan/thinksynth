@@ -24,7 +24,10 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <utility>
 
@@ -299,16 +302,33 @@ libraryOf (const Template &t)
     return b == string::npos || e == string::npos ? string() : w.substr(b + 10, e - b - 10);
 }
 
+/* Each library a file uses, and its text, in the order they are loaded. */
+typedef vector<std::pair<string, string> > Texts;
+
+/* Library `name''s text in `given', or NULL if it has none. */
+const string *
+givenText (const Texts *given, const string &name)
+{
+    if (given != NULL)
+        for (const auto &t : *given)
+            if (t.first == name)
+                return &t.second;
+    return NULL;
+}
+
 /* The libraries a library's templates may use: its own, and those its
-   `use' lines name. */
+   `use' lines name, read from `given' when it has the library. */
 std::set<string>
-namedBy (const string &lib)
+namedBy (const string &lib, const Texts *given)
 {
     std::set<string> out{ lib };
     string text, why;
     Tokens t;
+    const string *g = givenText(given, lib);
 
-    if (thTemplateLibrary(lib, text, why) && thLexString(text, t))
+    if (g != NULL)
+        text = *g;
+    if ((g != NULL || thTemplateLibrary(lib, text, why)) && thLexString(text, t))
         for (const string &n : thTemplateUses(t))
             out.insert(n);
     return out;
@@ -325,19 +345,46 @@ struct Use
     std::set<string> implied;       /* bound by the prefix, not by a line */
 };
 
+/* Shared, not copied: a cached read hands its templates to every expansion. */
+typedef std::map<string, std::shared_ptr<const Template> > Templates;
+
+/* A file's library templates, read. An editor expands its patch again at
+   every edit, each time reading every template of the libraries it uses
+   before its own: the same tokens read the same, so they are read once.
+   The texts are part of the key too: what a library's template may use is
+   named by its library's own `use' lines, which no token carries. */
+struct LibraryRead
+{
+    Texts texts;
+    Tokens tokens;      /* the templates' statements, as the file has them */
+    Templates templates;
+    vector<string> order;
+    long used;          /* of the budget */
+};
+
+/* One entry for each list of libraries, so a library edited all session
+   long holds one, not one per edit; and few lists, as a session opens few
+   patches, emptied when there would be more. Expansion runs on more than
+   one thread (an evolve's workers each parse their own candidates), so
+   the map is locked and an entry, once in, never changes. */
+#define TH_LIBRARY_READS 16
+
+std::mutex readsLock;
+std::map<string, std::shared_ptr<const LibraryRead> > reads;
+
 class Expander
 {
 public:
     /* `shared' and `budget' are another's, when this one reads a template
        for it: its templates, not a copy, and what it may still write out. */
     Expander (const Tokens &in, string &why, thLexToken &bad,
-              std::map<string, Template> *shared = NULL, long *budget = NULL)
+              Templates *shared = NULL, long *budget = NULL)
         : in_(in), why_(why), bad_(bad), templates_(shared ? *shared : own_),
           budget_(budget ? *budget : ownBudget_) { }
 
     bool run (Tokens &out);
 
-    const std::map<string, Template> &templates (void) const { return templates_; }
+    const Templates &templates (void) const { return templates_; }
     const vector<string> &templateOrder (void) const { return templateOrder_; }
 
     std::map<string, thTemplateKnob> sources (void) const
@@ -399,6 +446,10 @@ public:
         who_ = who;
     }
 
+    /* The libraries the file's tokens came from (withLibraries), so
+       their templates, read once, can be read again from a cache. */
+    void from (const Texts &texts) { texts_ = &texts; }
+
     void inside (const string &outer, const std::set<string> &later)
     {
         outer_ = outer;
@@ -410,9 +461,9 @@ private:
     string &why_;
     thLexToken &bad_;
 
-    std::map<string, Template> own_;
+    Templates own_;
     long ownBudget_ = TH_TEMPLATE_TOKENS;
-    std::map<string, Template> &templates_;
+    Templates &templates_;
     long &budget_;      /* tokens every template written out may still take */
     long records_ = 0;  /* records of uses written out so far */
     std::map<string, Use> uses_;
@@ -463,6 +514,7 @@ private:
        every template the file defines, here or after. */
     string outer_;
     std::set<string> later_, named_;
+    const Texts *texts_ = NULL;
     bool naming_ = false;
     string who_;
 
@@ -529,8 +581,8 @@ Expander::readTemplate (size_t b, size_t e)
 
     if (templates_.count(name.text))
     {
-        const thLexToken &first = templates_.at(name.text).at;
-        const string lib = libraryOf(templates_.at(name.text));
+        const thLexToken &first = templates_.at(name.text)->at;
+        const string lib = libraryOf(*templates_.at(name.text));
 
         return fail(name, "template " + quote(name.text) + " is already defined, " +
                     (fromLibrary(first) ? "by " + first.within
@@ -571,7 +623,7 @@ Expander::readTemplate (size_t b, size_t e)
 
             inner.inside(t.name, later_);
             if (!lib.empty())
-                inner.naming(namedBy(lib), "library " + quote(lib));
+                inner.naming(namedBy(lib, texts_), "library " + quote(lib));
             else if (naming_)
                 inner.naming(named_, who_);
             if (!inner.run(flat))
@@ -742,8 +794,8 @@ Expander::readTemplate (size_t b, size_t e)
     if (!checkTemplate(t))
         return false;
 
-    templates_[t.name] = t;
     templateOrder_.push_back(t.name);
+    templates_[templateOrder_.back()] = std::make_shared<const Template>(std::move(t));
 
     return true;
 }
@@ -1251,13 +1303,57 @@ Expander::run (Tokens &out)
     vector<Statement> order;
     std::set<string> defined;
     std::map<string, thLexToken> names;
+    vector<Range> library;      /* the libraries' templates, before the file's */
 
     for (size_t s = 0; s < in_.size() && in_[s].kind != thLexToken::END;
          s = statementEnd(in_, s, in_.size()))
         if (isWord(in_[s], "template") && s + 1 < in_.size())
+        {
             defined.insert(in_[s + 1].text);
+            if (texts_ != NULL && fromLibrary(in_[s + 1]))
+                library.push_back(Range{ s, statementEnd(in_, s, in_.size()) });
+        }
     if (outer_.empty())
         later_ = defined;
+
+    string key;
+
+    for (const auto &l : texts_ != NULL ? *texts_ : Texts())
+        key += l.first + "\n";
+
+    const auto same = [&](const LibraryRead &r) {
+        size_t i = 0;
+
+        for (const Range &g : library)
+            for (size_t k = g.b; k < g.e; k++, i++)
+                if (i >= r.tokens.size() || r.tokens[i].kind != in_[k].kind ||
+                    r.tokens[i].text != in_[k].text || r.tokens[i].num != in_[k].num ||
+                    r.tokens[i].line != in_[k].line || r.tokens[i].col != in_[k].col ||
+                    r.tokens[i].off != in_[k].off || r.tokens[i].end != in_[k].end ||
+                    r.tokens[i].within != in_[k].within)
+                    return false;
+        return i == r.tokens.size() && r.texts == *texts_;
+    };
+    std::shared_ptr<const LibraryRead> read;
+
+    if (!library.empty())
+    {
+        std::lock_guard<std::mutex> hold(readsLock);
+        const auto r = reads.find(key);
+
+        if (r != reads.end())
+            read = r->second;
+    }
+    const long budget = budget_;
+
+    if (read && same(*read))
+    {
+        templates_ = read->templates;
+        templateOrder_ = read->order;
+        budget_ -= read->used;
+    }
+    else
+        read.reset();
 
     for (size_t s = 0; s < in_.size() && in_[s].kind != thLexToken::END;)
     {
@@ -1269,8 +1365,25 @@ Expander::run (Tokens &out)
             if (!outer_.empty())
                 return fail(in_[s], "a template is defined at the top level, not "
                             "inside template " + quote(outer_));
-            if (!readTemplate(s, e))
+            if (!(read && s < library.back().e) && !readTemplate(s, e))
                 return false;
+            if (!read && !library.empty() && e == library.back().e)
+            {
+                std::shared_ptr<LibraryRead> r = std::make_shared<LibraryRead>();
+
+                r->texts = *texts_;
+                for (const Range &g : library)
+                    r->tokens.insert(r->tokens.end(), in_.begin() + g.b, in_.begin() + g.e);
+                r->templates = templates_;
+                r->order = templateOrder_;
+                r->used = budget - budget_;
+
+                std::lock_guard<std::mutex> hold(readsLock);
+
+                if (reads.size() >= TH_LIBRARY_READS && !reads.count(key))
+                    reads.clear();
+                reads[key] = r;
+            }
             st.kind = TEMPLATE;
         }
         else if (isWord(in_[s], "node") && s + 2 < e &&
@@ -1296,7 +1409,7 @@ Expander::run (Tokens &out)
                     return fail(in_[k], "template " + quote(tn) + " cannot use itself");
                 if (naming_ && templates_.count(tn))
                 {
-                    const string lib = libraryOf(templates_.at(tn));
+                    const string lib = libraryOf(*templates_.at(tn));
 
                     if (!lib.empty() && !named_.count(lib))
                         return fail(in_[k], "template " + quote(tn) + " is in library " +
@@ -1332,7 +1445,7 @@ Expander::run (Tokens &out)
                                         "prefix of " + quote(other.first) + " too");
                     open = k + 3;
                 }
-                if (!readUse(s, open, templates_[tn], prefix))
+                if (!readUse(s, open, *templates_.at(tn), prefix))
                     return false;
                 st.kind = USE;
                 st.name = n.text;
@@ -1816,13 +1929,56 @@ where (const string &name, const thLexToken &t)
            std::to_string(t.col);
 }
 
+/* Library `name''s `text', lexed, each token's own place in `within':
+   false if it does not lex, its ERROR token saying why. Kept, as a patch's
+   libraries are loaded again at every edit: one entry per name, so a
+   library changed all session long holds one, and served only for the
+   same text, so a library changed is lexed again. */
+#define TH_LIBRARIES_LEXED 64
+
+bool
+lexed (const string &name, const string &text, std::shared_ptr<const Tokens> &out)
+{
+    static std::mutex lock;
+    static std::map<string, std::pair<string, std::shared_ptr<const Tokens> > > kept;
+
+    {
+        std::lock_guard<std::mutex> hold(lock);
+        const auto k = kept.find(name);
+
+        if (k != kept.end() && k->second.first == text)
+        {
+            out = k->second.second;
+            return true;
+        }
+    }
+
+    std::shared_ptr<Tokens> t = std::make_shared<Tokens>();
+    const bool ok = thLexString(text, *t);
+
+    for (thLexToken &k : *t)
+        k.within = where(name, k);
+    out = t;
+    if (ok)
+    {
+        std::lock_guard<std::mutex> hold(lock);
+
+        if (kept.size() >= TH_LIBRARIES_LEXED && !kept.count(name))
+            kept.clear();
+        kept[name] = std::make_pair(text, out);
+    }
+    return ok;
+}
+
 /* Library `name', which `at' uses, onto `out' after every library it
    uses itself, each once: `loaded' holds those already out, `chain' the
    ones being loaded, so two using each other are refused. Each token at
-   `at', its own place in `within'. */
+   `at', its own place in `within'. Its text is `given''s for it, when
+   `given' has it, so what is made is what a cache keys on. */
 bool
 loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
-             vector<string> &chain, Tokens &out, string &why, thLexToken &bad)
+             vector<string> &chain, Tokens &out, Texts &texts, string &why,
+             thLexToken &bad, const Texts *given)
 {
     /* What is said of it, after the library that uses it, if one does. */
     const string parent = chain.empty() ? string() : chain.back();
@@ -1845,11 +2001,19 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
         return true;
 
     string text, said;
-    Tokens lib;
+    std::shared_ptr<const Tokens> lexedLib;
 
-    if (!thTemplateLibrary(name, text, said))
+    const string *g = givenText(given, name);
+
+    if (g != NULL)
+        text = *g;
+    else if (!thTemplateLibrary(name, text, said))
         return fail(said);
-    if (!thLexString(text, lib))
+
+    const bool lexes = lexed(name, text, lexedLib);
+    const Tokens &lib = *lexedLib;
+
+    if (!lexes)
     {
         for (const thLexToken &t : lib)
             if (t.kind == thLexToken::ERROR)
@@ -1872,7 +2036,7 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
             if (late)
                 return fail(where(name, lib[b]) + ": `use' comes before the "
                             "library's templates");
-            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, why, bad))
+            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, texts, why, bad, given))
                 return false;
         }
         else if (!isWord(lib[b], "template"))
@@ -1891,7 +2055,6 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
         {
             thLexToken t = lib[k];
 
-            t.within = where(name, t);
             t.line = at.line;
             t.col = at.col;
             t.off = at.off;
@@ -1900,6 +2063,7 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
         }
     }
     loaded.insert(name);
+    texts.push_back(std::make_pair(name, text));
 
     return true;
 }
@@ -1908,7 +2072,8 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
    token at the `use' and its own place in `within', so every line said is
    the patch's. */
 bool
-withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
+withLibraries (const Tokens &in, Tokens &out, Texts &texts, string &why, thLexToken &bad,
+               const Texts *given = NULL)
 {
     std::set<string> used, loaded;
     bool late = false;
@@ -1940,7 +2105,7 @@ withLibraries (const Tokens &in, Tokens &out, string &why, thLexToken &bad)
 
         if (!used.insert(name).second)
             return fail(in[s + 1], "library " + quote(name) + " is used twice");
-        if (!loadLibrary(name, in[s + 1], loaded, chain, out, why, bad))
+        if (!loadLibrary(name, in[s + 1], loaded, chain, out, texts, why, bad, given))
             return false;
         s = e;
     }
@@ -2045,76 +2210,155 @@ thTemplateUses (const Tokens &tokens)
     return out;
 }
 
-bool
-thTemplateUsesAll (const Tokens &tokens, vector<string> &out, string &why)
+/* thTemplateUsesAll, with each library's text. */
+static bool
+usesAll (const Tokens &tokens, Texts &out, string &why)
 {
     std::set<string> seen;
     vector<string> todo = thTemplateUses(tokens);
 
-    out.clear();
     for (size_t i = 0; i < todo.size(); i++)
     {
         string text, said;
-        Tokens lib;
+        std::shared_ptr<const Tokens> lib;
 
         if (!seen.insert(todo[i]).second)
             continue;
-        if (!thTemplateLibrary(todo[i], text, said) || !thLexString(text, lib))
+        if (!thTemplateLibrary(todo[i], text, said) || !lexed(todo[i], text, lib))
         {
             why = "library " + quote(todo[i]) + " does not read" +
                   (said.empty() ? string() : ": " + said);
             return false;
         }
-        out.push_back(todo[i]);
-        for (const string &n : thTemplateUses(lib))
+        for (const string &n : thTemplateUses(*lib))
             todo.push_back(n);
+        out.push_back(std::make_pair(todo[i], std::move(text)));
     }
 
     return true;
 }
 
 bool
-thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
+thTemplateUsesAll (const Tokens &tokens, vector<string> &out, string &why)
 {
-    Tokens expanded, in;
+    Texts texts;
+    const bool read = usesAll(tokens, texts, why);
+
+    out.clear();
+    for (const auto &t : texts)
+        out.push_back(t.first);
+    return read;
+}
+
+/* What is made of a file, kept: an editor asks the same of one text several
+   times over at each edit, as it checks it, parses it and draws it, and the
+   same tokens and library texts make the same. A few kept, as one text is
+   asked of between others; locked, as the library reads are. */
+struct Made
+{
+    Tokens in;
+    Texts texts;
+    bool ok;
     string why;
     thLexToken bad;
+};
 
-    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
-        return false;
+#define TH_FILES_KEPT 4
 
-    Expander x(in, why, bad);
+static bool
+sameTokens (const Tokens &a, const Tokens &b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](const thLexToken &x, const thLexToken &y) {
+               return x.kind == y.kind && x.text == y.text && x.num == y.num &&
+                      x.line == y.line && x.col == y.col && x.off == y.off &&
+                      x.end == y.end && x.within == y.within; });
+}
 
-    x.naming(thTemplateUses(tokens));
+/* `make' of `tokens', or what it made of them before. A file whose
+   libraries do not read is made anew and not kept: the reads say why. */
+template <typename T>
+static std::shared_ptr<const T>
+kept (const Tokens &tokens, const std::function<void(T &)> &make)
+{
+    static std::mutex lock;
+    static std::shared_ptr<const T> files[TH_FILES_KEPT];
+    static size_t next = 0;
+    std::shared_ptr<T> now = std::make_shared<T>();
+    string unread;
 
-    if (!x.run(expanded))
-        return false;
+    if (!usesAll(tokens, now->texts, unread))
+    {
+        make(*now);
+        return now;
+    }
+    {
+        std::lock_guard<std::mutex> hold(lock);
 
-    out = x.knobs();
+        for (const auto &f : files)
+            if (f && f->texts == now->texts && sameTokens(f->in, tokens))
+                return f;
+    }
+    now->in = tokens;
+    make(*now);
 
-    return true;
+    std::lock_guard<std::mutex> hold(lock);
+
+    files[next++ % TH_FILES_KEPT] = now;
+    return now;
+}
+
+struct Knobs : Made
+{
+    std::map<string, string> knobs;
+    std::map<string, thTemplateKnob> sources;
+    std::map<string, vector<string> > shared;
+};
+
+static std::shared_ptr<const Knobs>
+knobsOf (const Tokens &tokens)
+{
+    return kept<Knobs>(tokens, [&](Knobs &k) {
+        Tokens expanded, in;
+        Texts texts;
+
+        k.ok = false;
+        if (!withLibraries(tokens, in, texts, k.why, k.bad, &k.texts) ||
+            !thExpandArrays(in, k.why, k.bad))
+            return;
+
+        Expander x(in, k.why, k.bad);
+
+        x.naming(thTemplateUses(tokens));
+        x.from(texts);
+
+        if (!x.run(expanded))
+            return;
+        k.knobs = x.knobs();
+        k.sources = x.sources();
+        k.shared = x.shared();
+        k.ok = true;
+    });
+}
+
+bool
+thTemplateKnobs (const Tokens &tokens, std::map<string, string> &out)
+{
+    const std::shared_ptr<const Knobs> k = knobsOf(tokens);
+
+    if (k->ok)
+        out = k->knobs;
+    return k->ok;
 }
 
 bool
 thTemplateKnobSources (const Tokens &tokens, std::map<string, thTemplateKnob> &out)
 {
-    Tokens expanded, in;
-    string why;
-    thLexToken bad;
+    const std::shared_ptr<const Knobs> k = knobsOf(tokens);
 
-    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
-        return false;
-
-    Expander x(in, why, bad);
-
-    x.naming(thTemplateUses(tokens));
-
-    if (!x.run(expanded))
-        return false;
-
-    out = x.sources();
-
-    return true;
+    if (k->ok)
+        out = k->sources;
+    return k->ok;
 }
 
 bool
@@ -2122,20 +2366,15 @@ thTemplateSharedKnobs (const Tokens &tokens,
                        std::map<string, vector<string> > &out, string &why,
                        thLexToken &bad)
 {
-    Tokens expanded, in;
+    const std::shared_ptr<const Knobs> k = knobsOf(tokens);
 
-    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
+    if (!k->ok)
+    {
+        why = k->why;
+        bad = k->bad;
         return false;
-
-    Expander x(in, why, bad);
-
-    x.naming(thTemplateUses(tokens));
-
-    if (!x.run(expanded))
-        return false;
-
-    out = x.shared();
-
+    }
+    out = k->shared;
     return true;
 }
 
@@ -2144,12 +2383,15 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 {
     Tokens expanded, in;
 
-    if (!withLibraries(tokens, in, why, bad) || !thExpandArrays(in, why, bad))
+    Texts texts;
+
+    if (!withLibraries(tokens, in, texts, why, bad) || !thExpandArrays(in, why, bad))
         return false;
 
     Expander x(in, why, bad);
 
     x.naming(thTemplateUses(tokens));
+    x.from(texts);
 
     if (!x.run(expanded))
         return false;
@@ -2162,7 +2404,7 @@ thTemplateCatalog (const Tokens &tokens, string &out, string &why, thLexToken &b
 
     for (const string &name : x.templateOrder())
     {
-        const Template &t = x.templates().at(name);
+        const Template &t = *x.templates().at(name);
         Tokens d, g;
 
         /* One the file reaches only through another library is not its. */
@@ -2242,11 +2484,19 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad)
     return thExpandTemplates(tokens, why, bad, unused);
 }
 
-bool
-thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
-                   thTemplateRecord &record)
+struct Expanded : Made
+{
+    Tokens out;
+    thTemplateRecord record;
+};
+
+static bool
+expandOnce (Tokens &tokens, string &why, thLexToken &bad, thTemplateRecord &record,
+            const Texts *given = NULL)
 {
     const vector<string> names = thTemplateUses(tokens);
+
+    Texts texts;
 
     /* Most files use no library: those are not copied. */
     if (std::any_of(tokens.begin(), tokens.end(),
@@ -2254,7 +2504,7 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
     {
         Tokens in;
 
-        if (!withLibraries(tokens, in, why, bad))
+        if (!withLibraries(tokens, in, texts, why, bad, given))
             return false;
         tokens.swap(in);
     }
@@ -2284,6 +2534,7 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
     Expander x(tokens, why, bad);
 
     x.naming(names);
+    x.from(texts);
 
     if (!x.run(out))
         return false;
@@ -2293,5 +2544,31 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
     x.records(record.uses);
     record.reads = x.portReads();
 
+    return true;
+}
+
+bool
+thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
+                   thTemplateRecord &record)
+{
+    /* A file with no template is cheaper expanded than kept. */
+    if (std::none_of(tokens.begin(), tokens.end(), [](const thLexToken &t) {
+            return isWord(t, "use") || isWord(t, "template"); }))
+        return expandOnce(tokens, why, bad, record);
+
+    const std::shared_ptr<const Expanded> was =
+        kept<Expanded>(tokens, [&](Expanded &e) {
+            e.out = tokens;
+            e.ok = expandOnce(e.out, e.why, e.bad, e.record, &e.texts);
+        });
+
+    tokens = was->out;
+    if (!was->ok)
+    {
+        why = was->why;
+        bad = was->bad;
+        return false;
+    }
+    record = was->record;
     return true;
 }

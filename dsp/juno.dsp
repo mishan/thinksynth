@@ -33,6 +33,9 @@ author "Misha Nasledov";
 description "A pulse with a moving width, a sub square, and a chorus in the voice: the Juno pad.";
 category "Strings and pads";
 
+use "synth";
+use "subtractive";
+
     @pw = 0.5;
     @pw.widget = 1;
     @pw.min = 0.05;
@@ -62,45 +65,24 @@ category "Strings and pads";
     @sub.group = "Oscillator";
 
     @cutoff = 700;
-    @cutoff.widget = 1;
     @cutoff.min = 80;
-    @cutoff.max = 8000;
-    @cutoff.label = "Cutoff (Hz)";
     @cutoff.group = "Filter";
 
     @depth = 2600;
-    @depth.widget = 1;
-    @depth.min = 0;
     @depth.max = 10000;
-    @depth.label = "Envelope Depth (Hz)";
     @depth.group = "Filter";
 
     @res = 0.5;
-    @res.widget = 1;
-    @res.min = 0;
     @res.max = 0.95;
-    @res.label = "Resonance";
     @res.group = "Filter";
 
     @fa = 180 ms;
-    @fa.widget = 1;
-    @fa.min = 0;
-    @fa.max = 3000ms;
-    @fa.label = "Filter Attack";
     @fa.group = "Filter";
 
     @fd = 900 ms;
-    @fd.widget = 1;
-    @fd.min = 10ms;
-    @fd.max = 6000ms;
-    @fd.label = "Filter Decay";
     @fd.group = "Filter";
 
     @fs = 0.35;
-    @fs.widget = 1;
-    @fs.min = 0.02;
-    @fs.max = 1;
-    @fs.label = "Filter Sustain";
     @fs.group = "Filter";
 
     @chorus = 0.5;
@@ -118,40 +100,29 @@ category "Strings and pads";
     @chrate.group = "Chorus";
 
     @a = 140 ms;
-    @a.widget = 1;
-    @a.min = 0;
-    @a.max = 4000ms;
-    @a.label = "Attack";
     @a.group = "Envelope";
 
     @d = 700 ms;
-    @d.widget = 1;
     @d.min = 20ms;
     @d.max = 6000ms;
-    @d.label = "Decay";
     @d.group = "Envelope";
 
     # See strings.dsp: a sustain of exactly zero ends the note and the
     # held key then restarts it.
     @s = 0.7;
-    @s.widget = 1;
     @s.min = 0.02;
-    @s.max = 1;
-    @s.label = "Sustain";
     @s.group = "Envelope";
 
     @r = 600 ms;
-    @r.widget = 1;
     @r.min = 10ms;
     @r.max = 5000ms;
-    @r.label = "Release";
     @r.group = "Envelope";
 
 node ionode {
     channels = 2;
-    out0 = vca->out;
-    out1 = vca->out;
-    play = env->play;
+    out0 = amp->out;
+    out1 = amp->out;
+    play = amp->play;
 };
 
 node freq misc::midi2freq {
@@ -176,14 +147,6 @@ node sub osc::simple {
     waveform = 2;
 };
 
-node fenv env::adsr {
-    a = @fa;
-    d = @fd;
-    s = @fs;
-    r = @r;
-    trigger = ionode->trigger;
-};
-
 # Where the sub gives up. The same clamp dsp/bass.dsp carries, for the
 # same reason: the sub plays an octave below the note, so in the bottom
 # octave it plays below hearing -- at MIDI 24 the note is 32.7 Hz and
@@ -201,14 +164,15 @@ node subamt math::clamp {
     hi = 1;
 };
 
-node filt filt::svf {
-    in = osc->out * 0.5 + sub->out * 0.5 * @sub * subamt->out;
-    cutoff = @cutoff + fenv->out * @depth * ionode->velocity;
-    res = @res;
+node tone sweepLow {
+    input = osc->out * 0.5 + sub->out * 0.5 * @sub * subamt->out;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
+    fr = @r;
 };
 
 node ch delay::chorus {
-    in = filt->out_low;
+    in = tone->out;
     rate = @chrate;
     depth = 2.5 ms;
     delay = 10 ms;
@@ -217,18 +181,10 @@ node ch delay::chorus {
     phase = 0;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
+node amp vca {
+    input = ch->out * 0.85;
     trigger = ionode->trigger;
-};
-
-node vca mixer::mul {
-    in0 = ch->out * 0.85;
-    in1 = env->out;
+    velocity = ionode->velocity;
 };
 
 io ionode;

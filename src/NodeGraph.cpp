@@ -610,7 +610,16 @@ NodeGraph::Box NodeGraph::useBox (thSynthTree *tree, const thUseBox &u)
                 prm.kind = Param::VALUE;        /* arithmetic of numbers: shown */
             else if (lone && q.binding.leaves[0].isChan &&
                      text == "@" + q.binding.leaves[0].node)
+            {
+                thArg *ca = tree->getChanArg(q.binding.leaves[0].node);
+
                 prm.kind = Param::CHANARG;
+                if (ca != NULL && ca->type() == thArg::ARG_VALUE && ca->len() > 0)
+                {
+                    prm.value = (*ca)[0];
+                    prm.hasValue = true;
+                }
+            }
             else if (lone && !q.binding.leaves[0].isChan &&
                      text == q.binding.leaves[0].node + "->" + q.binding.leaves[0].arg)
                 prm.kind = Param::POINTER;

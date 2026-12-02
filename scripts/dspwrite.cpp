@@ -1433,11 +1433,12 @@ int main (int argc, char **argv)
             if (NodeEdit::Text::shared(original, tb.name, arg))
                 continue;
 
-            /* A use's knob: never wired or cut from here (NodeEdit refuses). */
+            /* A use's knob, or a parameter its template gives a default: cut,
+               it is a knob, which NodeEdit refuses to wire. */
             bool knob = false;
 
             for (const NodeGraph::Param &q : tb.params)
-                knob = knob || (q.name == arg && q.knob);
+                knob = knob || (q.name == arg && (q.knob || q.defaulted));
             if (knob)
                 continue;
 

@@ -368,7 +368,7 @@ else
         return lines.join('\n');
     };
     const read = (n) => fs.readFileSync(path.join(dspDir, n), 'utf8');
-    const plain = read('pluck.dsp');
+    const plain = 'node ionode { channels = 1; out0 = 0; play = 1; };\nio ionode;\n';
     let opened = 0;
 
     for (const name of names)

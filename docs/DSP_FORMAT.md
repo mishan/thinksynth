@@ -270,7 +270,13 @@ using each other are refused, naming the chain. A file uses the templates
 of the libraries it names only, and a library those of its own and the ones
 it names; a template reached only through another library is refused,
 saying which `use` to add. `dsp/templates/brass.dspt` uses `breath` for a
-brass player, which trumpet, trombone, horn and tuba are. Using a library
+brass player, which trumpet, trombone, horn and tuba are.
+`dsp/templates/synth.dspt` is the two halves of a subtractive voice after
+its oscillators: `vcf`, a low-pass an envelope opens (`cutoff`, `depth`,
+`res`), and `vca`, an ADSR velocity scales on an amplifier.
+`dsp/templates/subtractive.dspt` builds voice words on them: `sawSquare`,
+`snapLow` and `sweepLow` (a low-pass its own snapping or full envelope
+opens) and `keyAmp`. Using a library
 is pasting it in place of its `use` line: the patch plays, shows its
 controls and edits as that file would. What is said of a library's line
 says the patch's line that uses it, and the library's own line and column:

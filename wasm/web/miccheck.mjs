@@ -232,6 +232,8 @@ export const DSPS = {
     'fx/vocoder-mic.dsp': vocoderMic,
     'strings.dsp': fs.readFileSync(path.join(build, 'dsp', 'strings.dsp'),
                                    'utf8'),
+    'templates/synth.dspt': fs.readFileSync(path.join(build, 'dsp', 'templates',
+                                                    'synth.dspt'), 'utf8'),
     'fx/limiter.dsp': fs.readFileSync(path.join(build, 'dsp', 'fx',
                                                 'limiter.dsp'), 'utf8'),
 };
