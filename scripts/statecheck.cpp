@@ -3410,6 +3410,95 @@ static void checkBody (const string &pluginPath)
                  "or size the violin as it is", "");
     }
 
+    /* The radiation follows what the modes play while it is off, so
+       switching it back on brings no state from before: a saw through
+       the body, the radiation on at the start, off, and on again, is from
+       the middle of the gap on the same to the bit as one that was off
+       until it came on. */
+    {
+        auto gate = [&] (const string &on)
+        {
+            /* `on': "early and late", or "late". Each gate is open while
+               a ramp falling over a second is over a level. */
+            vector<NodeSpec> spec = bodyGraph(0, 1);
+            NodeSpec saw, ramp, early, late, steepE, steepL, openE, openL,
+                     shut, both;
+
+            saw.name = "saw";
+            saw.spelling = "osc/simple";
+            saw.values.push_back(Value{ "freq", 220 });
+            saw.values.push_back(Value{ "waveform", 1 });
+            saw.values.push_back(Value{ "amp", 0.1f });
+            ramp.name = "ramp";
+            ramp.spelling = "env/ad";
+            ramp.values.push_back(Value{ "a", 0 });
+            ramp.values.push_back(Value{ "d", (float)R });
+            ramp.values.push_back(Value{ "p", 1 });
+            early.name = "early";
+            early.spelling = "math/sub";
+            early.wires.push_back(Wire{ "in0", "ramp", "out" });
+            early.values.push_back(Value{ "in1", 0.9f });
+            late.name = "late";
+            late.spelling = "math/sub";
+            late.wires.push_back(Wire{ "in0", "ramp", "out" });
+            late.values.push_back(Value{ "in1", 0.4f });
+            steepE.name = "steepE";
+            steepE.spelling = "math/mul";
+            steepE.wires.push_back(Wire{ "in0", "early", "out" });
+            steepE.values.push_back(Value{ "in1", 1e6f });
+            steepL.name = "steepL";
+            steepL.spelling = "math/mul";
+            steepL.wires.push_back(Wire{ "in0", "late", "out" });
+            steepL.values.push_back(Value{ "in1", 1e6f });
+            openE.name = "openE";
+            openE.spelling = "math/clamp";
+            openE.wires.push_back(Wire{ "in", "steepE", "out" });
+            openE.values.push_back(Value{ "lo", 0 });
+            openE.values.push_back(Value{ "hi", 1 });
+            openL.name = "openL";
+            openL.spelling = "math/clamp";
+            openL.wires.push_back(Wire{ "in", "steepL", "out" });
+            openL.values.push_back(Value{ "lo", 0 });
+            openL.values.push_back(Value{ "hi", 1 });
+            /* 1 once the ramp is under 0.4. */
+            shut.name = "shut";
+            shut.spelling = "math/sub";
+            shut.values.push_back(Value{ "in0", 1 });
+            shut.wires.push_back(Wire{ "in1", "openL", "out" });
+            both.name = "both";
+            both.spelling = "math/add";
+            both.wires.push_back(Wire{ "in0", "shut", "out" });
+            if (on == "late")
+                both.values.push_back(Value{ "in1", 0 });
+            else
+                both.wires.push_back(Wire{ "in1", "openE", "out" });
+            spec[1].values.pop_back();
+            spec[1].wires.clear();
+            spec[1].wires.push_back(Wire{ "in", "saw", "out" });
+            spec[1].wires.push_back(Wire{ "radiation", "both", "out" });
+            spec.erase(spec.begin());
+            spec.insert(spec.begin(), { saw, ramp, early, late, steepE, steepL,
+                                        openE, openL, shut, both });
+
+            return spec;
+        };
+        vector<float> twice, once;
+
+        if (play(gate("early and late"), R, twice) && play(gate("late"), R, once))
+        {
+            /* Off in both by 0.3 s, and on again before the end. */
+            const size_t from = (size_t)(0.3 * R);
+            double most = 0;
+
+            for (size_t i = from; i < twice.size(); i++)
+                most = fmax(most, fabs((double)twice[i] - once[i]));
+
+            okOrFail(most == 0 && rms(twice, from) > 0, "filt::body: the radiation "
+                     "switched back on brings back no state from before",
+                     "differs by up to " + num(most));
+        }
+    }
+
     /* One sample at a time and five hundred agree, the member changing
        mid-ring and the size moving. */
     {

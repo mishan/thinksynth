@@ -258,11 +258,12 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         }
 
         const float y = thkModal::tick(c, thIsFinite(x) ? x : 0, u, v);
+        /* Run whether it is heard or not: held while off, it would come
+           back with what it had then. */
+        const float radiated = hp.tick(hp.tick(y, st[BODY_HP], st[BODY_HP + 1]),
+                                       st[BODY_HP + 2], st[BODY_HP + 3]);
 
-        out[i] = (*in_radiation)[i] >= 0.5f
-               ? hp.tick(hp.tick(y, st[BODY_HP], st[BODY_HP + 1]),
-                         st[BODY_HP + 2], st[BODY_HP + 3])
-               : y;
+        out[i] = (*in_radiation)[i] >= 0.5f ? radiated : y;
     }
 
     st[BODY_MEMBER] = (float)(was + 1);
