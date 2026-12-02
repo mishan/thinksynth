@@ -2921,6 +2921,90 @@ librariesFound (const string &plugins)
 #endif
 }
 
+/* A library changed, as a host re-registers its text or a person saves its
+   file, is what the next expansion of a patch using it reads. Each change
+   keeps the text's length and every template token where it was, so no
+   size, place or token of the templates tells the two apart. And one
+   unchanged, used from another line, declares its knobs at that line. */
+static void
+librariesChange (void)
+{
+#ifndef _WIN32
+    namespace fs = std::filesystem;
+    const fs::path top = fs::temp_directory_path() /
+                         ("templatecheck-change-" + std::to_string(getpid()));
+    const char *was = getenv("THINK_DSP_PATH");
+    const string keep = was ? was : "";
+    const string tc = "template tc { @k = %; node m math::mul { in0 = @k; }; "
+                      "port o = m->out; };\n";
+    const auto with = [&](const string &k) { return string(tc).replace(tc.find('%'), 1, k); };
+    const string tn = "template tn { node a tc { }; port o = a->o; };\n";
+    const auto expanded = [](const string &uses, const string &t) {
+        vector<thLexToken> tokens;
+        string why;
+        thLexToken bad;
+
+        thLexString("name \"f\";\n" + uses + "node a " + t + " { };\n"
+                    "node ionode { channels = 1; out0 = a->o; play = 1; };\n"
+                    "io ionode;\n", tokens);
+        if (!thExpandTemplates(tokens, why, bad))
+            return "refused: " + why;
+        for (const thLexToken &k : tokens)
+            if (k.text == "k")
+                return dspSpell(tokens, false) + "k declared at line " + std::to_string(k.line);
+        return dspSpell(tokens, false);
+    };
+
+    fs::create_directories(top / "dsp" / "templates");
+    setenv("THINK_DSP_PATH", (top / "dsp").c_str(), 1);
+
+    const struct
+    {
+        const char *what, *uses[2], *use;
+        std::function<void(bool)> write;     /* false: before, true: after */
+        const char *before, *after;
+    } changes[] = {
+        { "re-registered", { "use \"chr\";\n", "use \"chr\";\n" }, "tc",
+          [&](bool after) { library("chr", with(after ? "2" : "1")); },
+          "k = 1", "k = 2" },
+        { "rewritten on disk", { "use \"chf\";\n", "use \"chf\";\n" }, "tc",
+          [&](bool after) {
+              std::ofstream(top / "dsp" / "templates" / "chf.dspt") << with(after ? "2" : "1");
+          },
+          "k = 1", "k = 2" },
+        { "re-registered with its `use' line gone",
+          { "use \"chb\";\nuse \"chn\";\n", "use \"chb\";\nuse \"chn\";\n" }, "tn",
+          [&](bool after) {
+              library("chb", with("1"));
+              library("chn", (after ? "#se \"chb\";\n" : "use \"chb\";\n") + tn);
+          },
+          "k = 1", "does not name" },
+        { "used a line further down", { "use \"chm\";\n", "\nuse \"chm\";\n" }, "tc",
+          [&](bool) { library("chm", with("1")); },
+          "k declared at line 2", "k declared at line 3" },
+    };
+
+    for (const auto &c : changes)
+    {
+        c.write(false);
+
+        const string before = expanded(c.uses[0], c.use);
+
+        c.write(true);
+
+        const string after = expanded(c.uses[1], c.use);
+
+        report(before.find(c.before) != string::npos && after.find(c.after) != string::npos &&
+               after.find(c.before) == string::npos,
+               string("the next expansion reads a library ") + c.what,
+               before + "\n -> " + after);
+    }
+
+    keep.empty() ? unsetenv("THINK_DSP_PATH") : setenv("THINK_DSP_PATH", keep.c_str(), 1);
+    fs::remove_all(top);
+#endif
+}
+
 /* Every shipped library alone: a patch holding only its `use' reads, and
    the catalog has its templates. At least one, or this checks nothing. */
 static void
@@ -4136,6 +4220,7 @@ main (int argc, char *argv[])
         libraryRefusalsSay(plugins);
         libraryIsPasted(plugins);
         librariesFound(plugins);
+        librariesChange();
         librariesStandAlone();
         stringsNeverControls();
         prefixedKnobsEdit(plugins);
