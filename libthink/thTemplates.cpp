@@ -1959,11 +1959,12 @@ lexed (const string &name, const string &text, std::shared_ptr<const Tokens> &ou
 /* Library `name', which `at' uses, onto `out' after every library it
    uses itself, each once: `loaded' holds those already out, `chain' the
    ones being loaded, so two using each other are refused. Each token at
-   `at', its own place in `within'. */
+   `at', its own place in `within'. Its text is `given''s for it, when
+   `given' has it, so what is made is what a cache keys on. */
 bool
 loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
              vector<string> &chain, Tokens &out, Texts &texts, string &why,
-             thLexToken &bad)
+             thLexToken &bad, const Texts *given)
 {
     /* What is said of it, after the library that uses it, if one does. */
     const string parent = chain.empty() ? string() : chain.back();
@@ -1988,7 +1989,13 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
     string text, said;
     std::shared_ptr<const Tokens> lexedLib;
 
-    if (!thTemplateLibrary(name, text, said))
+    const auto g = given == NULL ? Texts::const_iterator() :
+        std::find_if(given->begin(), given->end(),
+                     [&](const std::pair<string, string> &t) { return t.first == name; });
+
+    if (given != NULL && g != given->end())
+        text = g->second;
+    else if (!thTemplateLibrary(name, text, said))
         return fail(said);
 
     const bool lexes = lexed(name, text, lexedLib);
@@ -2017,7 +2024,7 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
             if (late)
                 return fail(where(name, lib[b]) + ": `use' comes before the "
                             "library's templates");
-            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, texts, why, bad))
+            if (!loadLibrary(lib[b + 1].text, at, loaded, chain, out, texts, why, bad, given))
                 return false;
         }
         else if (!isWord(lib[b], "template"))
@@ -2053,7 +2060,8 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
    token at the `use' and its own place in `within', so every line said is
    the patch's. */
 bool
-withLibraries (const Tokens &in, Tokens &out, Texts &texts, string &why, thLexToken &bad)
+withLibraries (const Tokens &in, Tokens &out, Texts &texts, string &why, thLexToken &bad,
+               const Texts *given = NULL)
 {
     std::set<string> used, loaded;
     bool late = false;
@@ -2085,7 +2093,7 @@ withLibraries (const Tokens &in, Tokens &out, Texts &texts, string &why, thLexTo
 
         if (!used.insert(name).second)
             return fail(in[s + 1], "library " + quote(name) + " is used twice");
-        if (!loadLibrary(name, in[s + 1], loaded, chain, out, texts, why, bad))
+        if (!loadLibrary(name, in[s + 1], loaded, chain, out, texts, why, bad, given))
             return false;
         s = e;
     }
@@ -2303,7 +2311,7 @@ knobsOf (const Tokens &tokens)
         Texts texts;
 
         k.ok = false;
-        if (!withLibraries(tokens, in, texts, k.why, k.bad) ||
+        if (!withLibraries(tokens, in, texts, k.why, k.bad, &k.texts) ||
             !thExpandArrays(in, k.why, k.bad))
             return;
 
@@ -2471,7 +2479,8 @@ struct Expanded : Made
 };
 
 static bool
-expandOnce (Tokens &tokens, string &why, thLexToken &bad, thTemplateRecord &record)
+expandOnce (Tokens &tokens, string &why, thLexToken &bad, thTemplateRecord &record,
+            const Texts *given = NULL)
 {
     const vector<string> names = thTemplateUses(tokens);
 
@@ -2483,7 +2492,7 @@ expandOnce (Tokens &tokens, string &why, thLexToken &bad, thTemplateRecord &reco
     {
         Tokens in;
 
-        if (!withLibraries(tokens, in, texts, why, bad))
+        if (!withLibraries(tokens, in, texts, why, bad, given))
             return false;
         tokens.swap(in);
     }
@@ -2538,7 +2547,7 @@ thExpandTemplates (Tokens &tokens, string &why, thLexToken &bad,
     const std::shared_ptr<const Expanded> was =
         kept<Expanded>(tokens, [&](Expanded &e) {
             e.out = tokens;
-            e.ok = expandOnce(e.out, e.why, e.bad, e.record);
+            e.ok = expandOnce(e.out, e.why, e.bad, e.record, &e.texts);
         });
 
     tokens = was->out;
