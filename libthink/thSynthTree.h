@@ -282,6 +282,10 @@ public:
     /* Windows rendered so far on this thread, compiled or on the nodes. */
     static unsigned long windowsRun (bool compiled);
 
+    /* Tests only: off, a loop follows every arg's pointers at every
+       sample, as a render to hold runLoop's resolved args to. */
+    static void setResolveLoopArgs (bool on);
+
     /* Every value written in `beats' scaled from the tempo it was at to
        `bpm', so a knob moved since the load keeps its place in beats.
        Chanargs are looked up in `chanargs', the copy the channel or effect
@@ -451,6 +455,7 @@ private:
         std::vector<thArg *>  ins, outs;
         std::vector<char>     filled, handed;
         std::vector<float>    inData, outData;
+        std::vector<thArg *>  resolved;   /* see runLoop */
     };
 
     std::vector<Loop> loops_;
@@ -468,6 +473,7 @@ private:
                     std::vector<thNode *> &stack, int &counter);
     void prepareLoop (Loop &loop);
     void runLoop (Loop &loop, thNode *entry, unsigned int windowlen);
+    thArg *resolveArg (thNode *node, int index);
 
     /* Empty except between the parse and desugarExprs(), and not copied, for
        the reasons above. */

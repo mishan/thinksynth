@@ -899,6 +899,10 @@ think_harness(dspnodes  NODEMODEL)
 # for.
 think_harness(windowlencheck NODEMODEL)
 
+# A loop's args, resolved once a window, against resolving them at every
+# sample, while knobs, chanarg swaps, a live edit and the pool move them.
+think_harness(loopargcheck)
+
 # One node played alone, its inputs held, ramped or stepped: what the MCP
 # server's node_probe answers from.
 think_harness(nodeprobe)
@@ -1387,6 +1391,8 @@ add_test(NAME statecheck
          COMMAND statecheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME windowlencheck
          COMMAND windowlencheck -p "${PROJECT_BINARY_DIR}/plugins/")
+add_test(NAME loopargcheck
+         COMMAND loopargcheck -p "${PROJECT_BINARY_DIR}/plugins/")
 # nodeprobe checks a node's name before the plugin manager makes a path of
 # it, whatever the MCP server in front of it checks.
 add_test(NAME nodeprobe.name
