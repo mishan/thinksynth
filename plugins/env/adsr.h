@@ -172,8 +172,9 @@ struct thkAdsrFree
     }
 
     /* `n' samples of tick() with the same trigger and reset, the same bits:
-       each phase a loop of its own arithmetic, and tick() itself for a
-       reset, a release begun or ended, a sustain of 0 and times of none. */
+       each phase a loop of its own arithmetic, silence once done with the
+       trigger down, and tick() itself for a reset, a release begun or
+       ended, a sustain of 0 and times of none. */
     void run (const thkAdsrCtl &c, float trigger, float reset, int n, float *out,
               float *play)
     {
@@ -218,6 +219,12 @@ struct thkAdsrFree
                 {
                     out[i] = (1 - thkLn1e(1 + (THK_E - 1) * (position++ * c.perR))) * c.s;
                     play[i] = 1;
+                }
+            else if (phase == DONE && trigger <= 0)
+                for (; i < n; i++)
+                {
+                    out[i] = 0;
+                    play[i] = 0;
                 }
             else
             {
@@ -325,8 +332,9 @@ struct thkAdsrGated
     }
 
     /* `n' samples of tick() with the same trigger and reset, the same bits:
-       each phase a loop of its own arithmetic, and tick() itself for an
-       edge, a reset, the release's end, a sustain of 0 and times of none. */
+       each phase a loop of its own arithmetic, silence while done or
+       waiting, and tick() itself for an edge, a reset, the release's end, a
+       sustain of 0 and times of none. */
     void run (const thkAdsrCtl &c, float trigger, float reset, int n, float *out,
               float *play)
     {
@@ -338,6 +346,15 @@ struct thkAdsrGated
             {
                 out[i] = tick(c, trigger, reset, play[i]);
                 i++;
+            }
+            else if (phase == DONE || phase == WAITING)
+            {
+                level = 0;
+                for (; i < n; i++)
+                {
+                    out[i] = 0;
+                    play[i] = 0;
+                }
             }
             else if (phase == ATTACK && c.a > 0)
                 for (; i < n && phase == ATTACK; i++)
