@@ -526,6 +526,19 @@ A struck bell: a church bell's tuned partials
 | `play` | out | 1 while the ring is heard, for the io node's play |  | 0 to 1 |  |  |
 | `last` | state |  |  |  |  |  |
 
+### filt::body
+
+Body (a violin's, viola's, cello's or bass's wood and air)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `in` | in | The force on the bridge: osc::bow's out |  | -1 to 1 | full scale |  |
+| `member` | in | Which instrument's body |  |  |  | 0 = Violin, 1 = Viola, 2 = Cello, 3 = Bass |
+| `size` | in | The body's size against the member's: larger is lower | 1 | 0.5 to 2 |  |  |
+| `radiation` | in | Whether the body radiates as the instrument does, weakly under its air resonance, or is its modes alone |  |  |  | 0 = None, 1 = The member's |
+| `out` | out | What the body radiates |  |  | full scale |  |
+| `state` | state |  |  |  |  |  |
+
 ### filt::comb
 
 Comb Filter

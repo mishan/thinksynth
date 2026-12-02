@@ -3171,6 +3171,269 @@ static void checkBow (const string &pluginPath)
                  "osc::bow: one sample at a time and five hundred agree", 6000);
 }
 
+/* filt::body radiating as its member does, after `src': a one-sample
+   click (env::ad with no attack and a decay of one sample), or what a
+   caller wires in its place. */
+static vector<NodeSpec> bodyGraph (float member, float size)
+{
+    NodeSpec src, body;
+
+    src.name = "src";
+    src.spelling = "env/ad";
+    src.values.push_back(Value{ "a", 0 });
+    src.values.push_back(Value{ "d", 1 });
+    src.values.push_back(Value{ "p", TH_MAX });
+    body.name = "body";
+    body.spelling = "filt/body";
+    body.values.push_back(Value{ "member", member });
+    body.values.push_back(Value{ "size", size });
+    body.values.push_back(Value{ "radiation", 1 });
+    body.wires.push_back(Wire{ "in", "src", "out" });
+
+    return { src, body };
+}
+
+static void checkBody (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n, vector<float> &got)
+    {
+        string why;
+
+        if (!render1(pluginPath, spec, "body", "out", 256, n, got, why))
+        {
+            fail("filt::body renders", why);
+            return false;
+        }
+
+        return true;
+    };
+
+    /* Each member's signature modes -- A0, the corpus bend, B1- and B1+,
+       from the literature and not from the plugin -- at 1 and 1.2 times
+       the size. A sine at each for a second, then cut: the body rings on
+       at the mode's own frequency, within 1%, and falls 60 dB in
+       ln(1000) Q / (pi f) seconds within 20% -- a Q too low dies early,
+       too high rings on. The neighbors ring too, off their resonance,
+       and beat with it a little. */
+    {
+        const struct { const char *name; double hz[4], q[4]; } signature[] = {
+            { "violin", { 275, 405, 470, 540 }, { 18, 22, 30, 30 } },
+            { "viola", { 230, 340, 395, 460 }, { 18, 22, 30, 30 } },
+            { "cello", { 100, 145, 175, 210 }, { 16, 20, 28, 28 } },
+            { "bass", { 60, 85, 105, 130 }, { 15, 18, 25, 25 } },
+        };
+        string wrong;
+        double worstHz = 0, worstT = 0;
+
+        for (int m = 0; m < 4; m++)
+            for (float size : { 1.0f, 1.2f })
+                for (int k = 0; k < 4; k++)
+                {
+                    const double want = signature[m].hz[k] / size;
+                    const double t60 = log(1000.0) * signature[m].q[k] / (M_PI * want);
+                    vector<NodeSpec> spec = bodyGraph((float)m, size);
+                    NodeSpec sine, ramp, shift, steep, gate, drive;
+
+                    sine.name = "sine";
+                    sine.spelling = "osc/simple";
+                    sine.values.push_back(Value{ "freq", (float)want });
+                    sine.values.push_back(Value{ "amp", 0.1f });
+                    /* 1 falling to 0 over two seconds, made a gate that
+                       shuts at one. */
+                    ramp.name = "ramp";
+                    ramp.spelling = "env/ad";
+                    ramp.values.push_back(Value{ "a", 0 });
+                    ramp.values.push_back(Value{ "d", 2.0f * R });
+                    ramp.values.push_back(Value{ "p", 1 });
+                    shift.name = "shift";
+                    shift.spelling = "math/sub";
+                    shift.wires.push_back(Wire{ "in0", "ramp", "out" });
+                    shift.values.push_back(Value{ "in1", 0.5f });
+                    steep.name = "steep";
+                    steep.spelling = "math/mul";
+                    steep.wires.push_back(Wire{ "in0", "shift", "out" });
+                    steep.values.push_back(Value{ "in1", 1e6f });
+                    gate.name = "gate";
+                    gate.spelling = "math/clamp";
+                    gate.wires.push_back(Wire{ "in", "steep", "out" });
+                    gate.values.push_back(Value{ "lo", 0 });
+                    gate.values.push_back(Value{ "hi", 1 });
+                    drive.name = "drive";
+                    drive.spelling = "math/mul";
+                    drive.wires.push_back(Wire{ "in0", "sine", "out" });
+                    drive.wires.push_back(Wire{ "in1", "gate", "out" });
+                    spec[1].wires.clear();
+                    spec[1].wires.push_back(Wire{ "in", "drive", "out" });
+                    spec.erase(spec.begin());
+                    spec.insert(spec.begin(), { sine, ramp, shift, steep, gate, drive });
+
+                    vector<float> got;
+
+                    if (!play(spec, (unsigned)(R * (1 + t60) + R / 10), got))
+                        continue;
+
+                    const size_t cut = R + 2;
+
+                    const size_t span = (size_t)(t60 / 3 * R);
+                    const double rough = pitchOf(got, cut, span / 2, want / 1.2, want * 1.2);
+                    const double f = rough > 0 ? refinePitch(got, cut, span / 2, rough) : 0;
+                    /* The fall: a line through the decibels of each
+                       period's peak, so a beat averages out. */
+                    const size_t period = (size_t)(R / want) + 1;
+                    double sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
+
+                    for (size_t at = cut; at + period <= cut + span; at += period)
+                    {
+                        double top = 0;
+
+                        for (size_t i = at; i < at + period; i++)
+                            top = fmax(top, fabs((double)got[i]));
+
+                        const double x = (double)(at - cut) / R, y = dB(top);
+
+                        sx += x;
+                        sy += y;
+                        sxx += x * x;
+                        sxy += x * y;
+                        n++;
+                    }
+
+                    const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+                    const double t = slope < 0 ? -60 / slope : 0;
+                    const double offHz = f > 0 ? fabs(f / want - 1) : 1;
+                    const double offT = fabs(t / t60 - 1);
+
+                    worstHz = fmax(worstHz, offHz);
+                    worstT = fmax(worstT, offT);
+
+                    if (!(offHz < 0.01 && offT < 0.2))
+                        wrong += string(" ") + signature[m].name + " size " + num(size) +
+                                 " mode " + num(want) + " Hz: rings at " + num(f) +
+                                 ", T60 " + num(t) + " s against " + num(t60) + ";";
+                }
+
+        okOrFail(wrong.empty(), "filt::body: each member's A0, CBR, B1- and B1+ "
+                 "ring where the literature puts them, and as long as their Q",
+                 wrong);
+    }
+
+    /* Radiating, under its air resonance a body moves little air: an
+       octave under A0 the response is at least 24 dB under B1+'s, at
+       every member. */
+    {
+        const double a0[] = { 275, 230, 100, 60 }, b1[] = { 540, 460, 210, 130 };
+        string loud;
+
+        for (int m = 0; m < 4; m++)
+        {
+            vector<float> h;
+
+            if (!play(bodyGraph((float)m, 1), 3 * R, h))
+                continue;
+
+            const double under = dB(bin(h, 0, h.size(), a0[m] / 2) /
+                                    bin(h, 0, h.size(), b1[m]));
+
+            if (!(under < -24))
+                loud += " member " + num(m) + ": " + num(under) + " dB;";
+        }
+
+        okOrFail(loud.empty(), "filt::body: an octave under A0 it radiates "
+                 "little", loud);
+    }
+
+    /* A full-scale square into it, every member and size, member and size
+       moved at audio rate: finite and bounded. */
+    {
+        double worst = 0;
+        bool finite = true;
+
+        for (int k = 0; k < 24; k++)
+        {
+            vector<NodeSpec> spec = bodyGraph((float)(k % 4), 0.5f + 0.0625f * k);
+            NodeSpec sq;
+
+            sq.name = "sq";
+            sq.spelling = "osc/simple";
+            sq.values.push_back(Value{ "freq", 30.0f + 40.0f * k });
+            sq.values.push_back(Value{ "waveform", 2 });
+            spec[1].wires.clear();
+            spec[1].wires.push_back(Wire{ "in", "sq", "out" });
+            if (k % 3 == 0)
+            {
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values.push_back(Value{ "freq", 50.0f + 100.0f * k });
+                lfo.values.push_back(Value{ "amp", 3 });
+                spec[1].values.erase(spec[1].values.begin() + (k % 2));
+                spec[1].wires.push_back(Wire{ k % 2 ? "size" : "member", "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+            spec.insert(spec.begin(), sq);
+
+            vector<float> got;
+
+            if (!play(spec, R / 2, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            worst = fmax(worst, peak(got, 0));
+        }
+
+        okOrFail(finite && worst < 8, "filt::body: a full-scale square, any member "
+                 "and size, finite and bounded", "peak " + num(worst));
+    }
+
+    /* A NaN in, silence; a NaN member or size, the violin at its size. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        vector<NodeSpec> spec = bodyGraph(0, 1);
+        vector<float> got, plain, odd;
+
+        spec[0].values[2].value = nan;
+
+        const bool silent = play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        bool same = play(bodyGraph(0, 1), R / 4, plain);
+
+        for (int which = 0; which < 2; which++)
+        {
+            vector<NodeSpec> s = bodyGraph(0, 1);
+
+            s[1].values[which].value = nan;
+            same = same && play(s, R / 4, odd) && odd == plain;
+        }
+
+        okOrFail(silent && same, "filt::body: a NaN in is silence, a NaN member "
+                 "or size the violin as it is", "");
+    }
+
+    /* One sample at a time and five hundred agree, the member changing
+       mid-ring and the size moving. */
+    {
+        vector<NodeSpec> spec = bodyGraph(0, 1);
+        NodeSpec lfo, which;
+
+        lfo.name = "lfo";
+        lfo.spelling = "osc/simple";
+        lfo.values.push_back(Value{ "freq", 3 });
+        lfo.values.push_back(Value{ "amp", 0.3f });
+        which.name = "which";
+        which.spelling = "osc/simple";
+        which.values.push_back(Value{ "freq", 7 });
+        which.values.push_back(Value{ "waveform", 2 });
+        which.values.push_back(Value{ "amp", 2 });
+        spec[1].values.erase(spec[1].values.begin(), spec[1].values.begin() + 2);
+        spec[1].wires.push_back(Wire{ "size", "lfo", "out" });
+        spec[1].wires.push_back(Wire{ "member", "which", "out" });
+        spec.insert(spec.begin(), { lfo, which });
+        windowsAgree(pluginPath, spec, "body", "out", "filt::body: one sample at "
+                     "a time and five hundred agree", R / 2);
+    }
+}
+
 static double meanOf (const vector<float> &v, size_t from);
 
 /* dist::fold after a sine: `drive', `symmetry', and the sine's `freq'
@@ -16015,6 +16278,7 @@ int main (int argc, char **argv)
     checkJet(pluginPath);
     checkLip(pluginPath);
     checkBow(pluginPath);
+    checkBody(pluginPath);
     checkFold(pluginPath);
     checkLpg(pluginPath);
     checkAdLoop(pluginPath);
