@@ -52,6 +52,7 @@ thMidiChan::thMidiChan (thSynthTree *mod, float amp, int windowlen,
     output_ = NULL;
     bufmix_ = NULL;
     bufamp_ = NULL;
+    bufgain_ = NULL;
     ampPrimed_ = false;
     ampY_ = 0;
     playindex_ = -1;
@@ -189,6 +190,7 @@ thMidiChan::thMidiChan (thSynthTree *mod, float amp, int windowlen,
     {
         bufmix_ = new float[windowlength_]();
         bufamp_ = new float[windowlength_]();
+        bufgain_ = new float[windowlength_]();
     }
 
     indexIOArgs();
@@ -252,6 +254,9 @@ thMidiChan::~thMidiChan (void)
 
     delete[] bufamp_;
     bufamp_ = NULL;
+
+    delete[] bufgain_;
+    bufgain_ = NULL;
 
     emptyPool();
 }
@@ -1104,6 +1109,14 @@ void thMidiChan::process (RetireQueue *retire, thProbe *const *probes,
                     samplerate_);
     }
 
+    /* The quotient every voice's mix multiplies by, which it divided out
+       afresh per voice per sample: the same float division, so the same
+       bits. */
+    for (int j = 0; j < windowlength_; j++)
+    {
+        bufgain_[j] = bufamp_[j] / MIDIVALMAX;
+    }
+
     /* Before any processing, we shall do a polyphony test. */
     if (notecount_ + notecount_decay_ > polymax_ && polymax_ > 0) 
     {
@@ -1394,7 +1407,7 @@ void thMidiChan::describe (int channum, const string &graph,
  * intermediate nodes are not what reaches the sum. bufmix_ is the mix loop's
  * scratch, borrowed -- the loop refills it per channel before use.
  */
-bool thMidiChan::voiceIsFinite (thSynthTree *tree)
+bool thMidiChan::voiceIsFinite (thArg *const *outs)
 {
     if (bufmix_ == NULL)
     {
@@ -1403,18 +1416,19 @@ bool thMidiChan::voiceIsFinite (thSynthTree *tree)
 
     for (int i = 0; i < channels_; i++)
     {
-        thArg *arg = resolveIOArg(tree, outindex_[i]);
+        thArg *arg = outs[i];
 
-        if (arg == NULL)
+        /* Most graphs wire one signal to both sides of a stereo pair. */
+        if (arg == NULL || (i > 0 && arg == outs[i - 1]))
         {
             continue;
         }
 
-        arg->getBuffer(bufmix_, windowlength_);
+        const float *mix = outWindow(arg);
 
         for (int j = 0; j < windowlength_; j++)
         {
-            if (!thIsFinite(bufmix_[j]))
+            if (!thIsFinite(mix[j]))
             {
                 return false;
             }
@@ -1422,6 +1436,20 @@ bool thMidiChan::voiceIsFinite (thSynthTree *tree)
     }
 
     return true;
+}
+
+/* Audio thread. */
+const float *thMidiChan::outWindow (thArg *arg)
+{
+    if (arg->type() == thArg::ARG_VALUE && arg->values() != NULL &&
+        arg->len() > 1 && arg->len() >= (unsigned)windowlength_)
+    {
+        return arg->values();
+    }
+
+    arg->getBuffer(bufmix_, windowlength_);
+
+    return bufmix_;
 }
 
 /* Audio thread. */
@@ -1519,6 +1547,15 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
         trigger->setValue(0);
     }
 
+    /* channels_ is clamped to TH_MAX_CHANNELS in the constructor, which is what
+       makes outindex_ big enough. */
+    thArg *outs[TH_MAX_CHANNELS];
+
+    for (int i = 0; i < channels_; i++)
+    {
+        outs[i] = resolveIOArg(tree, outindex_[i]);
+    }
+
     /* The per-voice non-finite guard, before any of this voice is mixed.
      *
      * NaN plus anything is NaN, so a bad voice added into output_ takes every
@@ -1529,7 +1566,7 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
      *
      * The limiter stays the backstop: this only sees what a voice hands the io
      * node, and a graph can still diverge somewhere no channel reads. */
-    if (!voiceIsFinite(tree))
+    if (!voiceIsFinite(outs))
     {
         reportNonFinite(GUARD_VOICE);
 
@@ -1551,12 +1588,29 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
        last sample, as they would have one window at a time. */
     int end = windowlength_;
 
-    for (int j = 0; play != NULL && j < windowlength_; j++)
+    if (play != NULL && play->len() > 1 &&
+        play->len() >= (unsigned)windowlength_)
     {
-        if ((*play)[j] == 0)
+        const float *p = play->values();
+
+        for (int j = 0; j < windowlength_; j++)
         {
-            end = j + 1;
-            break;
+            if (p[j] == 0)
+            {
+                end = j + 1;
+                break;
+            }
+        }
+    }
+    else
+    {
+        for (int j = 0; play != NULL && j < windowlength_; j++)
+        {
+            if ((*play)[j] == 0)
+            {
+                end = j + 1;
+                break;
+            }
         }
     }
 
@@ -1568,11 +1622,12 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
 
     const bool fading = note->fading();
 
-    /* channels_ is clamped to TH_MAX_CHANNELS in the constructor, which is what
-       makes outindex_ big enough. */
+    /* In a local, since a store to output_ could otherwise be a store to it. */
+    const float level = note->level();
+
     for (int i = 0; i < channels_; i++)
     {
-        thArg *arg = resolveIOArg(tree, outindex_[i]);
+        thArg *arg = outs[i];
 
         /* A DSP whose io node declares more channels than it wires up now has a
            zero-valued out<i> put there by indexIOArgs(), so reaching this means
@@ -1582,7 +1637,7 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
             continue;
         }
 
-        arg->getBuffer(bufmix_, windowlength_);
+        const float *mix = outWindow(arg);
 
         int index = i;
 
@@ -1595,8 +1650,8 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
                by the loop in process() that owns fading_. */
             for (int j = 0; j < end; j++)
             {
-                output_[index] += bufmix_[j] * (bufamp_[j] / MIDIVALMAX) *
-                                  note->level() * note->fadeGain(j);
+                output_[index] += mix[j] * bufgain_[j] * level *
+                                  note->fadeGain(j);
                 index += channels_;
             }
         }
@@ -1604,8 +1659,7 @@ thArg *thMidiChan::mixNote (thMidiNote *note, int sustain,
         {
             for (int j = 0; j < end; j++)
             {
-                output_[index] += bufmix_[j] * (bufamp_[j] / MIDIVALMAX) *
-                                  note->level();
+                output_[index] += mix[j] * bufgain_[j] * level;
                 index += channels_;
             }
         }
