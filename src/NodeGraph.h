@@ -62,6 +62,10 @@ public:
            is a wire -- what a probe on it taps. Empty for one that is
            arithmetic, written out at every read: shown, not tapped. */
         string tapNode, tapPort;
+        /* A use's output: the inputs its template body carries into it. A
+           use is one box, but its envelope is no loop back into its signal
+           input, and a wire round from one to the other is no feedback. */
+        vector<string> reads;
         /* Offset from the box's top-left, filled in by layout(). */
         double x, y;
     };
@@ -352,14 +356,19 @@ public:
 
         /* True if layering found this to be a back edge and left it out of
            the ranking. Nothing is reversed -- the edge is drawn from and to
-           the same ports as any other, just dashed. Five of the shipped DSPs
-           are genuine feedback loops (reverb01, dfb, smoothie and friends);
-           these want drawing differently rather than being treated as an
-           error. */
+           the same ports as any other. */
+        bool back;
+
+        /* A back edge on a loop the signal goes round, port to port, drawn
+           dashed. Some shipped DSPs are genuine feedback loops (fx/cassette,
+           fx/spring); these want drawing differently rather than being
+           treated as an error. A loop only through boxes, as through a use
+           whose output does not read the input it is wired back into, is
+           not one. */
         bool feedback;
 
         Edge (void) : fromBox(-1), toBox(-1), fromPort(-1), toPort(-1),
-                      feedback(false) { }
+                      back(false), feedback(false) { }
     };
 
     /* Builds boxes and edges from a parsed tree. Ports come from the node's
