@@ -1,0 +1,137 @@
+# Bowing -- the player's arm on a bowed string, for a patch to put
+# osc::bow under (docs/DSP_FORMAT.md, "Libraries").
+#
+#   use "bowing";
+#   node arm bowing { pitch = freq->out; trigger = ionode->trigger;
+#                     velocity = ionode->velocity; pressure = @Pressure;
+#                     expression = @Expression; modwheel = @ModWheel; };
+#   node string osc::bow { freq = arm->freq; force = arm->force;
+#                          speed = arm->speed; position = arm->position;
+#                          noise = arm->noise; };
+#
+# A patch declares @Pressure, @Expression and @ModWheel at -1, which is
+# "no controller": channel pressure, CC 11 and CC 1 put their 0..127 there
+# when they first move (docs/DSP_FORMAT.md, "The io node").
+
+template bowing {
+    description "A player's bow arm: the bow's speed from expression, else the mod wheel, else the key's velocity; its force from channel pressure, else Force, held to the speed so the string catches at any dynamic; a stroke slow enough for a low string to catch; and a late vibrato.";
+    tags "bow, strings, expression, aftertouch, vibrato";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz, before the vibrato";
+    @trigger;
+    @velocity;
+    @pressure;
+    @pressure.description = "Channel pressure, 0 to 127, or -1 where none has come";
+    @expression;
+    @expression.description = "The expression controller, 0 to 127, or -1 where none has come";
+    @modwheel;
+    @modwheel.description = "The mod wheel, 0 to 127, or -1 where none has come";
+
+    @force = 0.6;
+    @force.widget = 1;
+    @force.min = 0.1;
+    @force.max = 1.5;
+    @force.label = "Force";
+
+    @speed = 0.5;
+    @speed.widget = 1;
+    @speed.min = 0.1;
+    @speed.max = 1;
+    @speed.label = "Bow Speed";
+
+    @position = 0.105;
+    @position.widget = 1;
+    @position.min = 0.04;
+    @position.max = 0.3;
+    @position.label = "Bow Position";
+
+    @rosin = 0.1;
+    @rosin.widget = 1;
+    @rosin.min = 0;
+    @rosin.max = 1;
+    @rosin.label = "Rosin";
+
+    @vibrato = 15;
+    @vibrato.widget = 1;
+    @vibrato.min = 0;
+    @vibrato.max = 60;
+    @vibrato.label = "Vibrato (cents)";
+
+    @vibrate = 5.5;
+    @vibrate.widget = 1;
+    @vibrate.min = 0.5;
+    @vibrate.max = 10;
+    @vibrate.label = "Vibrato Rate (Hz)";
+
+    @attack = 120 ms;
+    @attack.widget = 1;
+    @attack.min = 10ms;
+    @attack.max = 1000ms;
+    @attack.label = "Attack";
+
+    @release = 80 ms;
+    @release.widget = 1;
+    @release.min = 10ms;
+    @release.max = 2000ms;
+    @release.label = "Release";
+
+    @strokePeriods = 40;
+    @strokePeriods.description = "The fewest periods of the note the bow takes to come up to speed: a stroke quicker than that skates on a low string before it catches";
+    @floor = 0.4;
+    @floor.description = "The bow's speed at velocity 0, a fraction of Bow Speed";
+    @swell = 0.6;
+    @swell.description = "What full velocity adds to the bow's speed, a fraction of Bow Speed";
+    @delay = 350 ms;
+    @delay.description = "How long after the note the vibrato starts";
+    @rise = 400 ms;
+    @rise.description = "How long the vibrato takes to grow to its depth";
+
+    node vib misc::vibrato {
+        in = @pitch;
+        rate = @vibrate;
+        depth = @vibrato;
+        delay = @delay;
+        rise = @rise;
+    };
+
+    node period misc::freq2samples { freq = @pitch; };
+
+    # A node rather than max(): Attack may be written with its unit, and
+    # no expression may hold one.
+    node strokeTime math::max { in0 = @attack; in1 = @strokePeriods * period->out; };
+
+    node stroke env::adsr {
+        a = strokeTime->out;
+        d = 1 ms;
+        s = 1;
+        r = @release;
+        trigger = @trigger;
+    };
+
+    # The speed the bow is drawn at once it is up: each controller once it
+    # has moved, -1 + 1 being 0 until then, the velocity before them.
+    node drawn math::add {
+        in0 = clamp(@expression + 1, 0, 1) * @expression / 127;
+        in1 = (1 - clamp(@expression + 1, 0, 1)) *
+              (clamp(@modwheel + 1, 0, 1) * @modwheel / 127 +
+               (1 - clamp(@modwheel + 1, 0, 1)) * @speed * (@floor + @swell * @velocity));
+    };
+
+    port freq = vib->out;
+    port freq.units = "Hz";
+    port freq.description = "The pitch with the vibrato on it";
+
+    port speed = stroke->out * drawn->out;
+    port speed.description = "The bow's speed, for osc::bow";
+
+    # The string's window moves with the bow's speed, so the force follows
+    # where the stroke is going, not where it is: the bow sits heavy on the
+    # string while it speeds up, and a string catches from heavy.
+    port force = (clamp(@pressure + 1, 0, 1) * (0.1 + 1.2 * @pressure / 127) +
+                  (1 - clamp(@pressure + 1, 0, 1)) * @force) * drawn->out * 2;
+    port force.description = "The bow's force, for osc::bow";
+
+    port position = @position;
+    port noise = @rosin;
+};

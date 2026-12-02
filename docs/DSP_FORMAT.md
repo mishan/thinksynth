@@ -275,6 +275,13 @@ of the libraries it names only, and a library those of its own and the ones
 it names; a template reached only through another library is refused,
 saying which `use` to add. `dsp/templates/brass.dspt` uses `breath` for a
 brass player, which trumpet, trombone, horn and tuba are.
+`dsp/templates/bowing.dspt` is a string player's bow arm: the bow's speed
+from expression, the mod wheel or the key's velocity, its force from channel
+pressure or `force` and held to the speed, a stroke of at least
+`strokePeriods` periods of the note, and a late vibrato.
+`dsp/templates/bowed.dspt` builds `bowed` on it, the arm on `osc::bow`
+through `filt::body`, which the violin, viola, cello and contrabass patches
+are.
 `dsp/templates/synth.dspt` is the two halves of a subtractive voice after
 its oscillators: `vcf`, a low-pass an envelope opens (`cutoffHz`, `depth`,
 `res`), and `vca`, an ADSR velocity scales on an amplifier.
@@ -513,8 +520,10 @@ the mod wheel (CC 1), unless MIDI Map binds them, on its `@Expression` and
 `@ModWheel`: each the controller's own 0…127, natively and on the solo
 page, as the sustain pedal's `SusPedal` is. A graph that wants one declares
 it, and declaring it at -1 lets the graph tell a controller that has not
-moved from one at 0. A piece moves them with a chanarg sink,
-`chanarg = "Expression"`.
+moved from one at 0: the bowed strings take the bow's speed from
+`@Expression` once it has moved, else `@ModWheel`, else the key's
+velocity, and its force from `@Pressure`. A piece moves them with a
+chanarg sink, `chanarg = "Expression"`.
 
 So an arg is an input to the audio-out half if
 

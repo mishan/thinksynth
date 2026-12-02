@@ -100,10 +100,11 @@ using namespace std;
    MIDI Map has bound it to something else. */
 #define TH_MIDI_CC_SUSTAIN 64
 
-/* The mod wheel and expression controllers, and channel pressure: with no
-   MIDI Map binding, thSynth::handleMidiController and gthMidiPlay put each
-   on the channel's chanarg of the name, the controller's own 0..127, for a
-   graph that declares it -- a bowed string's speed and force. */
+/* The mod wheel and expression controllers, which with no MIDI Map binding
+   thSynth::handleMidiController puts on the channel's chanarg of the name,
+   and channel pressure, which gthMidiPlay puts on its own outside MPE: the
+   controller's own 0..127, for a graph that declares it -- a bowed
+   string's speed and force. */
 #define TH_MIDI_CC_MODWHEEL 1
 #define TH_MIDI_CC_EXPRESSION 11
 #define TH_CHANARG_MODWHEEL "ModWheel"
