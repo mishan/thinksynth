@@ -71,6 +71,23 @@
  * wide, which also keeps the release from locking, and a low one's round
  * enough that its ripples do not shake the bow loose.
  *
+ * A NEW NOTE ON THE SAME BOW. A finger does not stop the string at
+ * once: for the `finger' samples it takes to press down, or to lift, the
+ * nearer stop is a partial one, so the wave toward the nut comes back
+ * part from the new length and part from the old, through the finger
+ * and back, and the finger's flesh, half down, soaks up much of it:
+ *
+ *     going down    near = x            far = (1 - x)^2
+ *     lifting       near = 1 - x        far = x^2
+ *     both          times 1 - BOW_PINCH 4 x (1 - x)
+ *
+ * x running 0 to 1. The bow meets a wave it did not make, slips out of
+ * turn and catches again some periods on: the few noisy, quieter
+ * milliseconds that a real slur has and an instant retune does not. A jump
+ * of over BOW_STEP_CENTS from one sample to the next is a new note; a
+ * glide or a vibrato never moves that fast. The bridge's side slides to
+ * its length over the same time.
+ *
  * A low string wants a slower stroke: the speed rising over about 40
  * periods, where a violin's 0.2 s is 20 periods at G3 and 8 at a bass's
  * E1, too sudden to catch once a period.
@@ -85,7 +102,7 @@
 static const char desc[] = "Bow (a bowed string: violin, viola, cello, bass)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
 
-enum { IN_FREQ, IN_FORCE, IN_SPEED, IN_POSITION, IN_NOISE, OUT_ARG,
+enum { IN_FREQ, IN_FORCE, IN_SPEED, IN_POSITION, IN_NOISE, IN_FINGER, OUT_ARG,
        OUT_VELOCITY, INOUT_STATE };
 
 std::atomic<int> args[INOUT_STATE + 1];
@@ -113,10 +130,13 @@ std::atomic<int> args[INOUT_STATE + 1];
 #define BOW_EAR_SPAN_PERIODS 0.03f
 #define BOW_EAR_MOST_CENTS 50.0f
 #define BOW_OUT 1.5f
+#define BOW_STEP_CENTS 20.0f
+#define BOW_PINCH 0.8f            /* what a finger half down soaks up */
 
 /* The head of the state, before the two lines. */
 enum { S_WRITE, S_LOWPASS, S_NUTLAST, S_BRIDGELAST, S_HELD, S_SLIP, S_SINCE,
-       S_CENTS, S_POSITION, S_NUTLOWPASS, S_NOISE, S_SIZE, S_HEAD };
+       S_CENTS, S_POSITION, S_NUTLOWPASS, S_NOISE, S_SIZE, S_HZ, S_FADE,
+       S_OLDNUT, S_OLDBRIDGE, S_FARLAST, S_HEAD };
 
 /* Each line at its longest: the lowest note's period, made as long as
    the correction can. */
@@ -167,6 +187,11 @@ int module_init (thPlugin *plugin)
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_NOISE], "Rosin: a jitter in the friction");
     plugin->setArgRange(args[IN_NOISE], 0, 1);
+    args[IN_FINGER] = plugin->regArg("finger", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_FINGER],
+                       "How long a finger takes to stop the string at a new "
+                       "note, or to let it go; 0 takes the new length at once");
+    plugin->setArgUnits(args[IN_FINGER], "samples");
 
     args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_ARG], "The force on the bridge");
@@ -204,6 +229,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     thArg *in_speed = mod->getArg(node, args[IN_SPEED]);
     thArg *in_position = mod->getArg(node, args[IN_POSITION]);
     thArg *in_noise = mod->getArg(node, args[IN_NOISE]);
+    thArg *in_finger = mod->getArg(node, args[IN_FINGER]);
     thArg *inout_state = mod->getArg(node, args[INOUT_STATE]);
     float *out = mod->getArg(node, args[OUT_ARG])->allocate(windowlen);
     float *velocity = mod->getArg(node, args[OUT_VELOCITY])->allocate(windowlen);
@@ -222,13 +248,21 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     float cents = kept ? (*inout_state)[S_CENTS] : 0;
     float pos = kept ? (*inout_state)[S_POSITION] : -1;
     float nutLowpass = kept ? (*inout_state)[S_NUTLOWPASS] : 0;
+    float lastHz = kept ? (*inout_state)[S_HZ] : 0;
+    /* A finger going down or lifting: how far, 1 when none is, and the
+       lines' reads at the note before. */
+    float fade = kept ? (*inout_state)[S_FADE] : 1;
+    float oldNut = kept ? (*inout_state)[S_OLDNUT] : 0;
+    float oldBridge = kept ? (*inout_state)[S_OLDBRIDGE] : 0;
     thsLcg24 dice;
+    thsThiran far;
 
     if (kept)
     {
         toNut.last = (*inout_state)[S_NUTLAST];
         toBridge.last = (*inout_state)[S_BRIDGELAST];
         dice.state = (uint32_t)(*inout_state)[S_NOISE];
+        far.last = (*inout_state)[S_FARLAST];
     }
 
     float *state = inout_state->allocate(S_HEAD + 2 * size);
@@ -241,6 +275,27 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     float lastF = -1, lastPos = -1, lastCents = 0;
     float pole = 0, side = 1;
     double nutDelay = BOW_SIDE_LO_SAMPLES, bridgeDelay = BOW_SIDE_LO_SAMPLES;
+    /* The lines' reads that ring at f, its low-passes' pole p. */
+    auto tune = [&] (float f, float p, double &nutAt, double &bridgeAt)
+    {
+        /* The note the loop is tuned to, the correction on it. */
+        const double fc = f * exp2(-(double)cents / 1200);
+        const double period = rate / fc;
+        const double w = 2 * M_PI * fc / rate;
+        const double toward = fmin(fmax(pos * period, BOW_SIDE_LO_SAMPLES),
+                                   period - BOW_SIDE_LO_SAMPLES - 1);
+
+        bridgeAt = thsLoopDelay(fc, rate, period - toward);
+        nutAt = thsLoopDelay(fc, rate, thiranDelay(bridgeAt, w) +
+                                       2 * thsLowpassDelay(p, fc, rate));
+
+        return (float)(toward / period);
+    };
+    auto poleAt = [&] (float f)
+    {
+        return thsPole(clamp(BOW_CORNER_HZ, BOW_CORNER_NOTES * f,
+                             BOW_CORNER_NOTES_HI * f), rate);
+    };
 
     for (unsigned int i = 0; i < windowlen; i++)
     {
@@ -249,9 +304,10 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float sp = (*in_speed)[i];
         const float ps = (*in_position)[i];
         const float grain = (*in_noise)[i];
+        const float finger = (*in_finger)[i];
 
         if (!thIsFinite(hz) || !thIsFinite(fo) || !thIsFinite(sp) ||
-            !thIsFinite(ps) || !thIsFinite(grain))
+            !thIsFinite(ps) || !thIsFinite(grain) || !thIsFinite(finger))
         {
             out[i] = velocity[i] = 0;
             continue;
@@ -263,32 +319,51 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
         pos = pos < 0 ? to : thsFollow(pos, to, glide);
 
+        if (finger >= 1 && lastHz > 0 &&
+            fabsf(1200 * log2f(f / lastHz)) > BOW_STEP_CENTS)
+        {
+            double n, b;
+
+            tune(lastHz, poleAt(lastHz), n, b);
+            /* Kept as they are stored, so a window boundary changes
+               nothing. */
+            oldNut = (float)n;
+            oldBridge = (float)b;
+            far.last = toNut.last;
+            fade = 0;
+        }
+        lastHz = f;
+
         if (f != lastF || pos != lastPos || cents != lastCents)
         {
-            /* The note the loop is tuned to, the correction on it. */
-            const double fc = f * exp2(-(double)cents / 1200);
-            const double period = rate / fc;
-            const double w = 2 * M_PI * fc / rate;
-            const double toward = fmin(fmax(pos * period, BOW_SIDE_LO_SAMPLES),
-                                       period - BOW_SIDE_LO_SAMPLES - 1);
-
             if (f != lastF)
-                pole = thsPole(clamp(BOW_CORNER_HZ, BOW_CORNER_NOTES * f,
-                                     BOW_CORNER_NOTES_HI * f), rate);
+                pole = poleAt(f);
 
-            bridgeDelay = thsLoopDelay(fc, rate, period - toward);
-            nutDelay = thsLoopDelay(fc, rate, thiranDelay(bridgeDelay, w) +
-                                              2 * thsLowpassDelay(pole, fc, rate));
-            side = (float)(toward / period);
+            side = tune(f, pole, nutDelay, bridgeDelay);
             lastF = f;
             lastPos = pos;
             lastCents = cents;
         }
 
-        nutLowpass = thsLowpass(nutLowpass, toNut.read(nut, size, write, nutDelay), pole);
+        float reflected = toNut.read(nut, size, write, nutDelay);
+        double bridgeRead = bridgeDelay;
+
+        if (fade < 1)
+        {
+            const float old = far.read(nut, size, write, oldNut);
+            const float x = fade;
+
+            reflected = nutDelay < oldNut ? x * reflected + (1 - x) * (1 - x) * old
+                                           : (1 - x) * old + x * x * reflected;
+            reflected *= 1 - BOW_PINCH * 4 * x * (1 - x);
+            bridgeRead = oldBridge + (bridgeDelay - oldBridge) * x;
+            fade = finger >= 1 ? fminf(fade + 1 / finger, 1) : 1;
+        }
+
+        nutLowpass = thsLowpass(nutLowpass, reflected, pole);
 
         const float fromNut = -nutLowpass;
-        const float arriving = toBridge.read(bridge, size, write, bridgeDelay);
+        const float arriving = toBridge.read(bridge, size, write, bridgeRead);
 
         lowpass = thsLowpass(lowpass, arriving, pole);
 
@@ -368,6 +443,11 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     state[S_NUTLOWPASS] = nutLowpass;
     state[S_NOISE] = (float)dice.state;
     state[S_SIZE] = (float)size;
+    state[S_HZ] = lastHz;
+    state[S_FADE] = fade;
+    state[S_OLDNUT] = oldNut;
+    state[S_OLDBRIDGE] = oldBridge;
+    state[S_FARLAST] = far.last;
 
     return 0;
 }

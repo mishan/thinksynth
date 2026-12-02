@@ -2885,6 +2885,32 @@ static vector<NodeSpec> bowGraph (float freq, float force, float speed,
     return { stroke, bow };
 }
 
+/* bowGraph whose note steps from `lo' up to `hi' at `at' samples and back
+   down at twice that, a finger of `finger' samples stopping the string. */
+static vector<NodeSpec> slurGraph (float lo, float hi, double at, float finger,
+                                   float force, float speed, float attack = 0.2f)
+{
+    vector<NodeSpec> spec = bowGraph(0, force, speed, 0, 0, attack);
+    NodeSpec sq, f;
+
+    /* A square starts on its low half. */
+    sq.name = "sq";
+    sq.spelling = "osc/simple";
+    sq.values.push_back(Value{ "freq", (float)(TH_DEFAULT_SAMPLES / (2 * at)) });
+    sq.values.push_back(Value{ "amp", (hi - lo) / 2 });
+    sq.values.push_back(Value{ "waveform", 2 });
+    f.name = "f";
+    f.spelling = "math/add";
+    f.values.push_back(Value{ "in1", (lo + hi) / 2 });
+    f.wires.push_back(Wire{ "in0", "sq", "out" });
+    spec[1].values.erase(spec[1].values.begin());
+    spec[1].values.push_back(Value{ "finger", finger });
+    spec[1].wires.push_back(Wire{ "freq", "f", "out" });
+    spec.insert(spec.begin(), { sq, f });
+
+    return spec;
+}
+
 static void checkBow (const string &pluginPath)
 {
     const int R = TH_DEFAULT_SAMPLES;
@@ -3054,8 +3080,9 @@ static void checkBow (const string &pluginPath)
 
     /* Whatever it is asked -- force to ten times its range, the position and
        speed past their ends, either way, a stroke or a bow that starts at
-       speed, the force, position or note moved at audio rate -- finite and
-       bounded, over 200 seeded settings. */
+       speed, the force, position or note moved at audio rate, a finger of
+       up to 30 ms on every jump of the note -- finite and bounded, over 200
+       seeded settings. */
     {
         uint32_t lcg = 11;
         auto any = [&lcg] ()
@@ -3069,7 +3096,7 @@ static void checkBow (const string &pluginPath)
 
         for (int k = 0; k < 200; k++)
         {
-            float d[6];
+            float d[7];
 
             for (float &v : d)
                 v = any();
@@ -3077,6 +3104,8 @@ static void checkBow (const string &pluginPath)
             vector<NodeSpec> spec = bowGraph(10 * powf(600, d[0]), 10 * d[1] * d[1],
                                              -1.2f + 2.4f * d[2], -0.1f + 0.7f * d[3],
                                              1.2f * d[4], 0.3f * d[5]);
+
+            spec[1].values.push_back(Value{ "finger", 0.03f * R * d[6] });
 
             if (k % 3 == 1)
             {
@@ -3115,7 +3144,7 @@ static void checkBow (const string &pluginPath)
             }
         }
 
-        okOrFail(finite && worst < 4, "osc::bow: any force, speed, position and "
+        okOrFail(finite && worst < 4, "osc::bow: any force, speed, position, finger and "
                  "note finite and bounded", "peak " + num(worst) + " at " + said);
     }
 
@@ -3124,11 +3153,12 @@ static void checkBow (const string &pluginPath)
         const float nan = std::numeric_limits<float>::quiet_NaN();
         bool fine = true;
 
-        for (int which = 0; which < 4; which++)
+        for (int which = 0; which < 5; which++)
         {
             vector<NodeSpec> spec = bowGraph(440, force, speed);
             vector<float> got;
 
+            spec[1].values.push_back(Value{ "finger", 0.006f * R });
             spec[1].values[which].value = nan;
             fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
         }
@@ -3214,6 +3244,95 @@ static void checkBow (const string &pluginPath)
 
         windowsAgree(pluginPath, slide, "bow", "out", "osc::bow: a slide, one "
                      "sample at a time and five hundred agree", R);
+    }
+
+    /* Slurs: the note steps up a whole tone, a third, a fourth or a
+       semitone and back down, a finger of 6 ms stopping the string. The
+       bow is knocked out of slipping once a period -- by many more
+       periods than taking the new length at once knocks it -- and slips
+       once a period again within 20 of them, in tune within 5 cents. */
+    {
+        struct SlurRow { const char *name; float lo, hi; };
+        const SlurRow rows[] = {
+            { "a violin's whole tone", 440, 493.88f },
+            { "a viola's third", 196, 246.94f },
+            { "a cello's fourth", 98, 130.81f },
+            { "a bass's semitone", 55, 58.27f },
+        };
+        const int recapturePeriods = 20;
+        int knocked = 0, instant = 0;
+        string wrong;
+
+        for (const SlurRow &row : rows)
+        {
+            const float attack = fmaxf(0.2f, 40 / row.lo);
+            const double at = R * (attack + fmaxf(0.4f, 40 / row.lo));
+            /* The periods out of turn after the two steps, and the latest
+               one out of turn after either, counted from its step. */
+            auto steps = [&] (float finger, int &odd, int &last, string &tune)
+            {
+                vector<float> got, against;
+
+                if (!play(slurGraph(row.lo, row.hi, at, finger, force, speed, attack),
+                          (unsigned)(3 * at), got, &against))
+                    return false;
+
+                odd = last = 0;
+                for (int k = 0; k < 2; k++)
+                {
+                    const double f = k ? row.lo : row.hi, period = R / f;
+                    const size_t from = (size_t)((k + 1) * at);
+
+                    for (int p = 0; from + (p + 1) * period < (k + 2) * at; p++)
+                    {
+                        int slips = 0;
+                        size_t run = 0;
+
+                        for (size_t i = from + (size_t)(p * period); i < from + (size_t)((p + 1) * period); i++)
+                        {
+                            const bool sticks = fabs(against[i]) < 0.2f * speed;
+
+                            slips += sticks && run >= 2;
+                            run = sticks ? 0 : run + 1;
+                        }
+                        if (slips != 1)
+                        {
+                            odd++;
+                            last = std::max(last, p + 1);
+                        }
+                    }
+
+                    const size_t tail = (size_t)((k + 2) * at - 0.25 * R);
+                    const double rough = pitchOf(got, tail, R / 5, f / 1.2, f * 1.2);
+                    const double c = rough > 0 ? 1200 * log2(refinePitch(got, tail, R / 10, rough) / f) : 1e9;
+
+                    if (fabs(c) > 5)
+                        tune += " " + num(f) + " Hz " + num(c) + " cents;";
+                }
+                return true;
+            };
+            int odd, last, odd0, last0;
+            string tune;
+
+            if (!steps(0.006f * R, odd, last, tune) || !steps(0, odd0, last0, tune))
+                continue;
+
+            knocked += odd;
+            instant += odd0;
+            if (odd == 0 || last > recapturePeriods || !tune.empty())
+                wrong += string(" ") + row.name + ": " + num(odd) +
+                         " periods out of turn, the last " + num(last) + " on;" + tune;
+        }
+
+        okOrFail(wrong.empty() && knocked > 4 * instant, "osc::bow: a finger "
+                 "at a slur knocks the bow loose, and it slips once a period "
+                 "again within " + num(recapturePeriods) + " periods, in tune",
+                 wrong + " " + num(knocked) + " periods out of turn, " +
+                 num(instant) + " with no finger");
+
+        windowsAgree(pluginPath, slurGraph(220, 246.94f, 0.5 * R, 0.006f * R, force, speed),
+                     "bow", "out", "osc::bow: slurs, one sample at a time and five "
+                     "hundred agree", (unsigned)(1.5 * R));
     }
 
     windowsAgree(pluginPath, bowGraph(330, force, speed, 0.1f, 0.3f), "bow", "out",
