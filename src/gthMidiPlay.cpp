@@ -198,6 +198,21 @@ void gthMidiPlay::sustain (int c, int value)
     }
 }
 
+/* A channel-wide controller's 0..127 on the chanarg `chanarg' of every
+   engine channel the MIDI channel's notes go to, as the pedal goes. */
+void gthMidiPlay::toReach (int c, const char *chanarg, int value)
+{
+    std::vector<int> reach;
+
+    if (mpe_ >= 0)
+        reach.assign(1, mpe_);
+    else
+        routes_.reach(c, reach);
+
+    for (int e : reach)
+        synth_->setChanArg(e, new thArg(chanarg, (float)value));
+}
+
 void gthMidiPlay::play (unsigned char status, unsigned char data1,
                         unsigned char data2)
 {
@@ -241,9 +256,7 @@ void gthMidiPlay::play (unsigned char status, unsigned char data1,
             express(c, false, true, false);
         }
         else
-            synth_->setChanArg(mapChannel(c),
-                               new thArg(TH_CHANARG_PRESSURE,
-                                         (float)(data1 & 0x7f)));
+            toReach(c, TH_CHANARG_PRESSURE, data1 & 0x7f);
         break;
 
     case 0xb0:
@@ -282,6 +295,13 @@ void gthMidiPlay::play (unsigned char status, unsigned char data1,
                  synth_->getMidiControllerConnection(mapChannel(c), data1) ==
                      NULL)
             sustain(c, data2);
+        else if ((data1 == TH_MIDI_CC_MODWHEEL ||
+                  data1 == TH_MIDI_CC_EXPRESSION) &&
+                 synth_->getMidiControllerConnection(mapChannel(c), data1) ==
+                     NULL)
+            toReach(c, data1 == TH_MIDI_CC_MODWHEEL ? TH_CHANARG_MODWHEEL
+                                                    : TH_CHANARG_EXPRESSION,
+                    data2);
         else
             synth_->handleMidiController(mapChannel(c), data1, data2);
         break;

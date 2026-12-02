@@ -153,22 +153,27 @@ struct ControlRow
     const char *name;
     int         mpe;
     int         bound;      /* a MIDI Map binding of this controller, or -1 */
+    int         route;      /* the engine channel MIDI channel 1 is routed to, or -1 */
     const char *midi;
     int         chan;
     const char *want;
 };
 
 static const ControlRow CONTROL_ROWS[] = {
-    { "channel pressure is the channel's Pressure", -1, -1,
+    { "channel pressure is the channel's Pressure", -1, -1, -1,
       "90 3c 64  d0 40 00", 0, "Pressure=64 Expression=- ModWheel=-" },
-    { "CC 11 is its Expression and CC 1 its ModWheel", -1, -1,
+    { "CC 11 is its Expression and CC 1 its ModWheel", -1, -1, -1,
       "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=127 ModWheel=32" },
-    { "another channel's are its own", -1, -1,
+    { "another channel's are its own", -1, -1, -1,
       "b1 0b 7f  d1 40 00", 0, "Pressure=- Expression=- ModWheel=-" },
-    { "under MPE pressure is the note's aux0, not the channel's", 2, -1,
+    { "under MPE pressure is the note's aux0, not the channel's", 2, -1, -1,
       "92 3c 64  d2 40 00", 2, "Pressure=- Expression=- ModWheel=-" },
-    { "a MIDI Map binding of CC 11 takes it instead", -1, 11,
+    { "a MIDI Map binding of CC 11 takes it instead", -1, 11, -1,
       "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=- ModWheel=32" },
+    { "routed, they go where the MIDI channel's notes go", -1, -1, 2,
+      "b0 0b 7f  b0 01 20  d0 40 00", 2, "Pressure=64 Expression=127 ModWheel=32" },
+    { "...and not to the channel of its number", -1, -1, 2,
+      "b0 0b 7f  b0 01 20  d0 40 00", 0, "Pressure=- Expression=- ModWheel=-" },
 };
 
 /* Two ways to play one note on a bowed string patch, as MIDI bytes before
@@ -303,6 +308,8 @@ main (int argc, char *argv[])
         for (int c = 0; c < 3; c++)
             synth.loadTree(file.string(), c, 100);
         midi.setMpe(row.mpe);
+        if (row.route >= 0)
+            midi.routes().set(thMidiRoutes::MACHINE, { thMidiRoute{ 0, row.route } });
         if (row.bound >= 0)
         {
             link = new thMidiControllerConnection(0, 1,

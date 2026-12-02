@@ -1537,6 +1537,29 @@ try
               'let go where they went after the routes are gone: ' +
               JSON.stringify({ on, base, off, up: up.slice(-24) }));
 
+        /* Channel pressure, expression and the mod wheel follow a routed
+           MIDI channel as its pedal does: channel 2 layered onto 4 and 7,
+           channel 3 routed off, so it sends nowhere. */
+        await page.evaluate(() => window.solo.midiRoutes('machine', [
+            { midi: 2, engine: 4 }, { midi: 2, engine: 7 },
+            { midi: 3, engine: -1 }]));
+
+        const before = (await controls()).length;
+
+        await k2([0xd2, 50]);
+        await k2([0xb2, 11, 90]);
+        await k2([0xb2, 1, 30]);
+        await k2([0xd3, 60]);
+        await k2([0xb3, 11, 60]);
+
+        const sent = (await controls()).slice(before).replace(/^, /, '');
+
+        await page.evaluate(() => window.solo.midiRoutes('machine', []));
+        check(sent === 'Pressure 4:50, Pressure 7:50, Expression 4:90, ' +
+              'Expression 7:90, ModWheel 4:30, ModWheel 7:30',
+              'channel pressure, expression and the mod wheel go where a ' +
+              `routed MIDI channel's notes go, and nowhere for one routed off: ${sent}`);
+
         /* A key and a pedal held before a route names their channel: the
            key struck again is dropped, its off lets go of the one there
            is, and the pedal comes up on the key channel as well as where

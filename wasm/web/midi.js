@@ -205,11 +205,11 @@ export function midiToggle ({ button, status, onNoteOn, onNoteOff,
  * called once per key, `onPedal(value, targets)' for every sustain pedal
  * message but a let-up while another input's pedal is still down, and
  * `onChange(names)' with the connected inputs' names whenever one comes
- * or goes; `onControl(channel, controller, value)' for every other
- * controller below the mode messages, the channel 0..15, and
- * `onPressure(channel, value)' for channel pressure. `targets' is
+ * or goes; `onControl(channel, controller, value, targets)' for every
+ * other controller below the mode messages, the channel 0..15, and
+ * `onPressure(value, targets)' for channel pressure. `targets' is
  * null for the page's channel, or the engine channels `routes' sent the
- * note or the pedal to: a note's off goes where its on went, and a
+ * note, the pedal or the controller to: a note's off goes where its on went, and a
  * pedal's let-up where it went down as well.
  *
  * Resolves to { names, forget, close }. `forget' drops what every input
@@ -385,7 +385,9 @@ export async function openMidi ({ onNoteOn, onNoteOff, onPedal = () => {},
 
             if (data.length === 2 && (data[0] & 0xf0) === 0xd0)
             {
-                onPressure(data[0] & 0x0f, data[1] & 0x7f);
+                const channel = data[0] & 0x0f;
+
+                onPressure(data[1] & 0x7f, routes?.reach(channel) ?? null);
                 return;
             }
 
@@ -406,7 +408,8 @@ export async function openMidi ({ onNoteOn, onNoteOff, onPedal = () => {},
             else if (kind === 0xb0 && data1 === CC_SUSTAIN)
                 pedal(input.id, channel, data2);
             else if (kind === 0xb0 && data1 < CC_MODE)
-                onControl(channel, data1, data2);
+                onControl(channel, data1, data2,
+                          routes?.reach(channel) ?? null);
         };
     };
 

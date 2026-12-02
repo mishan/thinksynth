@@ -518,7 +518,8 @@ power.
 goes on the channel's `@Pressure`, and the expression pedal (CC 11) and
 the mod wheel (CC 1), unless MIDI Map binds them, on its `@Expression` and
 `@ModWheel`: each the controller's own 0…127, natively and on the solo
-page, as the sustain pedal's `SusPedal` is. A graph that wants one declares
+page, and on every channel the MIDI channel's routes send its notes to,
+as the sustain pedal's `SusPedal` is. A graph that wants one declares
 it, and declaring it at -1 lets the graph tell a controller that has not
 moved from one at 0: the bowed strings take the bow's speed from
 `@Expression` once it has moved, else `@ModWheel`, else the key's

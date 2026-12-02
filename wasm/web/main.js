@@ -762,7 +762,7 @@ function bendChannel (note)
 }
 
 /* A MIDI knob, onto each control it is mapped to. */
-function midiKnob (channel, controller, value)
+function midiKnob (channel, controller, value, targets)
 {
     const args = midiMap.control(channel, controller, value);
 
@@ -776,16 +776,20 @@ function midiKnob (channel, controller, value)
        chanargs of their names, as thSynth::handleMidiController puts
        them natively. */
     if (args.length === 0 && (controller === CC_MODWHEEL || controller === CC_EXPRESSION))
-        keyChanarg(controller === CC_MODWHEEL ? 'ModWheel' : 'Expression', value);
+        keyChanarg(controller === CC_MODWHEEL ? 'ModWheel' : 'Expression', value,
+                   targets);
 }
 
-/* `value', 0..127, on the chanarg `name' of the channel the keys play. */
-function keyChanarg (name, value)
+/* `value', 0..127, on the chanarg `name' of each engine channel in
+   `targets', where routes sent a MIDI channel's notes, or of the channel
+   the keys play when it is null. */
+function keyChanarg (name, value, targets)
 {
-    const channel = composing() ? keyChannel() : PATCH_CHANNEL;
+    const channels = targets ?? [composing() ? keyChannel() : PATCH_CHANNEL];
 
-    if (synth !== null && channel !== null)
-        synth.chanarg(channel, name, value);
+    for (const channel of channels)
+        if (synth !== null && channel !== null)
+            synth.chanarg(channel, name, value);
 }
 
 /* Whether what is playing is composed: a sequence and a piece are the
@@ -5092,7 +5096,7 @@ async function init ()
         onPedal: (value, targets) => targets === null
             ? pedal(value) : routedPedalTo(value, targets),
         onControl: midiKnob,
-        onPressure: (channel, value) => keyChanarg('Pressure', value),
+        onPressure: (value, targets) => keyChanarg('Pressure', value, targets),
     });
     midiMap = midiMapView({
         button: $('midilearn'), status: $('midilearnstatus'),

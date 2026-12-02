@@ -100,6 +100,7 @@ private:
     void strike (int midiChannel, int note, int velocity);
     void letGo (int midiChannel, int note);
     void sustain (int midiChannel, int value);
+    void toReach (int midiChannel, const char *chanarg, int value);
     float bendOf (int midiChannel) const;
     void express (int midiChannel, bool bend, bool pressure, bool timbre);
 };
