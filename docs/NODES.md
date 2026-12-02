@@ -1274,6 +1274,21 @@ Band-limited oscillator (PolyBLEP saw, pulse, triangle)
 | `edge` | out | On the sample the cycle wraps, how far past it the wrap falls, 0 to 1; 0 elsewhere. A slave's `reset' |  | 0 to 1 | samples |  |
 | `state` | state |  |  |  |  |  |
 
+### osc::bow
+
+Bow (a bowed string: violin, viola, cello, bass)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `freq` | in | The note |  |  | Hz |  |
+| `force` | in | The bow's weight on the string, against what its position allows: past about 1.3 it crunches; under about 0.1 (0.5 near the bridge) it slips more than once a period; under 0.02 it is silent |  | 0 to 4 |  |  |
+| `speed` | in | The bow's speed, the dynamic; under 0 an up-bow |  | -1 to 1 |  |  |
+| `position` | in | Where the bow is, as a share of the string from the bridge: under 0.05 sul ponticello, over 0.2 sul tasto | 0.12 | 0.02 to 0.5 |  |  |
+| `noise` | in | Rosin: a jitter in the friction |  | 0 to 1 |  |  |
+| `out` | out | The force on the bridge |  | -1 to 1 | full scale |  |
+| `velocity` | out | The string's velocity under the bow: `speed' while it sticks |  |  |  |  |
+| `state` | state |  |  |  |  |  |
+
 ### osc::buzzer
 
 Buzzer oscillator

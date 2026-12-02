@@ -2812,6 +2812,365 @@ static void checkLip (const string &pluginPath)
                  6000);
 }
 
+/* osc::bow at `freq', `force' and `position', its speed rising to `speed'
+   over `attack' seconds as a player's bow does from the string. */
+static vector<NodeSpec> bowGraph (float freq, float force, float speed,
+                                  float position = 0, float noise = 0,
+                                  float attack = 0.2f, int rate = TH_DEFAULT_SAMPLES)
+{
+    NodeSpec stroke, bow;
+
+    stroke.name = "stroke";
+    stroke.spelling = "env/ad";
+    stroke.values.push_back(Value{ "a", attack * rate });
+    stroke.values.push_back(Value{ "d", 100.0f * rate });
+    stroke.values.push_back(Value{ "p", speed });
+    bow.name = "bow";
+    bow.spelling = "osc/bow";
+    bow.values.push_back(Value{ "freq", freq });
+    bow.values.push_back(Value{ "force", force });
+    bow.values.push_back(Value{ "position", position });
+    bow.values.push_back(Value{ "noise", noise });
+    bow.wires.push_back(Wire{ "speed", "stroke", "out" });
+
+    return { stroke, bow };
+}
+
+static void checkBow (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    const float force = 0.6f, speed = 0.5f;
+    /* `against', if asked, is the string's velocity under the bow less
+       the bow's: 0 while it sticks. */
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n, vector<float> &got,
+                     vector<float> *against = NULL, int rate = TH_DEFAULT_SAMPLES)
+    {
+        vector<Watch> watch = { Watch{ "bow", "out" }, Watch{ "bow", "velocity" },
+                                Watch{ "stroke", "out" } };
+        vector< vector<float> > out;
+        string why;
+
+        if (!render(pluginPath, spec, watch, 256, n, out, why, rate))
+        {
+            fail("osc::bow renders", why);
+            return false;
+        }
+
+        got = out[0];
+        if (against)
+        {
+            against->resize(n);
+            for (size_t i = 0; i < n; i++)
+                (*against)[i] = out[1][i] - out[2][i];
+        }
+        return true;
+    };
+    auto cents = [&] (float freq, int rate)
+    {
+        vector<float> got;
+
+        if (!play(bowGraph(freq, force, speed, 0, 0, 0.2f, rate), (unsigned)rate,
+                  got, NULL, rate))
+            return 1e9;
+
+        const double rough = pitchOf(got, (size_t)rate * 2 / 5, (size_t)rate / 5,
+                                     freq / 1.4, freq * 1.4, rate);
+        const double f = rough > 0 ? refinePitch(got, (size_t)rate * 2 / 5,
+                                                 (size_t)(20 * rate / rough), rough, rate)
+                                   : 0;
+
+        return f > 0 ? 1200 * log2(f / freq) : 1e9;
+    };
+
+    /* In tune from a bass's E1 to a violin's E7, every quarter tone, at
+       44.1 and 96 kHz. A release that fell on whole samples would lock
+       the period to a whole number of them: in tune where it nearly is
+       one, tens of cents off between, so a coarser grid can miss it. */
+    for (int rate : { R, 96000 })
+    {
+        double worst = 0;
+        string said;
+
+        for (int quarter = 56; quarter <= 200; quarter++)
+        {
+            const float f = (float)(440 * pow(2.0, (quarter / 2.0 - 69) / 12.0));
+            const double c = cents(f, rate);
+
+            if (fabs(c) > worst)
+            {
+                worst = fabs(c);
+                said = num(f) + " Hz: " + num(c) + " cents";
+            }
+        }
+
+        okOrFail(worst < 5, "osc::bow: in tune within 5 cents at " + num(rate) +
+                 " Hz", said);
+    }
+
+    /* Helmholtz motion: from 20 periods after the stroke is up to speed --
+       over 0.2 s or 40 periods, a low string wanting a slower stroke --
+       the string under the bow slips once in at least nine periods of ten,
+       a slip being a run of two samples moving against the bow by a fifth
+       of its speed, and sticks for 1 - position of the time within a
+       tenth; and the bridge has a sawtooth's harmonics, 2 to 5 within
+       3 dB of 1 / n. */
+    {
+        string wrong;
+
+        for (float f : { 41.2f, 98.0f, 220.0f, 440.0f, 1319.0f })
+            for (float pos : { 0.08f, 0.12f, 0.2f })
+            {
+                vector<float> got, against;
+                const float attack = fmaxf(0.2f, 40 / f);
+                const unsigned n = (unsigned)(R * (attack + fmaxf(0.8f, 60 / f)));
+
+                if (!play(bowGraph(f, force, speed, pos, 0, attack), n, got, &against))
+                    continue;
+
+                const double period = R / f;
+                const size_t from = (size_t)(attack * R + 20 * period);
+                double once = 0, periods = 0, stuck = 0, counted = 0;
+
+                for (int k = 0; from + (k + 1) * period < (double)n; k++)
+                {
+                    int slips = 0;
+                    size_t run = 0;
+
+                    for (size_t i = from + (size_t)(k * period); i < from + (size_t)((k + 1) * period); i++)
+                    {
+                        const bool sticks = fabs(against[i]) < 0.2f * speed;
+
+                        slips += sticks && run >= 2;
+                        run = sticks ? 0 : run + 1;
+                        stuck += sticks;
+                        counted++;
+                    }
+
+                    once += slips == 1;
+                    periods++;
+                }
+
+                const double share = counted > 0 ? stuck / counted / (1 - pos) : 0;
+
+                if (!(once >= 0.9 * periods && fabs(share - 1) < 0.1))
+                    wrong += " " + num(f) + " Hz at " + num(pos) + ": once in " +
+                             num(once) + " of " + num(periods) + " periods, sticking " +
+                             num(share) + " of 1 - position;";
+            }
+
+        okOrFail(wrong.empty(), "osc::bow: the string sticks and slips once a "
+                 "period, sticking 1 - position of it", wrong);
+
+        vector<float> got;
+
+        if (play(bowGraph(220, force, speed), R, got))
+        {
+            string off;
+
+            for (int n = 2; n <= 5; n++)
+            {
+                const double d = dB(hannBin(got, R / 2, R / 4, 220.0 * n) /
+                                    hannBin(got, R / 2, R / 4, 220)) + dB(n);
+
+                if (fabs(d) > 3)
+                    off += " harmonic " + num(n) + " " + num(d) + " dB;";
+            }
+
+            okOrFail(off.empty(), "osc::bow: a sawtooth on the bridge, harmonics 2 "
+                     "to 5 within 3 dB of 1 / n", off);
+        }
+    }
+
+    /* Under its least force the bow slides and the string is silent; over
+       it, it sounds; at each position. */
+    {
+        string wrong;
+
+        for (float pos : { 0.05f, 0.12f, 0.25f })
+        {
+            vector<float> under, over;
+
+            if (!play(bowGraph(220, 0.005f, speed, pos), R, under) ||
+                !play(bowGraph(220, force, speed, pos), R, over))
+                continue;
+
+            if (!(rms(under, R / 2) < 1e-4 && rms(over, R / 2) > 0.05))
+                wrong += " position " + num(pos) + ": under " + num(rms(under, R / 2)) +
+                         ", over " + num(rms(over, R / 2)) + ";";
+        }
+
+        okOrFail(wrong.empty(), "osc::bow: silent under its least force, sounding "
+                 "over it", wrong);
+    }
+
+    /* Whatever it is asked -- force to ten times its range, the position and
+       speed past their ends, either way, a stroke or a bow that starts at
+       speed, the force, position or note moved at audio rate -- finite and
+       bounded, over 200 seeded settings. */
+    {
+        uint32_t lcg = 11;
+        auto any = [&lcg] ()
+        {
+            lcg = lcg * 1664525u + 1013904223u;
+            return (float)(lcg >> 8) / (float)(1u << 24);
+        };
+        double worst = 0;
+        bool finite = true;
+        string said;
+
+        for (int k = 0; k < 200; k++)
+        {
+            float d[6];
+
+            for (float &v : d)
+                v = any();
+
+            vector<NodeSpec> spec = bowGraph(10 * powf(600, d[0]), 10 * d[1] * d[1],
+                                             -1.2f + 2.4f * d[2], -0.1f + 0.7f * d[3],
+                                             1.2f * d[4], 0.3f * d[5]);
+
+            if (k % 3 == 1)
+            {
+                spec[1].wires.clear();
+                spec[1].values.push_back(Value{ "speed", -1.2f + 2.4f * d[2] });
+            }
+            else
+                spec[0].values[2].value = fabsf(spec[0].values[2].value);
+            if (k % 3 == 0)
+            {
+                const Value moved[] = { { "force", 2 }, { "position", 0.3f }, { "freq", 300 } };
+                const Value &m = moved[k / 3 % 3];
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values.push_back(Value{ "freq", 20 + 2000 * any() });
+                lfo.values.push_back(Value{ "amp", m.value });
+                for (size_t v = 0; v < spec[1].values.size(); v++)
+                    if (!strcmp(spec[1].values[v].arg, m.arg))
+                        spec[1].values.erase(spec[1].values.begin() + v);
+                spec[1].wires.push_back(Wire{ m.arg, "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+
+            vector<float> got;
+
+            if (!play(spec, R / 4, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            if (peak(got, 0) > worst)
+            {
+                worst = peak(got, 0);
+                said = "setting " + num(k);
+            }
+        }
+
+        okOrFail(finite && worst < 4, "osc::bow: any force, speed, position and "
+                 "note finite and bounded", "peak " + num(worst) + " at " + said);
+    }
+
+    /* Nothing that is not a number gets out. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        bool fine = true;
+
+        for (int which = 0; which < 4; which++)
+        {
+            vector<NodeSpec> spec = bowGraph(440, force, speed);
+            vector<float> got;
+
+            spec[1].values[which].value = nan;
+            fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        }
+
+        vector<NodeSpec> spec = bowGraph(440, force, speed);
+        vector<float> got;
+
+        spec[0].values[2].value = nan;
+        fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+
+        okOrFail(fine, "osc::bow: a NaN in any input, silence", "");
+    }
+
+    /* A slide up an octave over a second and a half: the pitch rises every
+       25 ms frame, each frame's rise within 3 cents of its neighbors' -- a
+       read that moved in whole samples steps it by several -- and the level
+       holds. A bound on the step from sample to sample says nothing here:
+       the largest is the sawtooth's own, and a click half its size hides
+       under it. */
+    {
+        vector<NodeSpec> slide = bowGraph(0, force, speed);
+        NodeSpec ramp, base;
+
+        ramp.name = "ramp";
+        ramp.spelling = "env/ad";
+        ramp.values.push_back(Value{ "a", 1.5f * R });
+        ramp.values.push_back(Value{ "d", 10.0f * R });
+        ramp.values.push_back(Value{ "p", 1 });
+        base.name = "base";
+        base.spelling = "math/add";
+        base.values.push_back(Value{ "in1", 1 });
+        base.wires.push_back(Wire{ "in0", "ramp", "out" });
+
+        NodeSpec hz;
+
+        hz.name = "hz";
+        hz.spelling = "math/mul";
+        hz.values.push_back(Value{ "in1", 220 });
+        hz.wires.push_back(Wire{ "in0", "base", "out" });
+        slide[1].values.erase(slide[1].values.begin());
+        slide[1].wires.push_back(Wire{ "freq", "hz", "out" });
+        slide.insert(slide.begin(), { ramp, base, hz });
+
+        vector<float> got;
+
+        if (play(slide, R * 3 / 2, got))
+        {
+            bool rising = true, level = true;
+            double last = 0;
+            const size_t hop = R / 40, from = R / 2;
+            vector<double> rise;
+
+            for (size_t at = from; at + hop * 2 < (size_t)(R * 3 / 2); at += hop)
+            {
+                const double near = 220 * (1 + (double)at / (1.5 * R));
+                const double rough = pitchOf(got, at, hop, near / 1.4, near * 1.4);
+                const double f = rough > 0 ? refinePitch(got, at, hop / 2, rough) : 0;
+
+                rising = rising && f > last;
+                if (last > 0)
+                    rise.push_back(1200 * log2(f / last));
+                last = f;
+
+                double e = 0;
+
+                for (size_t i = at; i < at + hop; i++)
+                    e += (double)got[i] * got[i];
+
+                level = level && sqrt(e / hop) > 0.5 * rms(got, from);
+            }
+
+            double jerk = 0;
+
+            for (size_t k = 1; k + 1 < rise.size(); k++)
+                jerk = fmax(jerk, fabs(rise[k] - (rise[k - 1] + rise[k + 1]) / 2));
+
+            okOrFail(rising && level && jerk < 3, "osc::bow: a slide rises "
+                     "smoothly and the level holds",
+                     string(rising ? "" : "the pitch falls; ") +
+                     (level ? "" : "the level dips; ") + "a frame's rise " + num(jerk) +
+                     " cents off its neighbors'");
+        }
+
+        windowsAgree(pluginPath, slide, "bow", "out", "osc::bow: a slide, one "
+                     "sample at a time and five hundred agree", R);
+    }
+
+    windowsAgree(pluginPath, bowGraph(330, force, speed, 0.1f, 0.3f), "bow", "out",
+                 "osc::bow: one sample at a time and five hundred agree", 6000);
+}
+
 static double meanOf (const vector<float> &v, size_t from);
 
 /* dist::fold after a sine: `drive', `symmetry', and the sine's `freq'
@@ -15655,6 +16014,7 @@ int main (int argc, char **argv)
     checkReed(pluginPath);
     checkJet(pluginPath);
     checkLip(pluginPath);
+    checkBow(pluginPath);
     checkFold(pluginPath);
     checkLpg(pluginPath);
     checkAdLoop(pluginPath);

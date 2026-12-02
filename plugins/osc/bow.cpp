@@ -1,0 +1,373 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+
+/* A bowed string: a violin's, a viola's, a cello's, a bass's.
+ *
+ * A digital waveguide after McIntyre, Schumacher and Woodhouse (1983) and
+ * Smith's Physical Audio Signal Processing. The bow divides the string in
+ * two, `position' of it toward the bridge; each side is one line, the
+ * wave's trip from the bow to its end and back. The nut and the bridge
+ * each reflect through a one-pole low-pass, the bridge a little less --
+ * the nut stands for the finger stopping the string, no rigid end either,
+ * and a lossless one left ripples that shook the bow loose:
+ *
+ *     fromNut    = -lowpass(nut.out)   fromBridge = -BOW_LOSS lowpass(bridge.out)
+ *     dv         = speed - (fromNut + fromBridge)
+ *     nut       <- fromBridge + u(dv)  bridge    <- fromNut + u(dv)
+ *     out        = bridge.out          the wave that pushes on the bridge
+ *
+ * THE FRICTION. While the bow can hold the string, |dv| within what the
+ * force can take, the string moves with it and u = dv. Past that it slips,
+ * and the friction falls hyperbolically with the slip's speed, from 1 to
+ * BOW_MU_SLIP of the force; u is that friction, solved for where the
+ * curve and the string's own impedance meet. Once each period the
+ * Helmholtz corner comes round, the bow lets go, and it catches again.
+ *
+ * THE FORCE is against the window a string has, which narrows toward the
+ * bridge: Schelleng's upper limit goes as 1 / position, so the force the
+ * bow can take is `force' times BOW_CAPTURE / position, and past about
+ * 1.3 it crunches at any position. The lower limit goes as 1 / position^2,
+ * so it is higher near the bridge: at 0.12 about 0.1, at 0.05 about 0.5.
+ * Under it the bow slips more than once a period, glassier; under about
+ * 0.02 the string slides under the bow and is silent. With the bow at a
+ * simple fraction of the string, a quarter or a fifth, it may settle into
+ * slipping twice a period instead.
+ *
+ * BETWEEN SAMPLES. A slip starts on the sample the corner crosses the
+ * hold, so the period would lock to a whole number of samples, tens of
+ * cents off near the top of a violin. On the sample it lets go or
+ * catches, u is the mix of the two it is between, each for the share of
+ * the sample it held -- where |dv| crossed the hold, found on the line
+ * between its last two values.
+ *
+ * TUNING. The lines are the period long, less the low-passes' phase
+ * delay there, read through a Thiran each, so a glide or a moving bow
+ * slides. Where the bow lets go then depends on the force, the position
+ * and how round the corner is, which moves the pitch by cents, sharp or
+ * flat; so it listens, as a player does: the time from one release to
+ * the next, when it is within BOW_EAR_SPAN_PERIODS of a period, moves a
+ * correction a share BOW_EAR of the way to the note, by at most a quarter
+ * of a sample a period so a low string does not jump. Between releases --
+ * slipping more than once a period, or not sounding -- it holds.
+ *
+ * The low-passes are at BOW_CORNER_HZ, held between BOW_CORNER_NOTES and
+ * BOW_CORNER_NOTES_HI times the note: a high string's corner some samples
+ * wide, which also keeps the release from locking, and a low one's round
+ * enough that its ripples do not shake the bow loose.
+ *
+ * A low string wants a slower stroke: the speed rising over about 40
+ * periods, where a violin's 0.2 s is 20 periods at G3 and 8 at a bass's
+ * E1, too sudden to catch once a period.
+ */
+
+#include <math.h>
+#include <stdint.h>
+
+#include "think.h"
+#include "thSignal.h"
+
+static const char desc[] = "Bow (a bowed string: violin, viola, cello, bass)";
+thPlugin::State    mystate = thPlugin::ACTIVE;
+
+enum { IN_FREQ, IN_FORCE, IN_SPEED, IN_POSITION, IN_NOISE, OUT_ARG,
+       OUT_VELOCITY, INOUT_STATE };
+
+std::atomic<int> args[INOUT_STATE + 1];
+
+#define BOW_FREQ_LO_HZ 20.0f
+#define BOW_LOSS 0.97f            /* the bridge's reflection at DC */
+#define BOW_CORNER_HZ 2000.0f
+#define BOW_CORNER_NOTES 5.0f
+#define BOW_CORNER_NOTES_HI 20.0f
+#define BOW_CAPTURE 0.4f          /* the hold at force 1, times position */
+#define BOW_MU_SLIP 0.3f          /* the friction slipping fast, of sticking */
+#define BOW_V0 0.05f              /* the slip speed that halves the fall */
+#define BOW_POSITION 0.12f
+#define BOW_POSITION_LO 0.02f
+#define BOW_POSITION_HI 0.5f
+/* How fast the bow moves along the string: a position wired at audio
+   rate would otherwise drag the lines' split back and forth faster than
+   any bow, and the waves on them grow. */
+#define BOW_POSITION_SLEW_MS 10.0f
+#define BOW_FORCE_HI 4.0f
+/* The shortest side, in samples: a Thiran read before its write wants
+   1.5, and the low-pass half a sample on the bridge's side. */
+#define BOW_SIDE_LO_SAMPLES 2.0
+#define BOW_EAR 0.3f
+#define BOW_EAR_SPAN_PERIODS 0.03f
+#define BOW_EAR_MOST_CENTS 50.0f
+#define BOW_OUT 1.5f
+
+/* The head of the state, before the two lines. */
+enum { S_WRITE, S_LOWPASS, S_NUTLAST, S_BRIDGELAST, S_HELD, S_SLIP, S_SINCE,
+       S_CENTS, S_POSITION, S_NUTLOWPASS, S_NOISE, S_SIZE, S_HEAD };
+
+/* Each line at its longest: the lowest note's period, made as long as
+   the correction can. */
+static unsigned lineSize (unsigned int samples)
+{
+    return (unsigned)((float)samples / BOW_FREQ_LO_HZ * 1.03f) + 8;
+}
+
+void module_prepare (thNode *node, thSynthTree *mod, unsigned int samples,
+                     int voice)
+{
+    if (voice)
+        mod->getArg(node, args[INOUT_STATE])->reserve(S_HEAD + 2 * lineSize(samples));
+}
+
+void module_cleanup (thPlugin *plugin)
+{
+    (void)plugin;
+}
+
+int module_init (thPlugin *plugin)
+{
+    plugin->setDesc(desc);
+    plugin->setState(mystate);
+
+    args[IN_FREQ] = plugin->regArg("freq", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_FREQ], "The note");
+    plugin->setArgUnits(args[IN_FREQ], "Hz");
+    args[IN_FORCE] = plugin->regArg("force", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_FORCE],
+                       "The bow's weight on the string, against what its "
+                       "position allows: past about 1.3 it crunches; under "
+                       "about 0.1 (0.5 near the bridge) it slips more than once "
+                       "a period; under 0.02 it is silent");
+    plugin->setArgRange(args[IN_FORCE], 0, BOW_FORCE_HI);
+    plugin->setArgSmooth(args[IN_FORCE], TH_SMOOTH_MS);
+    args[IN_SPEED] = plugin->regArg("speed", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_SPEED],
+                       "The bow's speed, the dynamic; under 0 an up-bow");
+    plugin->setArgRange(args[IN_SPEED], -1, 1);
+    plugin->setArgSmooth(args[IN_SPEED], TH_SMOOTH_MS);
+    args[IN_POSITION] = plugin->regArg("position", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_POSITION],
+                       "Where the bow is, as a share of the string from the "
+                       "bridge: under 0.05 sul ponticello, over 0.2 sul tasto");
+    plugin->setArgRange(args[IN_POSITION], BOW_POSITION_LO, BOW_POSITION_HI);
+    plugin->setArgDefault(args[IN_POSITION], BOW_POSITION);
+    args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_NOISE], "Rosin: a jitter in the friction");
+    plugin->setArgRange(args[IN_NOISE], 0, 1);
+
+    args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
+    plugin->setArgDesc(args[OUT_ARG], "The force on the bridge");
+    plugin->setArgRange(args[OUT_ARG], TH_MIN, TH_MAX);
+    plugin->setArgUnits(args[OUT_ARG], "full scale");
+    args[OUT_VELOCITY] = plugin->regArg("velocity", thPlugin::ARG_OUT);
+    plugin->setArgDesc(args[OUT_VELOCITY],
+                       "The string's velocity under the bow: `speed' while it "
+                       "sticks");
+
+    /* The head (S_*), then the nut's line and the bridge's, S_SIZE each. */
+    args[INOUT_STATE] = plugin->regArg("state", thPlugin::ARG_STATE);
+
+    return 0;
+}
+
+static float clamp (float x, float lo, float hi)
+{
+    return x > lo ? (x < hi ? x : hi) : lo;     /* NaN to lo */
+}
+
+/* The phase delay at w of a thsThiran read at `delay'. */
+static double thiranDelay (double delay, double w)
+{
+    const double whole = floor(delay - 0.5);
+
+    return whole + 2 * atan((delay - whole) * tan(w / 2)) / w;
+}
+
+int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
+                     unsigned int samples)
+{
+    thArg *in_freq = mod->getArg(node, args[IN_FREQ]);
+    thArg *in_force = mod->getArg(node, args[IN_FORCE]);
+    thArg *in_speed = mod->getArg(node, args[IN_SPEED]);
+    thArg *in_position = mod->getArg(node, args[IN_POSITION]);
+    thArg *in_noise = mod->getArg(node, args[IN_NOISE]);
+    thArg *inout_state = mod->getArg(node, args[INOUT_STATE]);
+    float *out = mod->getArg(node, args[OUT_ARG])->allocate(windowlen);
+    float *velocity = mod->getArg(node, args[OUT_VELOCITY])->allocate(windowlen);
+
+    const float rate = (float)samples;
+    const unsigned size = lineSize(samples);
+    const bool kept = inout_state->len() == S_HEAD + 2 * size &&
+                      (unsigned)(*inout_state)[S_SIZE] == size;
+
+    unsigned write = kept ? (unsigned)(*inout_state)[S_WRITE] : 0;
+    float lowpass = kept ? (*inout_state)[S_LOWPASS] : 0;
+    thsThiran toNut, toBridge;
+    bool held = kept ? (*inout_state)[S_HELD] != 0 : true;
+    float lastSlip = kept ? (*inout_state)[S_SLIP] : 0;
+    float since = kept ? (*inout_state)[S_SINCE] : 0;
+    float cents = kept ? (*inout_state)[S_CENTS] : 0;
+    float pos = kept ? (*inout_state)[S_POSITION] : -1;
+    float nutLowpass = kept ? (*inout_state)[S_NUTLOWPASS] : 0;
+    thsLcg24 dice;
+
+    if (kept)
+    {
+        toNut.last = (*inout_state)[S_NUTLAST];
+        toBridge.last = (*inout_state)[S_BRIDGELAST];
+        dice.state = (uint32_t)(*inout_state)[S_NOISE];
+    }
+
+    float *state = inout_state->allocate(S_HEAD + 2 * size);
+    float *nut = state + S_HEAD;
+    float *bridge = nut + size;
+
+    const float glide = 1 - expf(-1000 / (BOW_POSITION_SLEW_MS * rate));
+    /* The lines' reads and the low-passes, worked out again only when the
+       note, the position or the correction moves. */
+    float lastF = -1, lastPos = -1, lastCents = 0;
+    float pole = 0, side = 1;
+    double nutDelay = BOW_SIDE_LO_SAMPLES, bridgeDelay = BOW_SIDE_LO_SAMPLES;
+
+    for (unsigned int i = 0; i < windowlen; i++)
+    {
+        const float hz = (*in_freq)[i];
+        const float fo = (*in_force)[i];
+        const float sp = (*in_speed)[i];
+        const float ps = (*in_position)[i];
+        const float grain = (*in_noise)[i];
+
+        if (!thIsFinite(hz) || !thIsFinite(fo) || !thIsFinite(sp) ||
+            !thIsFinite(ps) || !thIsFinite(grain))
+        {
+            out[i] = velocity[i] = 0;
+            continue;
+        }
+
+        const float f = clamp(hz, BOW_FREQ_LO_HZ, rate / 8);
+        const float to = ps == 0 ? BOW_POSITION
+                                 : clamp(ps, BOW_POSITION_LO, BOW_POSITION_HI);
+
+        pos = pos < 0 ? to : thsFollow(pos, to, glide);
+
+        if (f != lastF || pos != lastPos || cents != lastCents)
+        {
+            /* The note the loop is tuned to, the correction on it. */
+            const double fc = f * exp2(-(double)cents / 1200);
+            const double period = rate / fc;
+            const double w = 2 * M_PI * fc / rate;
+            const double toward = fmin(fmax(pos * period, BOW_SIDE_LO_SAMPLES),
+                                       period - BOW_SIDE_LO_SAMPLES - 1);
+
+            if (f != lastF)
+                pole = thsPole(clamp(BOW_CORNER_HZ, BOW_CORNER_NOTES * f,
+                                     BOW_CORNER_NOTES_HI * f), rate);
+
+            bridgeDelay = thsLoopDelay(fc, rate, period - toward);
+            nutDelay = thsLoopDelay(fc, rate, thiranDelay(bridgeDelay, w) +
+                                              2 * thsLowpassDelay(pole, fc, rate));
+            side = (float)(toward / period);
+            lastF = f;
+            lastPos = pos;
+            lastCents = cents;
+        }
+
+        nutLowpass = thsLowpass(nutLowpass, toNut.read(nut, size, write, nutDelay), pole);
+
+        const float fromNut = -nutLowpass;
+        const float arriving = toBridge.read(bridge, size, write, bridgeDelay);
+
+        lowpass = thsLowpass(lowpass, arriving, pole);
+
+        const float fromBridge = -BOW_LOSS * lowpass;
+        const float v = clamp(sp, -1, 1);
+        const float dv = v - (fromNut + fromBridge);
+        const float rough = 1 + clamp(grain, 0, 1) * dice.white();
+        const float hold = clamp(fo, 0, BOW_FORCE_HI) * BOW_CAPTURE / side * rough;
+        const float slip = fabsf(dv);
+        const float sign = dv < 0 ? -1.0f : 1.0f;
+
+        /* The friction slipping at |dv|, past the hold: the slip s solves
+           |dv| - s = hold (mu + (1 - mu) v0 / (v0 + s)). */
+        auto slipping = [&] (float at)
+        {
+            at = fmaxf(at, hold);
+
+            const float b = at - BOW_V0 - hold * BOW_MU_SLIP;
+            const float s = (b + sqrtf(fmaxf(0, b * b + 4 * BOW_V0 * (at - hold)))) / 2;
+
+            return sign * (at - s);
+        };
+
+        const bool holds = slip <= hold;
+        float u = holds ? dv : slipping(slip);
+
+        if (holds != held && slip != lastSlip)
+        {
+            /* The share of this sample since |dv| crossed the hold; the
+               hold moves with the rosin, so it may not lie between them. */
+            const float t = clamp(holds ? (hold - slip) / (lastSlip - slip)
+                                        : (slip - hold) / (slip - lastSlip), 0, 1);
+            const float other = holds ? slipping(slip) : dv;
+
+            u = t * u + (1 - t) * other;
+
+            if (!holds)
+            {
+                /* A release: the time since the last one, in periods. */
+                const float step = f / rate;
+                const float apart = since + step * (1 - t);
+
+                since = step * (t - 1);
+
+                if (fabsf(apart - 1) < BOW_EAR_SPAN_PERIODS)
+                {
+                    const float quarterSample = 1731.234f * 0.25f * f / rate;
+                    const float move = clamp(-BOW_EAR * 1200 * log2f(apart),
+                                             -quarterSample, quarterSample);
+
+                    cents = clamp(cents + move, -BOW_EAR_MOST_CENTS, BOW_EAR_MOST_CENTS);
+                }
+            }
+        }
+
+        held = holds;
+        lastSlip = slip;
+        since = fminf(since + f / rate, 2);
+
+        nut[write] = thsFlush(fromBridge + u);
+        bridge[write] = thsFlush(fromNut + u);
+        write = write + 1 < size ? write + 1 : 0;
+
+        out[i] = TH_MAX * BOW_OUT * side * arriving;
+        velocity[i] = fromNut + fromBridge + u;
+    }
+
+    state[S_WRITE] = (float)write;
+    state[S_LOWPASS] = lowpass;
+    state[S_NUTLAST] = toNut.last;
+    state[S_BRIDGELAST] = toBridge.last;
+    state[S_HELD] = held ? 1.0f : 0.0f;
+    state[S_SLIP] = lastSlip;
+    state[S_SINCE] = since;
+    state[S_CENTS] = cents;
+    state[S_POSITION] = pos;
+    state[S_NUTLOWPASS] = nutLowpass;
+    state[S_NOISE] = (float)dice.state;
+    state[S_SIZE] = (float)size;
+
+    return 0;
+}
