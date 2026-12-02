@@ -68,6 +68,7 @@ import { SECONDS, firstDifference, instruments, pieces, referenceAsync }
     from './piececheck.mjs';
 import { renderDirect } from './render.mjs';
 import { serve } from './serve.mjs';
+import { librariesOf } from './uses.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -102,9 +103,9 @@ const EVENTS = [
     { on: false, frame: 70000, note: 60 },
 ];
 
-async function inBrowser (page, text)
+async function inBrowser (page, text, libraries)
 {
-    return page.evaluate(async ({ text, frames, rate, events }) =>
+    return page.evaluate(async ({ text, libraries, frames, rate, events }) =>
     {
         const { createSynth } = await import('./host.js');
         const ctx = new OfflineAudioContext({ numberOfChannels: 2,
@@ -115,6 +116,9 @@ async function inBrowser (page, text)
                                                onLog: (s) => logs.push(s) });
 
         synth.node.connect(ctx.destination);
+
+        for (const [name, t] of Object.entries(libraries))
+            synth.instrument(name, t);
 
         const ok = await synth.load(text);
 
@@ -139,7 +143,7 @@ async function inBrowser (page, text)
         }
 
         return { ok, logs, out, windowlen: synth.windowlen };
-    }, { text, frames: FRAMES, rate: RATE, events: EVENTS });
+    }, { text, libraries, frames: FRAMES, rate: RATE, events: EVENTS });
 }
 
 /* A piece, composed in the page's own way: the instruments handed over
@@ -253,13 +257,16 @@ await Promise.all(Array.from(
 /* And the phrase, for the same reason: what the module renders directly is
    what both browsers are held against, so it is one render each and not
    one per browser. */
-const patchTexts = new Map(
-    PATCHES.map((p) => [p, fs.readFileSync(path.join(build, 'dsp', p),
-                                           'utf8')]));
+const readDsp = (n) => fs.readFileSync(path.join(build, 'dsp', n), 'utf8');
+const patchTexts = new Map(PATCHES.map((p) => [p, readDsp(p)]));
+const patchLibraries = new Map(PATCHES.map((p) =>
+    [p, Object.fromEntries(librariesOf(patchTexts.get(p), readDsp).map(
+        (lib) => [lib, readDsp(lib)]))]));
 const patchRefs = new Map(
     await Promise.all(PATCHES.map(async (p) =>
         [p, await renderDirect(createThinkWeb,
                                { rate: RATE, text: patchTexts.get(p),
+                                 instruments: patchLibraries.get(p),
                                  events: EVENTS, frames: FRAMES })])));
 
 /* The two browsers at once. They share nothing but the server and the
@@ -298,7 +305,7 @@ async function runBrowser (label, type)
 
         try
         {
-            got = await inBrowser(page, text);
+            got = await inBrowser(page, text, patchLibraries.get(patch));
         }
         catch (e)
         {

@@ -38,7 +38,10 @@ use "subtractive";
     @random.label = "Random";
 
     @cutoff = 400;
+    @cutoff.widget = 1;
     @cutoff.min = 40;
+    @cutoff.max = 8000;
+    @cutoff.label = "Cutoff (Hz)";
     @depth = 4000;
     @depth.max = 10000;
     @d = 300 ms;
@@ -62,6 +65,7 @@ node tone snapLow {
     input = source->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffHz = @cutoff;
     fd = 150 ms;
     res = 0.3;
 };

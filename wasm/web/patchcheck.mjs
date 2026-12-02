@@ -48,6 +48,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { librariesOf } from './uses.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const top = path.join(here, '..', '..');
@@ -149,17 +150,18 @@ for (const name of names)
 
 /* ---- and onto a channel ---- */
 
-/* The graph a shipped patch names, and the shipped patch itself. The module
-   looks a `dsp' line up among the instruments the page handed over, which is
-   the same lookup the application makes under DSP_PATH -- so handing this one
-   graph over stands in for the page's Start.
+/* The graph a shipped patch names, the libraries it uses, and the shipped
+   patch itself. The module looks a `dsp' line up among the instruments the
+   page handed over, which is the same lookup the application makes under
+   DSP_PATH -- so handing this one graph over stands in for the page's Start.
 
    The corpus rather than a fixture, because what is being asked here is
    whether a real .patch reaches a real channel: the fixtures above have
    already said everything there is to say about awkward text. */
-M.ccall('tw_instrument', 'number', ['string', 'string'],
-        ['ts1.dsp',
-         fs.readFileSync(path.join(top, 'dsp', 'ts1.dsp'), 'utf8')]);
+const readDsp = (n) => fs.readFileSync(path.join(top, 'dsp', n), 'utf8');
+
+for (const n of [...librariesOf(readDsp('ts1.dsp'), readDsp), 'ts1.dsp'])
+    M.ccall('tw_instrument', 'number', ['string', 'string'], [n, readDsp(n)]);
 
 const SHIPPED = fs.readFileSync(
     path.join(top, 'patches', 'leads', 'SuperRes.patch'), 'utf8');

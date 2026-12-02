@@ -65,7 +65,10 @@ use "subtractive";
     @sub.group = "Oscillator";
 
     @cutoff = 700;
+    @cutoff.widget = 1;
     @cutoff.min = 80;
+    @cutoff.max = 8000;
+    @cutoff.label = "Cutoff (Hz)";
     @cutoff.group = "Filter";
 
     @depth = 2600;
@@ -168,6 +171,7 @@ node tone sweepLow {
     input = osc->out * 0.5 + sub->out * 0.5 * @sub * subamt->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffHz = @cutoff;
     fr = @r;
 };
 

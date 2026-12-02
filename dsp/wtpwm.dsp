@@ -31,7 +31,10 @@ use "subtractive";
     @rate.label = "Rate (Hz)";
 
     @cutoff = 300;
+    @cutoff.widget = 1;
+    @cutoff.min = 60;
     @cutoff.max = 4000;
+    @cutoff.label = "Cutoff (Hz)";
 
     @env = 1800;
     @env.widget = 1;
@@ -73,6 +76,7 @@ node tone sweepLow {
     input = voice->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffHz = @cutoff;
     fa = 1 ms;
     fd = @d;
     fs = 0;

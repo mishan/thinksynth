@@ -114,6 +114,7 @@ import { firstDifference, reference } from './piececheck.mjs';
 import { relay } from '../../relay/relay.mjs';
 import { axeFindings } from './a11y.mjs';
 import { serve } from './serve.mjs';
+import { librariesOf } from './uses.js';
 
 /* A document socket the relay refuses, as the browser logs it: one
    reconnecting in the moment between the relay cutting its room socket,
@@ -1051,6 +1052,12 @@ async function switchRaces (pages)
         for (const m of gen.matchAll(/\b(?:dsp|effect)\s+"([^"]+)"/g))
             out[m[1]] = await shipped(A.page, `dsp/${m[1]}`);
 
+        /* And the libraries those graphs use, which come with them. */
+        for (const lib of Object.keys(out).flatMap((n) => n === piece ? []
+                 : librariesOf(out[n], (l) => fs.readFileSync(
+                       path.join(top, 'dsp', l), 'utf8'))))
+            out[lib] = await shipped(A.page, `dsp/${lib}`);
+
         return JSON.stringify(Object.fromEntries(
             Object.entries(out).sort(([a], [b]) => a.localeCompare(b))));
     })();
@@ -1098,9 +1105,9 @@ async function switchRaces (pages)
  * Playing, A switches airports.gen to village.gen: a Play of the new
  * piece from the top on both pages, and a third page joining after it
  * catches up with village.gen, not airports.gen. All three tapes are
- * genwav's for it, and all three documents hold village.gen and its four
- * graphs and nothing of airports.gen's -- which the tabs and the node
- * editor's menu say too.
+ * genwav's for it, and all three documents hold village.gen, its four
+ * graphs and ts1.dsp's libraries, and nothing of airports.gen's -- which
+ * the tabs say too, and the node editor's menu, which lists no library.
  * Then, stopped, A switches to colony.gen and B's Play plays it. */
 async function switchTogether (pages, browser)
 {
@@ -1117,8 +1124,9 @@ async function switchTogether (pages, browser)
     await switchTo(A, SWITCH_PIECE);
 
     const graphs = ['amb01.dsp', 'bdshaped.dsp', 'hat0.dsp', 'ts1.dsp'];
-    const village = [[...graphs, SWITCH_PIECE].sort(),
-                     [...graphs, SWITCH_PIECE].sort(), graphs];
+    const files = [...graphs, 'templates/synth.dspt', 'templates/tsvoice.dspt',
+                   SWITCH_PIECE].sort();
+    const village = [files, files, graphs];
 
     for (const { label, page } of pages)
     {
@@ -1221,8 +1229,9 @@ async function switchTogether (pages, browser)
        here is B's. */
     await switchTo(A, PAINT_PIECE);
 
-    const wrong = await shows(B.page, [['amb01.dsp', 'colony.gen', 'ts1.dsp'],
-                                       ['amb01.dsp', 'colony.gen', 'ts1.dsp'],
+    const colonyFiles = ['amb01.dsp', 'colony.gen', 'templates/synth.dspt',
+                         'templates/tsvoice.dspt', 'ts1.dsp'];
+    const wrong = await shows(B.page, [colonyFiles, colonyFiles,
                                        ['amb01.dsp', 'ts1.dsp']]);
 
     if (wrong === null)
@@ -1546,9 +1555,9 @@ async function passedTogether (pages)
  * replaced by airports.gen's, which names amb01.dsp and not ts1.dsp, and
  * then by ebb.gen's, which names organ0.dsp and fx/space.dsp, which the
  * room lacks. The tabs and the node editor's menu follow the text on both
- * pages; ts1.dsp stays in the document, which a paste does not take
- * anything out of; and the Apply brings organ0.dsp and fx/space.dsp in
- * from the shipped graphs, which both pages then load. */
+ * pages; ts1.dsp and its libraries stay in the document, which a paste
+ * does not take anything out of; and the Apply brings organ0.dsp and
+ * fx/space.dsp in from the shipped graphs, which both pages then load. */
 async function pasteTogether (pages)
 {
     const [A] = pages;
@@ -1565,7 +1574,8 @@ async function pasteTogether (pages)
     for (const { label, page } of pages)
     {
         const wrong = await shows(page, [
-            ['amb01.dsp', 'colony.gen', 'ts1.dsp'],
+            ['amb01.dsp', 'colony.gen', 'templates/synth.dspt',
+             'templates/tsvoice.dspt', 'ts1.dsp'],
             ['amb01.dsp', 'colony.gen'],
             ['amb01.dsp']]);
 
@@ -1586,7 +1596,7 @@ async function pasteTogether (pages)
     {
         const wrong = await shows(page, [
             ['amb01.dsp', 'colony.gen', 'fx/space.dsp', 'organ0.dsp',
-             'ts1.dsp'],
+             'templates/synth.dspt', 'templates/tsvoice.dspt', 'ts1.dsp'],
             ['amb01.dsp', 'colony.gen', 'fx/space.dsp', 'organ0.dsp'],
             ['amb01.dsp', 'fx/space.dsp', 'organ0.dsp']]);
         const loaded = await page.waitForFunction(

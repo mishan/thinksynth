@@ -189,8 +189,11 @@ for (const name of names)
    A stamp a window late or early moves that by a window either way. */
 {
     const text = fs.readFileSync(path.join(dspDir, 'ts1.dsp'), 'utf8');
+    const readLib = (lib) => fs.readFileSync(path.join(dspDir, lib), 'utf8');
     const r = await renderDirect(createThinkWeb, {
         rate: RATE, text, frames: 4096,
+        instruments: Object.fromEntries(librariesOf(text, readLib).map(
+            (lib) => [lib, readLib(lib)])),
         events: [ { on: true, frame: 1000, ...NOTE } ],
     });
 

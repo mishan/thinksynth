@@ -1,12 +1,17 @@
 # TS-1
 # Leif Ames <ink@bespin.org>
 # 5-11-2003
+#
+# The crossfade and the amplifier are the synth library's oscFade and vca
+# (dsp/templates/synth.dspt), the filter the tsvoice library's trackLow.
 
 name "Brass Box";
 author "Leif Ames";
 description "Made for brass";
 category "Leads and stabs";
 
+use "synth";
+use "tsvoice";
 
     @buzz = 80ms;
     @buzz.min = 0;
@@ -48,31 +53,15 @@ category "Leads and stabs";
     @pw2.label = "Pulse Width 2";
 
     @res = 2;
-    @res.widget = 1;
-    @res.min = 0;
-    @res.max = 15;
-    @res.label = "Resonance";
     @cutoff = 4;
     @cutoff.widget = 1;
     @cutoff.min = 0;
     @cutoff.max = 16;
     @cutoff.label = "Cutoff";
     @famt = 2;
-    @famt.widget = 1;
-    @famt.min = 0;
     @famt.max = 16;
-    @famt.label = "Filter Envelope";
-
     @oscmul = 2;
-    @oscmul.widget = 1;
-    @oscmul.min = 0;
-    @oscmul.max = 9;
-    @oscmul.label = "Osc2 Multiplier";
     @oscfade = 0.25;
-    @oscfade.widget = 1;
-    @oscfade.min = 0;
-    @oscfade.max = 1;
-    @oscfade.label = "Osc Fade";
 
     # The player's other hand. A brass note is placed, held, and only
     # then leaned on, so nothing bends for `Vibrato Delay' -- which is
@@ -95,32 +84,19 @@ category "Leads and stabs";
     @vibdelay.label = "Vibrato Delay";
 
     @a = 8 ms;
-    @a.widget = 1;
-    @a.min = 0;
     @a.max = 2000ms;
-    @a.label = "Attack";
     @d = 60 ms;
-    @d.widget = 1;
     @d.min = 0;
     @d.max = 2000ms;
-    @d.label = "Decay";
-    @s = 0.6;    # 1 = full, 0 = off
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
+    @s = 0.6;
     @r = 10 ms;
-    @r.widget = 1;
-    @r.min = 0;
-    @r.max = 2000ms;
-    @r.label = "Release";
 
 
 node ionode {
-    out0 = mixer->out;
-    out1 = mixer->out;
+    out0 = amp->out;
+    out1 = amp->out;
     channels = 2;
-    play = env->play;
+    play = amp->play;
 };
 
 # pitch = ionode->note + (@bend * bend envelope)
@@ -181,21 +157,6 @@ node fall math::mul {
     in1 = exp2(0 - @fall * (1 - fallgate->out) / 1200);
 };
 
-node cutcalc math::mul {
-    in0 = freq->out;
-    in1 = @cutoff;
-};
-
-node cutcalc2 math::mul {    # multiply the filter start by famt
-    in0 = cutcalc->out;
-    in1 = @famt;
-};
-
-node suscalc math::mul {
-    in0 = ionode->velocity;
-    in1 = @s;
-};
-
 node buzzenv env::adsr {
     a = 1;
     d = @buzz;
@@ -224,36 +185,28 @@ node buzzfade mixer::fade {
     fade = buzzenv->out;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = suscalc->out;
-    r = @r;
-    p = ionode->velocity;
+node amp vca {
+    input = buzzmix->out;
     trigger = ionode->trigger;
-};
-
-node freqmul math::mul {
-    in0 = fall->out;
-    in1 = @oscmul;
-};
-
-node mixer mixer::mul {
-    in0 = buzzmix->out;
-    in1 = env->out;
+    velocity = ionode->velocity;
 };
 
 node buzzmix math::mul {
-    in0 = filt->out;
+    in0 = tone->out;
     in1 = buzzfade->out;
 };
 
-node map1 env::map {
-    in = env->out;
-    inmin = 0;
-    inmax = th_max;
-    outmin = cutcalc->out;
-    outmax = cutcalc2->out;
+node pair oscFade {
+    pitch = fall->out;
+    first = osc->out;
+    second = osc2->out;
+};
+
+node tone trackLow {
+    input = pair->out;
+    pitch = freq->out;
+    env = amp->env;
+    cutoffRatio = @cutoff;
 };
 
 node osc osc::simple {
@@ -263,21 +216,9 @@ node osc osc::simple {
 };
 
 node osc2 osc::simple {
-    freq = freqmul->out;
+    freq = pair->pitch2;
     waveform = 1;
     pw = @pw2;
-};
-
-node mixer2 mixer::fade {
-    in0 = osc->out;
-    in1 = osc2->out;
-    fade = @oscfade;
-};
-
-node filt filt::res2pole2 {
-    in = mixer2->out;
-    cutoff = map1->out;
-    res = @res;
 };
 
 io ionode;

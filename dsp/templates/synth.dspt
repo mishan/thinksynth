@@ -1,5 +1,6 @@
-# Synth -- the two halves of a subtractive voice after its oscillators:
-# a low-pass an envelope opens, and an amplifier an envelope plays.
+# Synth -- the parts of a subtractive voice around its oscillators:
+# low-passes an envelope opens, amplifiers an envelope plays, and the
+# blend of two oscillators.
 #
 #   use "synth";
 #   node tone vcf { input = osc->out; env = fenv->out;
@@ -20,11 +21,11 @@ template vcf {
     @env.description = "The envelope that opens it, 0 to 1";
     @velocity;
 
-    @cutoff = 300;
-    @cutoff.widget = 1;
-    @cutoff.min = 60;
-    @cutoff.max = 8000;
-    @cutoff.label = "Cutoff (Hz)";
+    @cutoffHz = 300;
+    @cutoffHz.widget = 1;
+    @cutoffHz.min = 60;
+    @cutoffHz.max = 8000;
+    @cutoffHz.label = "Cutoff (Hz)";
 
     @depth = 5000;
     @depth.widget = 1;
@@ -40,7 +41,7 @@ template vcf {
 
     node filt filt::svf {
         in = @input;
-        cutoff = @cutoff + @env * @depth * @velocity;
+        cutoff = @cutoffHz + @env * @depth * @velocity;
         res = @res;
     };
 
@@ -96,4 +97,138 @@ template vca {
     port out = vca->out;
     port env = env->out;
     port play = env->play;
+};
+
+# The TS-1's parts: an amplifier whose sustain falls while the key is
+# held, a resonant low-pass an envelope sweeps across a range, and the
+# blend of its two oscillators.
+
+template adsfrVca {
+    description "An envelope on the key played into a signal whose sustain falls away over Falloff while held, velocity setting its peak and its sustain.";
+    tags "amplifier, envelope, velocity, falloff";
+
+    @input;
+    @trigger;
+    @velocity;
+
+    @a = 5 ms;
+    @a.widget = 1;
+    @a.min = 0;
+    @a.max = 2000ms;
+    @a.label = "Attack";
+
+    @d = 30 ms;
+    @d.widget = 1;
+    @d.min = 0;
+    @d.max = 2000ms;
+    @d.label = "Decay";
+
+    @s = 0.75;
+    @s.widget = 1;
+    @s.min = 0;
+    @s.max = 1;
+    @s.label = "Sustain";
+
+    @f = 7000 ms;
+    @f.widget = 1;
+    @f.min = 0;
+    @f.max = 20000ms;
+    @f.label = "Falloff";
+
+    @r = 300 ms;
+    @r.widget = 1;
+    @r.min = 0;
+    @r.max = 2000ms;
+    @r.label = "Release";
+
+    node env env::adsfr {
+        a = @a;
+        d = @d;
+        s = @velocity * @s;
+        f = @f;
+        r = @r;
+        p = @velocity;
+        trigger = @trigger;
+    };
+
+    node vca mixer::mul {
+        in0 = @input;
+        in1 = env->out;
+    };
+
+    port out = vca->out;
+    port env = env->out;
+    port play = env->play;
+};
+
+template rangeVcf {
+    description "A resonant 12 dB low-pass whose cutoff an envelope sweeps from Low, the envelope at rest, to High at its top.";
+    tags "filter, low-pass, envelope, resonant";
+
+    @input;
+    @env;
+    @env.description = "The envelope that sweeps it, 0 to 1";
+    @lo;
+    @lo.description = "The cutoff at the envelope's rest, Hz";
+    @hi;
+    @hi.description = "The cutoff at the envelope's top, Hz";
+
+    @res = 1.5;
+    @res.widget = 1;
+    @res.min = 0;
+    @res.max = 15;
+    @res.label = "Resonance";
+
+    node map env::map {
+        in = @env;
+        inmin = 0;
+        inmax = th_max;
+        outmin = @lo;
+        outmax = @hi;
+    };
+
+    node filt filt::res2pole2 {
+        in = @input;
+        cutoff = map->out;
+        res = @res;
+    };
+
+    port out = filt->out;
+    port cutoff = map->out;
+};
+
+template oscFade {
+    description "Two oscillators' blend: the second's pitch Osc2 Multiplier times the first's, and Osc Fade from the first to the second.";
+    tags "oscillator, detune, crossfade";
+
+    @pitch;
+    @pitch.description = "The first oscillator's frequency, Hz";
+    @first;
+    @second;
+
+    @oscmul = 0.5;
+    @oscmul.widget = 1;
+    @oscmul.min = 0;
+    @oscmul.max = 9;
+    @oscmul.label = "Osc2 Multiplier";
+
+    @oscfade = 0.25;
+    @oscfade.widget = 1;
+    @oscfade.min = 0;
+    @oscfade.max = 1;
+    @oscfade.label = "Osc Fade";
+
+    node freqmul math::mul {
+        in0 = @pitch;
+        in1 = @oscmul;
+    };
+
+    node fade mixer::fade {
+        in0 = @first;
+        in1 = @second;
+        fade = @oscfade;
+    };
+
+    port pitch2 = freqmul->out;
+    port out = fade->out;
 };
