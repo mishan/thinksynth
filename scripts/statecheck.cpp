@@ -1298,6 +1298,55 @@ static void checkVibrato (const string &pluginPath)
         }
     }
 
+    /* ---- `restart' holds it at the note's start ---- */
+
+    /* Bending before it, straight while it is up and for `delay' after it
+       falls, then bending again; as a slur wants. */
+    vector<NodeSpec> restarted = vibratoGraph(carrier, rate, depth, TH_DEFAULT_SAMPLES / 4, 0);
+    {
+        const size_t half = TH_DEFAULT_SAMPLES / 2, delay = TH_DEFAULT_SAMPLES / 4;
+        NodeSpec sq;
+
+        /* Below 0 for `half', above it for `half', below again. */
+        sq.name = "sq";
+        sq.spelling = "osc/simple";
+        sq.values.push_back(Value{ "freq", (float)TH_DEFAULT_SAMPLES / (2 * half) });
+        sq.values.push_back(Value{ "amp", 1 });
+        sq.values.push_back(Value{ "waveform", 2 });
+        restarted[0].wires.push_back(Wire{ "restart", "sq", "out" });
+        restarted.insert(restarted.begin(), sq);
+
+        vector<float> out;
+        string why;
+
+        if (!render1(pluginPath, restarted, "vib", "out", 256,
+                     (unsigned)(2 * half + delay + cycle), out, why))
+            fail("misc::vibrato renders", why);
+        else
+        {
+            auto swing = [&] (size_t from, size_t to)
+            {
+                double most = 0;
+
+                for (size_t i = from; i < to; i++)
+                    most = fmax(most, fabs(out[i] - carrier));
+                return most;
+            };
+            const double before = swing(delay, half), held = swing(half, 2 * half + delay),
+                         after = swing(2 * half + delay, out.size());
+
+            okOrFail(before > 10 && held == 0 && after > 10,
+                     "misc::vibrato: `restart' holds the note straight, and "
+                     "for `delay' after it falls",
+                     "swings of " + num(before) + ", " + num(held) + " and " +
+                     num(after) + " Hz");
+        }
+    }
+
+    windowsAgree(pluginPath, restarted, "vib", "out",
+                 "misc::vibrato: a restart at one sample a window and at five "
+                 "hundred", (unsigned)(TH_DEFAULT_SAMPLES * 3 / 2));
+
     windowsAgree(pluginPath, vibratoGraph(carrier, rate, depth, 1000, 1000),
                  "vib", "out",
                  "misc::vibrato: the same bend at one sample a window and "

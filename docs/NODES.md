@@ -1195,6 +1195,7 @@ Delayed vibrato
 | `depth` | in | How far the bend reaches, up and down |  | 0 to 1200 | cents |  |
 | `delay` | in | How long the note is held straight before the bend starts |  |  | samples |  |
 | `rise` | in | How long the bend takes to reach `depth' once it starts; 0 arrives at once |  |  | samples |  |
+| `restart` | in | Above 0 the note starts again: straight, and the delay counted from when this falls |  |  |  |  |
 | `out` | out | in, bent |  |  |  |  |
 | `state` | state |  |  |  |  |  |
 
