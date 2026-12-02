@@ -302,16 +302,33 @@ libraryOf (const Template &t)
     return b == string::npos || e == string::npos ? string() : w.substr(b + 10, e - b - 10);
 }
 
+/* Each library a file uses, and its text, in the order they are loaded. */
+typedef vector<std::pair<string, string> > Texts;
+
+/* Library `name''s text in `given', or NULL if it has none. */
+const string *
+givenText (const Texts *given, const string &name)
+{
+    if (given != NULL)
+        for (const auto &t : *given)
+            if (t.first == name)
+                return &t.second;
+    return NULL;
+}
+
 /* The libraries a library's templates may use: its own, and those its
-   `use' lines name. */
+   `use' lines name, read from `given' when it has the library. */
 std::set<string>
-namedBy (const string &lib)
+namedBy (const string &lib, const Texts *given)
 {
     std::set<string> out{ lib };
     string text, why;
     Tokens t;
+    const string *g = givenText(given, lib);
 
-    if (thTemplateLibrary(lib, text, why) && thLexString(text, t))
+    if (g != NULL)
+        text = *g;
+    if ((g != NULL || thTemplateLibrary(lib, text, why)) && thLexString(text, t))
         for (const string &n : thTemplateUses(t))
             out.insert(n);
     return out;
@@ -327,9 +344,6 @@ struct Use
     string prefix;                  /* `knobs "o1"' */
     std::set<string> implied;       /* bound by the prefix, not by a line */
 };
-
-/* Each library a file uses, and its text, in the order they are loaded. */
-typedef vector<std::pair<string, string> > Texts;
 
 /* Shared, not copied: a cached read hands its templates to every expansion. */
 typedef std::map<string, std::shared_ptr<const Template> > Templates;
@@ -609,7 +623,7 @@ Expander::readTemplate (size_t b, size_t e)
 
             inner.inside(t.name, later_);
             if (!lib.empty())
-                inner.naming(namedBy(lib), "library " + quote(lib));
+                inner.naming(namedBy(lib, texts_), "library " + quote(lib));
             else if (naming_)
                 inner.naming(named_, who_);
             if (!inner.run(flat))
@@ -1989,12 +2003,10 @@ loadLibrary (const string &name, const thLexToken &at, std::set<string> &loaded,
     string text, said;
     std::shared_ptr<const Tokens> lexedLib;
 
-    const auto g = given == NULL ? Texts::const_iterator() :
-        std::find_if(given->begin(), given->end(),
-                     [&](const std::pair<string, string> &t) { return t.first == name; });
+    const string *g = givenText(given, name);
 
-    if (given != NULL && g != given->end())
-        text = g->second;
+    if (g != NULL)
+        text = *g;
     else if (!thTemplateLibrary(name, text, said))
         return fail(said);
 
