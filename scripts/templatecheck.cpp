@@ -3923,6 +3923,55 @@ io ionode;
     delete tree;
 }
 
+/* A wire drawn as feedback closes a loop the signal goes round. A use is
+   one box, but its port reading only some of its parameters is no loop
+   back into the others. */
+static void
+feedbackWires (const string &plugins)
+{
+    const string head = "name \"t\";\nuse \"synth\";\n"
+                        "template w { @x; @t; node a vca { input = @x; trigger = @t; velocity = 1; };\n"
+                        "    port e = a->env; port o = a->out; };\n";
+    const string io = "node ionode { channels = 1; out0 = f->out; play = 1; };\nio ionode;\n";
+    const struct {
+        const char *what, *patch;
+        int want;
+    } rows[] = {
+        { "a use's envelope read back into its input",
+          "node amp vca { input = f->out; trigger = ionode->trigger; velocity = 1; };\n"
+          "node f math::mul { in0 = amp->env; in1 = 0.5; };\n", 0 },
+        { "a use's output read back into its input",
+          "node amp vca { input = f->out; trigger = ionode->trigger; velocity = 1; };\n"
+          "node f math::mul { in0 = amp->out; in1 = 0.5; };\n", 1 },
+        { "an inner use's envelope read back into the outer use's input",
+          "node amp w { x = f->out; t = ionode->trigger; };\n"
+          "node f math::mul { in0 = amp->e; in1 = 0.5; };\n", 0 },
+        { "an inner use's output read back into the outer use's input",
+          "node amp w { x = f->out; t = ionode->trigger; };\n"
+          "node f math::mul { in0 = amp->o; in1 = 0.5; };\n", 1 },
+        { "two nodes reading each other",
+          "node g math::mul { in0 = f->out; in1 = 0.5; };\n"
+          "node f math::mul { in0 = g->out; in1 = 0.5; };\n", 1 },
+    };
+
+    for (const auto &r : rows)
+    {
+        thSynthTree *tree = parser(plugins).parseTreeText("templatecheck.dsp",
+                                                          head + r.patch + io);
+        NodeGraph g;
+        int got = -1;
+
+        if (tree != NULL && g.build(tree))
+        {
+            g.layout();
+            got = g.feedbackCount();
+        }
+        delete tree;
+        report(got == r.want, string("feedback wires: ") + r.what,
+               std::to_string(got) + " against " + std::to_string(r.want));
+    }
+}
+
 /* A knob a use inside a template leaves unbound is the patch's knob like
    any other: moved and relabeled, and the rest of it as its template
    declares it. Refused would pass the general check, so it is held to
@@ -4236,6 +4285,7 @@ main (int argc, char *argv[])
         deleteKnobs();
         layoutKeys(plugins);
         insideViews(plugins);
+        feedbackWires(plugins);
         originsOnce();
         arrayEditsSayOnly(plugins);
     }

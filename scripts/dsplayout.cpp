@@ -68,7 +68,7 @@ static int criticalPath (const NodeGraph &g)
                 ed.toBox < 0 || ed.toBox >= n)
                 continue;
 
-            if (ed.feedback || g.boxes()[ed.fromBox].attachedTo >= 0)
+            if (ed.back || g.boxes()[ed.fromBox].attachedTo >= 0)
                 continue;
 
             if (depth[ed.toBox] < depth[ed.fromBox] + 1)

@@ -550,6 +550,46 @@ NodeGraph::Box NodeGraph::nodeBox (thSynthTree *tree, thNode *n)
     return b;
 }
 
+/* The parameters of `u' its port `port' reads, through its own nodes and
+   its inner uses' ports. A node's every output reads its every input. */
+static set<string> portReads (const thTemplateRecord &record, const thUseBox &u,
+                              const string &port)
+{
+    set<string> params, seen;
+    vector<thUseLeaf> work;
+
+    for (const thUsePort &p : u.ports)
+        if (p.name == port)
+            work = p.reads.leaves;
+    while (!work.empty())
+    {
+        const thUseLeaf l = work.back();
+        const string at = u.name + "." + l.node;
+
+        work.pop_back();
+        if (l.isChan)
+        {
+            params.insert(l.node);
+            continue;
+        }
+        if (!seen.insert(l.node + "->" + l.arg).second)
+            continue;
+        for (const thUseNode &n : u.nodes)
+            if (n.name == at)
+                for (const auto &a : n.args)
+                    work.insert(work.end(), a.second.leaves.begin(), a.second.leaves.end());
+        for (const thUseBox &in : record.uses)
+            if (in.name == at && in.parent == u.name)
+                for (const string &q : portReads(record, in, l.arg))
+                    for (const thUseParam &prm : in.params)
+                        if (prm.name == q && prm.bound)
+                            work.insert(work.end(), prm.binding.leaves.begin(),
+                                        prm.binding.leaves.end());
+    }
+
+    return params;
+}
+
 /* A use's box (thUseBox): an input per numeric parameter, its params its
    bindings or the knob it leaves unbound, and an output per port. */
 NodeGraph::Box NodeGraph::useBox (thSynthTree *tree, const thUseBox &u)
@@ -649,6 +689,8 @@ NodeGraph::Box NodeGraph::useBox (thSynthTree *tree, const thUseBox &u)
         out.name = p.name;
         out.isInput = false;
         out.x = out.y = 0;
+        for (const string &q : portReads(tree->templateRecord(), u, p.name))
+            out.reads.push_back(q);
         if (at != string::npos)
         {
             out.tapNode = p.wire.substr(0, at);
@@ -1410,10 +1452,12 @@ bool NodeGraph::build (thSynthTree *tree)
 
 /* Longest-path layering, with a depth-first pass first to spot back edges.
  *
- * 87 of the 92 shipped DSPs are acyclic once the io node is split. The other
- * five are real feedback loops; their back edges are marked and then ignored
- * for layering, which is the standard way to keep a layered drawing readable
- * without pretending the cycle is not there. */
+ * Most shipped DSPs are acyclic once the io node is split. The rest are real
+ * feedback loops; their back edges are marked and then ignored for layering,
+ * which is the standard way to keep a layered drawing readable without
+ * pretending the cycle is not there. A back edge closing a loop only through
+ * boxes, not ports, is left out of the ranking all the same, but not drawn
+ * as feedback. */
 void NodeGraph::assignLayers (void)
 {
     const int n = (int)boxes_.size();
@@ -1421,7 +1465,10 @@ void NodeGraph::assignLayers (void)
     vector< vector<int> > out(n);       /* box -> outgoing edge indices */
 
     for (size_t e = 0; e < edges_.size(); e++)
+    {
         out[edges_[e].fromBox].push_back((int)e);
+        edges_[e].back = false;
+    }
 
     /* colour: 0 unvisited, 1 on the stack, 2 done */
     vector<int> colour(n, 0);
@@ -1451,7 +1498,7 @@ void NodeGraph::assignLayers (void)
                 k++;
 
                 if (colour[e.toBox] == 1)
-                    e.feedback = true;          /* back edge */
+                    e.back = true;
                 else if (colour[e.toBox] == 0)
                 {
                     colour[e.toBox] = 1;
@@ -1466,11 +1513,43 @@ void NodeGraph::assignLayers (void)
         }
     }
 
+    /* Every loop the signal goes round has a back edge in it, so asking
+       each one whether the signal into it comes back to it finds them all. */
+    const auto loops = [&](int b) {
+        set< pair<int, int> > seen;
+        vector< pair<int, int> > work(1, make_pair(edges_[b].toBox, edges_[b].toPort));
+
+        while (!work.empty())
+        {
+            const Box &x = boxes_[work.back().first];
+            const int box = work.back().first, in = work.back().second;
+
+            work.pop_back();
+            if (!seen.insert(make_pair(box, in)).second)
+                continue;
+            for (int k : out[box])
+            {
+                const vector<string> &r = x.ports[edges_[k].fromPort].reads;
+
+                if (x.isUse && find(r.begin(), r.end(), x.ports[in].name) == r.end())
+                    continue;
+                if (k == b)
+                    return true;
+                work.push_back(make_pair(edges_[k].toBox, edges_[k].toPort));
+            }
+        }
+
+        return false;
+    };
+
+    for (size_t e = 0; e < edges_.size(); e++)
+        edges_[e].feedback = edges_[e].back && loops((int)e);
+
     /* longest path over the acyclic remainder */
     vector<int> indeg(n, 0);
 
     for (size_t e = 0; e < edges_.size(); e++)
-        if (!edges_[e].feedback)
+        if (!edges_[e].back)
             indeg[edges_[e].toBox]++;
 
     vector<int> queue;
@@ -1491,7 +1570,7 @@ void NodeGraph::assignLayers (void)
         {
             Edge &e = edges_[out[u][k]];
 
-            if (e.feedback)
+            if (e.back)
                 continue;
 
             if (boxes_[e.toBox].layer < boxes_[u].layer + 1)
@@ -1545,7 +1624,7 @@ void NodeGraph::orderWithinLayers (void)
 
                 for (size_t e = 0; e < edges_.size(); e++)
                 {
-                    if (edges_[e].feedback)
+                    if (edges_[e].back)
                         continue;
 
                     if (forward && edges_[e].toBox == b)
