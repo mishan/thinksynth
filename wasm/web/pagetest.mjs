@@ -1465,6 +1465,21 @@ try
           'the sustain pedal goes down and up on the key channel\'s ' +
           `SusPedal: ${await pedals()}`);
 
+    /* Channel pressure, and the expression and mod wheel unmapped, onto
+       the key channel's chanargs of their names. */
+    const controls = () => page.evaluate(() => window.chanargs
+        .filter((c) => ['Pressure', 'Expression', 'ModWheel'].includes(c.name))
+        .map((c) => `${c.name} ${c.channel}:${c.value}`).join(', '));
+
+    await midiSend([0xd3, 64]);
+    await midiSend([0xb3, 11, 100]);
+    await midiSend([0xb3, 1, 20]);
+
+    check(await controls() === `Pressure ${keyChannel}:64, ` +
+          `Expression ${keyChannel}:100, ModWheel ${keyChannel}:20`,
+          'channel pressure, expression and the mod wheel go on the key ' +
+          `channel's Pressure, Expression and ModWheel: ${await controls()}`);
+
     await midiSend([0xb3, 64, 127]);
 
     await midiSend([0x80, 60, 0]);
@@ -1521,6 +1536,29 @@ try
               'routed MIDI channels play their split and their layer, and ' +
               'let go where they went after the routes are gone: ' +
               JSON.stringify({ on, base, off, up: up.slice(-24) }));
+
+        /* Channel pressure, expression and the mod wheel follow a routed
+           MIDI channel as its pedal does: channel 2 layered onto 4 and 7,
+           channel 3 routed off, so it sends nowhere. */
+        await page.evaluate(() => window.solo.midiRoutes('machine', [
+            { midi: 2, engine: 4 }, { midi: 2, engine: 7 },
+            { midi: 3, engine: -1 }]));
+
+        const before = (await controls()).length;
+
+        await k2([0xd2, 50]);
+        await k2([0xb2, 11, 90]);
+        await k2([0xb2, 1, 30]);
+        await k2([0xd3, 60]);
+        await k2([0xb3, 11, 60]);
+
+        const sent = (await controls()).slice(before).replace(/^, /, '');
+
+        await page.evaluate(() => window.solo.midiRoutes('machine', []));
+        check(sent === 'Pressure 4:50, Pressure 7:50, Expression 4:90, ' +
+              'Expression 7:90, ModWheel 4:30, ModWheel 7:30',
+              'channel pressure, expression and the mod wheel go where a ' +
+              `routed MIDI channel's notes go, and nowhere for one routed off: ${sent}`);
 
         /* A key and a pedal held before a route names their channel: the
            key struck again is dropped, its off lets go of the one there

@@ -18,10 +18,15 @@
 
 /*
  * mpecheck -- MIDI's pitch bend, and an MPE controller's per-note bend,
- * pressure and timbre, reaching the notes they are for.
+ * pressure and timbre, reaching the notes they are for; and without MPE,
+ * channel pressure, the mod wheel and expression on the channel's chanargs.
  *
  * Each row plays MIDI bytes into gthMidiPlay on a real synth and reads back
- * what each held note's voice says its note and aux values are now.
+ * what each held note's voice says its note and aux values are now, or
+ * what the channel's chanargs hold. And the bowed string patches named on
+ * the line, played two ways a row, for what each controller does to them.
+ *
+ *     scripts/mpecheck -p build/plugins/ dsp/violin.dsp dsp/cello.dsp
  */
 
 #include "config.h"
@@ -122,13 +127,134 @@ static const Row ROWS[] = {
       "93 3c 64  e3 00 50", 20, 60, "note=72.00 a0=0.00 a1=0.00" },
 };
 
+/* "Pressure=<x> Expression=<y> ModWheel=<z>" on a synth channel, each
+   "-" where the channel has no such arg. */
+static string
+controllers (thSynth &synth, int chan)
+{
+    string s;
+
+    for (const char *name : { TH_CHANARG_PRESSURE, TH_CHANARG_EXPRESSION,
+                              TH_CHANARG_MODWHEEL })
+    {
+        thArg *a = synth.getChanArg(chan, name);
+        char v[48];
+
+        snprintf(v, sizeof(v), "%s%s=%s", s.empty() ? "" : " ", name,
+                 a ? std::to_string((int)(*a)[0]).c_str() : "-");
+        s += v;
+    }
+
+    return s;
+}
+
+struct ControlRow
+{
+    const char *name;
+    int         mpe;
+    int         bound;      /* a MIDI Map binding of this controller, or -1 */
+    int         route;      /* the engine channel MIDI channel 1 is routed to, or -1 */
+    const char *midi;
+    int         chan;
+    const char *want;
+};
+
+static const ControlRow CONTROL_ROWS[] = {
+    { "channel pressure is the channel's Pressure", -1, -1, -1,
+      "90 3c 64  d0 40 00", 0, "Pressure=64 Expression=- ModWheel=-" },
+    { "CC 11 is its Expression and CC 1 its ModWheel", -1, -1, -1,
+      "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=127 ModWheel=32" },
+    { "another channel's are its own", -1, -1, -1,
+      "b1 0b 7f  d1 40 00", 0, "Pressure=- Expression=- ModWheel=-" },
+    { "under MPE pressure is the note's aux0, not the channel's", 2, -1, -1,
+      "92 3c 64  d2 40 00", 2, "Pressure=- Expression=- ModWheel=-" },
+    { "a MIDI Map binding of CC 11 takes it instead", -1, 11, -1,
+      "b0 0b 7f  b0 01 20", 0, "Pressure=- Expression=- ModWheel=32" },
+    { "routed, they go where the MIDI channel's notes go", -1, -1, 2,
+      "b0 0b 7f  b0 01 20  d0 40 00", 2, "Pressure=64 Expression=127 ModWheel=32" },
+    { "...and not to the channel of its number", -1, -1, 2,
+      "b0 0b 7f  b0 01 20  d0 40 00", 0, "Pressure=- Expression=- ModWheel=-" },
+};
+
+/* Two ways to play one note on a bowed string patch, as MIDI bytes before
+   the note on, and how loud the first is to be against the second: over
+   `more' times as loud, or within 10% of it when `more' is 0. The note's
+   velocity is the last two hex digits of each; channel pressure, two bytes
+   on the wire, is padded to three here. */
+struct BowRow
+{
+    const char *name;
+    const char *a, *b;
+    double      more;
+};
+
+static const BowRow BOW_ROWS[] = {
+    { "with no controller a harder key bows louder", "7f", "20", 1.5 },
+    { "expression is the bow's speed once it has moved",
+      "b0 0b 7f  40", "b0 0b 20  40", 2 },
+    { "...and then the key's velocity is not", "b0 0b 60  7f", "b0 0b 60  20", 0 },
+    { "the mod wheel is, while expression has not moved",
+      "b0 01 7f  40", "b0 01 20  40", 2 },
+    { "...and expression comes before it", "b0 0b 60  b0 01 7f  40",
+      "b0 0b 60  b0 01 10  40", 0 },
+    { "channel pressure is the bow's force, a heavier bow louder",
+      "d0 60 00  60", "d0 08 00  60", 1.1 },
+};
+
+/* The patch's channel 0 for a second and a half after `before' and a note
+   on at its middle, `note': the last half second's RMS. */
+static double
+bowed (const string &plugins, const string &patch, const string &before,
+       int note)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    gthMidiPlay midi(&synth);
+    std::istringstream bytes(before);
+    std::vector<unsigned> b;
+    unsigned x;
+
+    if (!synth.loadTree(patch, 0, 100))
+        return -1;
+    while (bytes >> std::hex >> x)
+        b.push_back(x);
+
+    size_t i = 0;
+
+    for (; i + 2 < b.size(); i += 3)
+        midi.play(b[i], b[i + 1], b[i + 2]);
+    midi.play(0x90, note, b[i]);
+
+    const int windows = TH_DEFAULT_SAMPLES * 3 / 2 / synth.getWindowlen();
+    double sum = 0;
+    long n = 0;
+
+    for (int w = 0; w < windows; w++)
+    {
+        synth.process();
+        if (w < windows * 2 / 3)
+            continue;
+
+        const float *out = synth.getOutput();
+
+        for (int k = 0; k < synth.getWindowlen(); k++, n++)
+            sum += (double)out[k] * out[k];
+    }
+
+    return n ? sqrt(sum / n) : 0;
+}
+
 int
 main (int argc, char *argv[])
 {
     string plugins = PLUGIN_PATH;
 
+    int first = 1;
+
     if (argc > 2 && !strcmp(argv[1], "-p"))
+    {
         plugins = argv[2];
+        first = 3;
+    }
     if (plugins.back() != '/')
         plugins += '/';
 
@@ -168,6 +294,77 @@ main (int argc, char *argv[])
             printf("FAIL  %s\n  read %s, wanted %s\n", row.name, got.c_str(),
                    row.want);
             failed++;
+        }
+    }
+
+    for (const ControlRow &row : CONTROL_ROWS)
+    {
+        thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+        gthMidiPlay midi(&synth);
+        std::istringstream bytes(row.midi);
+        thMidiControllerConnection *link = NULL;
+        unsigned b[3];
+
+        for (int c = 0; c < 3; c++)
+            synth.loadTree(file.string(), c, 100);
+        midi.setMpe(row.mpe);
+        if (row.route >= 0)
+            midi.routes().set(thMidiRoutes::MACHINE, { thMidiRoute{ 0, row.route } });
+        if (row.bound >= 0)
+        {
+            link = new thMidiControllerConnection(0, 1,
+                thMidiControllerConnection::LINEAR, row.chan, row.bound,
+                row.chan, "bound");
+            synth.newMidiControllerConnection(row.chan, row.bound, link);
+        }
+        while (bytes >> std::hex >> b[0] >> b[1] >> b[2])
+        {
+            midi.play(b[0], b[1], b[2]);
+            synth.process();
+        }
+
+        const string got = controllers(synth, row.chan);
+
+        if (got == row.want)
+            printf("ok    %s\n", row.name);
+        else
+        {
+            printf("FAIL  %s\n  read %s, wanted %s\n", row.name, got.c_str(),
+                   row.want);
+            failed++;
+        }
+
+        if (link)
+        {
+            synth.newMidiControllerConnection(row.chan, row.bound, NULL);
+            delete link;
+        }
+    }
+
+    for (int a = first; a < argc; a++)
+    {
+        const string patch = argv[a];
+        const string name = fs::path(patch).stem().string();
+        /* Each member's middle: a violin's A4, a viola's D4, a cello's D3,
+           a bass's D2. */
+        const int note = name == "violin" ? 69 : name == "viola" ? 62
+                       : name == "cello" ? 50 : 38;
+
+        for (const BowRow &row : BOW_ROWS)
+        {
+            const double ra = bowed(plugins, patch, row.a, note);
+            const double rb = bowed(plugins, patch, row.b, note);
+            const bool good = ra > 0 && rb > 0 &&
+                (row.more > 0 ? ra > row.more * rb : fabs(ra / rb - 1) < 0.1);
+
+            if (good)
+                printf("ok    %s: %s\n", name.c_str(), row.name);
+            else
+            {
+                printf("FAIL  %s: %s\n  RMS %g against %g\n", name.c_str(),
+                       row.name, ra, rb);
+                failed++;
+            }
         }
     }
 

@@ -526,6 +526,19 @@ A struck bell: a church bell's tuned partials
 | `play` | out | 1 while the ring is heard, for the io node's play |  | 0 to 1 |  |  |
 | `last` | state |  |  |  |  |  |
 
+### filt::body
+
+Body (a violin's, viola's, cello's or bass's wood and air)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `in` | in | The force on the bridge: osc::bow's out |  | -1 to 1 | full scale |  |
+| `member` | in | Which instrument's body |  |  |  | 0 = Violin, 1 = Viola, 2 = Cello, 3 = Bass |
+| `size` | in | The body's size against the member's: larger is lower | 1 | 0.5 to 2 |  |  |
+| `radiation` | in | Whether the body radiates as the instrument does, weakly under its air resonance, or is its modes alone |  |  |  | 0 = None, 1 = The member's |
+| `out` | out | What the body radiates |  |  | full scale |  |
+| `state` | state |  |  |  |  |  |
+
 ### filt::comb
 
 Comb Filter
@@ -1272,6 +1285,21 @@ Band-limited oscillator (PolyBLEP saw, pulse, triangle)
 | `out` | out | The wave |  | -1 to 1 | full scale |  |
 | `sync` | out | 1 on the sample the cycle wraps, 0 otherwise |  | 0 to 1 |  |  |
 | `edge` | out | On the sample the cycle wraps, how far past it the wrap falls, 0 to 1; 0 elsewhere. A slave's `reset' |  | 0 to 1 | samples |  |
+| `state` | state |  |  |  |  |  |
+
+### osc::bow
+
+Bow (a bowed string: violin, viola, cello, bass)
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `freq` | in | The note |  |  | Hz |  |
+| `force` | in | The bow's weight on the string, against what its position allows: past about 1.3 it crunches; under about 0.1 (0.5 near the bridge) it slips more than once a period; under 0.02 it is silent |  | 0 to 4 |  |  |
+| `speed` | in | The bow's speed, the dynamic; under 0 an up-bow |  | -1 to 1 |  |  |
+| `position` | in | Where the bow is, as a share of the string from the bridge: under 0.05 sul ponticello, over 0.2 sul tasto | 0.12 | 0.02 to 0.5 |  |  |
+| `noise` | in | Rosin: a jitter in the friction |  | 0 to 1 |  |  |
+| `out` | out | The force on the bridge |  | -1 to 1 | full scale |  |
+| `velocity` | out | The string's velocity under the bow: `speed' while it sticks |  |  |  |  |
 | `state` | state |  |  |  |  |  |
 
 ### osc::buzzer

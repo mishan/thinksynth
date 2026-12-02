@@ -1541,7 +1541,14 @@ endif()
 add_test(NAME notebendcheck
          COMMAND notebendcheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME mpecheck
-         COMMAND mpecheck -p "${PROJECT_BINARY_DIR}/plugins/")
+         COMMAND mpecheck -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${PROJECT_SOURCE_DIR}/dsp/violin.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/viola.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/cello.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass.dsp")
+# The bowed patches' libraries.
+set_tests_properties(mpecheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME routecheck
          COMMAND routecheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME hidpanecheck COMMAND hidpanecheck)

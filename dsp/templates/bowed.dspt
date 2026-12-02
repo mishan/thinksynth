@@ -1,0 +1,98 @@
+# Bowed -- a bowed string instrument: the bowing arm (bowing.dspt) on
+# osc::bow, through a body, and the ring the body ends on. A patch gives
+# the member and its level:
+#
+#   use "bowed";
+#   node player bowed { pitch = freq->out; trigger = ionode->trigger;
+#                       velocity = ionode->velocity; pressure = @Pressure;
+#                       expression = @Expression; modwheel = @ModWheel;
+#                       member = 0; gain = 4; };
+#   node ionode { ...; out0 = player->out; play = player->play; };
+
+use "bowing";
+
+template ring {
+    description "What rings on after the bow stops: the voice ends on this, fading over three times the release.";
+    tags "ring, release, strings";
+
+    @trigger;
+
+    @release = 80 ms;
+    @release.widget = 1;
+    @release.min = 10ms;
+    @release.max = 2000ms;
+    @release.label = "Release";
+
+    node long math::mul { in0 = @release; in1 = 3; };
+
+    node env env::adsr {
+        a = 0;
+        d = 0;
+        s = 1;
+        r = long->out;
+        p = 1;
+        trigger = @trigger;
+    };
+
+    port out = env->out;
+    port play = env->play;
+};
+
+template bowed {
+    description "A bowed string instrument: a bow arm on a waveguide string through a violin's, viola's, cello's or bass's body, and the ring the body ends on.";
+    tags "strings, bow, violin, viola, cello, bass, body";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @trigger;
+    @velocity;
+    @pressure;
+    @expression;
+    @modwheel;
+    @member;
+    @member.description = "The body: 0 violin, 1 viola, 2 cello, 3 bass";
+    @gain;
+    @gain.description = "How loud the body sounds at Level 1";
+
+    @size = 1;
+    @size.widget = 1;
+    @size.min = 0.8;
+    @size.max = 1.25;
+    @size.label = "Body Size";
+
+    @level = 1;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 2;
+    @level.label = "Level";
+
+    node arm bowing {
+        pitch = @pitch;
+        trigger = @trigger;
+        velocity = @velocity;
+        pressure = @pressure;
+        expression = @expression;
+        modwheel = @modwheel;
+    };
+    node string osc::bow {
+        freq = arm->freq;
+        force = arm->force;
+        speed = arm->speed;
+        position = arm->position;
+        noise = arm->noise;
+    };
+    node body filt::body {
+        in = string->out;
+        member = @member;
+        size = @size;
+        radiation = 1;
+    };
+    node ring ring { trigger = @trigger; };
+    node mix math::mul {
+        in0 = body->out;
+        in1 = @level * @gain * ring->out;
+    };
+
+    port out = mix->out;
+    port play = ring->play;
+};

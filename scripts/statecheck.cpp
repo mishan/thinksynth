@@ -2812,6 +2812,717 @@ static void checkLip (const string &pluginPath)
                  6000);
 }
 
+/* osc::bow at `freq', `force' and `position', its speed rising to `speed'
+   over `attack' seconds as a player's bow does from the string. */
+static vector<NodeSpec> bowGraph (float freq, float force, float speed,
+                                  float position = 0, float noise = 0,
+                                  float attack = 0.2f, int rate = TH_DEFAULT_SAMPLES)
+{
+    NodeSpec stroke, bow;
+
+    stroke.name = "stroke";
+    stroke.spelling = "env/ad";
+    stroke.values.push_back(Value{ "a", attack * rate });
+    stroke.values.push_back(Value{ "d", 100.0f * rate });
+    stroke.values.push_back(Value{ "p", speed });
+    bow.name = "bow";
+    bow.spelling = "osc/bow";
+    bow.values.push_back(Value{ "freq", freq });
+    bow.values.push_back(Value{ "force", force });
+    bow.values.push_back(Value{ "position", position });
+    bow.values.push_back(Value{ "noise", noise });
+    bow.wires.push_back(Wire{ "speed", "stroke", "out" });
+
+    return { stroke, bow };
+}
+
+static void checkBow (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    const float force = 0.6f, speed = 0.5f;
+    /* `against', if asked, is the string's velocity under the bow less
+       the bow's: 0 while it sticks. */
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n, vector<float> &got,
+                     vector<float> *against = NULL, int rate = TH_DEFAULT_SAMPLES)
+    {
+        vector<Watch> watch = { Watch{ "bow", "out" }, Watch{ "bow", "velocity" },
+                                Watch{ "stroke", "out" } };
+        vector< vector<float> > out;
+        string why;
+
+        if (!render(pluginPath, spec, watch, 256, n, out, why, rate))
+        {
+            fail("osc::bow renders", why);
+            return false;
+        }
+
+        got = out[0];
+        if (against)
+        {
+            against->resize(n);
+            for (size_t i = 0; i < n; i++)
+                (*against)[i] = out[1][i] - out[2][i];
+        }
+        return true;
+    };
+    auto cents = [&] (float freq, int rate)
+    {
+        vector<float> got;
+
+        if (!play(bowGraph(freq, force, speed, 0, 0, 0.2f, rate), (unsigned)rate,
+                  got, NULL, rate))
+            return 1e9;
+
+        const double rough = pitchOf(got, (size_t)rate * 2 / 5, (size_t)rate / 5,
+                                     freq / 1.4, freq * 1.4, rate);
+        const double f = rough > 0 ? refinePitch(got, (size_t)rate * 2 / 5,
+                                                 (size_t)(20 * rate / rough), rough, rate)
+                                   : 0;
+
+        return f > 0 ? 1200 * log2(f / freq) : 1e9;
+    };
+
+    /* In tune from a bass's E1 to a violin's E7, every quarter tone, at
+       44.1 and 96 kHz. A release that fell on whole samples would lock
+       the period to a whole number of them: in tune where it nearly is
+       one, tens of cents off between, so a coarser grid can miss it. */
+    for (int rate : { R, 96000 })
+    {
+        double worst = 0;
+        string said;
+
+        for (int quarter = 56; quarter <= 200; quarter++)
+        {
+            const float f = (float)(440 * pow(2.0, (quarter / 2.0 - 69) / 12.0));
+            const double c = cents(f, rate);
+
+            if (fabs(c) > worst)
+            {
+                worst = fabs(c);
+                said = num(f) + " Hz: " + num(c) + " cents";
+            }
+        }
+
+        okOrFail(worst < 5, "osc::bow: in tune within 5 cents at " + num(rate) +
+                 " Hz", said);
+    }
+
+    /* Helmholtz motion: from 20 periods after the stroke is up to speed --
+       over 0.2 s or 40 periods, a low string wanting a slower stroke --
+       the string under the bow slips once in at least nine periods of ten,
+       a slip being a run of two samples moving against the bow by a fifth
+       of its speed, and sticks for 1 - position of the time within a
+       tenth; and the bridge has a sawtooth's harmonics, 2 to 5 within
+       3 dB of 1 / n. */
+    {
+        string wrong;
+
+        for (float f : { 41.2f, 98.0f, 220.0f, 440.0f, 1319.0f })
+            for (float pos : { 0.08f, 0.12f, 0.2f })
+            {
+                vector<float> got, against;
+                const float attack = fmaxf(0.2f, 40 / f);
+                const unsigned n = (unsigned)(R * (attack + fmaxf(0.8f, 60 / f)));
+
+                if (!play(bowGraph(f, force, speed, pos, 0, attack), n, got, &against))
+                    continue;
+
+                const double period = R / f;
+                const size_t from = (size_t)(attack * R + 20 * period);
+                double once = 0, periods = 0, stuck = 0, counted = 0;
+
+                for (int k = 0; from + (k + 1) * period < (double)n; k++)
+                {
+                    int slips = 0;
+                    size_t run = 0;
+
+                    for (size_t i = from + (size_t)(k * period); i < from + (size_t)((k + 1) * period); i++)
+                    {
+                        const bool sticks = fabs(against[i]) < 0.2f * speed;
+
+                        slips += sticks && run >= 2;
+                        run = sticks ? 0 : run + 1;
+                        stuck += sticks;
+                        counted++;
+                    }
+
+                    once += slips == 1;
+                    periods++;
+                }
+
+                const double share = counted > 0 ? stuck / counted / (1 - pos) : 0;
+
+                if (!(once >= 0.9 * periods && fabs(share - 1) < 0.1))
+                    wrong += " " + num(f) + " Hz at " + num(pos) + ": once in " +
+                             num(once) + " of " + num(periods) + " periods, sticking " +
+                             num(share) + " of 1 - position;";
+            }
+
+        okOrFail(wrong.empty(), "osc::bow: the string sticks and slips once a "
+                 "period, sticking 1 - position of it", wrong);
+
+        vector<float> got;
+
+        if (play(bowGraph(220, force, speed), R, got))
+        {
+            string off;
+
+            for (int n = 2; n <= 5; n++)
+            {
+                const double d = dB(hannBin(got, R / 2, R / 4, 220.0 * n) /
+                                    hannBin(got, R / 2, R / 4, 220)) + dB(n);
+
+                if (fabs(d) > 3)
+                    off += " harmonic " + num(n) + " " + num(d) + " dB;";
+            }
+
+            okOrFail(off.empty(), "osc::bow: a sawtooth on the bridge, harmonics 2 "
+                     "to 5 within 3 dB of 1 / n", off);
+        }
+    }
+
+    /* Under its least force the bow slides and the string is silent; over
+       it, it sounds; at each position. */
+    {
+        string wrong;
+
+        for (float pos : { 0.05f, 0.12f, 0.25f })
+        {
+            vector<float> under, over;
+
+            if (!play(bowGraph(220, 0.005f, speed, pos), R, under) ||
+                !play(bowGraph(220, force, speed, pos), R, over))
+                continue;
+
+            if (!(rms(under, R / 2) < 1e-4 && rms(over, R / 2) > 0.05))
+                wrong += " position " + num(pos) + ": under " + num(rms(under, R / 2)) +
+                         ", over " + num(rms(over, R / 2)) + ";";
+        }
+
+        okOrFail(wrong.empty(), "osc::bow: silent under its least force, sounding "
+                 "over it", wrong);
+    }
+
+    /* Whatever it is asked -- force to ten times its range, the position and
+       speed past their ends, either way, a stroke or a bow that starts at
+       speed, the force, position or note moved at audio rate -- finite and
+       bounded, over 200 seeded settings. */
+    {
+        uint32_t lcg = 11;
+        auto any = [&lcg] ()
+        {
+            lcg = lcg * 1664525u + 1013904223u;
+            return (float)(lcg >> 8) / (float)(1u << 24);
+        };
+        double worst = 0;
+        bool finite = true;
+        string said;
+
+        for (int k = 0; k < 200; k++)
+        {
+            float d[6];
+
+            for (float &v : d)
+                v = any();
+
+            vector<NodeSpec> spec = bowGraph(10 * powf(600, d[0]), 10 * d[1] * d[1],
+                                             -1.2f + 2.4f * d[2], -0.1f + 0.7f * d[3],
+                                             1.2f * d[4], 0.3f * d[5]);
+
+            if (k % 3 == 1)
+            {
+                spec[1].wires.clear();
+                spec[1].values.push_back(Value{ "speed", -1.2f + 2.4f * d[2] });
+            }
+            else
+                spec[0].values[2].value = fabsf(spec[0].values[2].value);
+            if (k % 3 == 0)
+            {
+                const Value moved[] = { { "force", 2 }, { "position", 0.3f }, { "freq", 300 } };
+                const Value &m = moved[k / 3 % 3];
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values.push_back(Value{ "freq", 20 + 2000 * any() });
+                lfo.values.push_back(Value{ "amp", m.value });
+                for (size_t v = 0; v < spec[1].values.size(); v++)
+                    if (!strcmp(spec[1].values[v].arg, m.arg))
+                        spec[1].values.erase(spec[1].values.begin() + v);
+                spec[1].wires.push_back(Wire{ m.arg, "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+
+            vector<float> got;
+
+            if (!play(spec, R / 4, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            if (peak(got, 0) > worst)
+            {
+                worst = peak(got, 0);
+                said = "setting " + num(k);
+            }
+        }
+
+        okOrFail(finite && worst < 4, "osc::bow: any force, speed, position and "
+                 "note finite and bounded", "peak " + num(worst) + " at " + said);
+    }
+
+    /* Nothing that is not a number gets out. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        bool fine = true;
+
+        for (int which = 0; which < 4; which++)
+        {
+            vector<NodeSpec> spec = bowGraph(440, force, speed);
+            vector<float> got;
+
+            spec[1].values[which].value = nan;
+            fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        }
+
+        vector<NodeSpec> spec = bowGraph(440, force, speed);
+        vector<float> got;
+
+        spec[0].values[2].value = nan;
+        fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+
+        okOrFail(fine, "osc::bow: a NaN in any input, silence", "");
+    }
+
+    /* A slide up an octave over a second and a half: the pitch rises every
+       25 ms frame, each frame's rise within 3 cents of its neighbors' -- a
+       read that moved in whole samples steps it by several -- and the level
+       holds. A bound on the step from sample to sample says nothing here:
+       the largest is the sawtooth's own, and a click half its size hides
+       under it. */
+    {
+        vector<NodeSpec> slide = bowGraph(0, force, speed);
+        NodeSpec ramp, base;
+
+        ramp.name = "ramp";
+        ramp.spelling = "env/ad";
+        ramp.values.push_back(Value{ "a", 1.5f * R });
+        ramp.values.push_back(Value{ "d", 10.0f * R });
+        ramp.values.push_back(Value{ "p", 1 });
+        base.name = "base";
+        base.spelling = "math/add";
+        base.values.push_back(Value{ "in1", 1 });
+        base.wires.push_back(Wire{ "in0", "ramp", "out" });
+
+        NodeSpec hz;
+
+        hz.name = "hz";
+        hz.spelling = "math/mul";
+        hz.values.push_back(Value{ "in1", 220 });
+        hz.wires.push_back(Wire{ "in0", "base", "out" });
+        slide[1].values.erase(slide[1].values.begin());
+        slide[1].wires.push_back(Wire{ "freq", "hz", "out" });
+        slide.insert(slide.begin(), { ramp, base, hz });
+
+        vector<float> got;
+
+        if (play(slide, R * 3 / 2, got))
+        {
+            bool rising = true, level = true;
+            double last = 0;
+            const size_t hop = R / 40, from = R / 2;
+            vector<double> rise;
+
+            for (size_t at = from; at + hop * 2 < (size_t)(R * 3 / 2); at += hop)
+            {
+                const double near = 220 * (1 + (double)at / (1.5 * R));
+                const double rough = pitchOf(got, at, hop, near / 1.4, near * 1.4);
+                const double f = rough > 0 ? refinePitch(got, at, hop / 2, rough) : 0;
+
+                rising = rising && f > last;
+                if (last > 0)
+                    rise.push_back(1200 * log2(f / last));
+                last = f;
+
+                double e = 0;
+
+                for (size_t i = at; i < at + hop; i++)
+                    e += (double)got[i] * got[i];
+
+                level = level && sqrt(e / hop) > 0.5 * rms(got, from);
+            }
+
+            double jerk = 0;
+
+            for (size_t k = 1; k + 1 < rise.size(); k++)
+                jerk = fmax(jerk, fabs(rise[k] - (rise[k - 1] + rise[k + 1]) / 2));
+
+            okOrFail(rising && level && jerk < 3, "osc::bow: a slide rises "
+                     "smoothly and the level holds",
+                     string(rising ? "" : "the pitch falls; ") +
+                     (level ? "" : "the level dips; ") + "a frame's rise " + num(jerk) +
+                     " cents off its neighbors'");
+        }
+
+        windowsAgree(pluginPath, slide, "bow", "out", "osc::bow: a slide, one "
+                     "sample at a time and five hundred agree", R);
+    }
+
+    windowsAgree(pluginPath, bowGraph(330, force, speed, 0.1f, 0.3f), "bow", "out",
+                 "osc::bow: one sample at a time and five hundred agree", 6000);
+}
+
+/* filt::body radiating as its member does, after `src': a one-sample
+   click (env::ad with no attack and a decay of one sample), or what a
+   caller wires in its place. */
+static vector<NodeSpec> bodyGraph (float member, float size)
+{
+    NodeSpec src, body;
+
+    src.name = "src";
+    src.spelling = "env/ad";
+    src.values.push_back(Value{ "a", 0 });
+    src.values.push_back(Value{ "d", 1 });
+    src.values.push_back(Value{ "p", TH_MAX });
+    body.name = "body";
+    body.spelling = "filt/body";
+    body.values.push_back(Value{ "member", member });
+    body.values.push_back(Value{ "size", size });
+    body.values.push_back(Value{ "radiation", 1 });
+    body.wires.push_back(Wire{ "in", "src", "out" });
+
+    return { src, body };
+}
+
+static void checkBody (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n, vector<float> &got)
+    {
+        string why;
+
+        if (!render1(pluginPath, spec, "body", "out", 256, n, got, why))
+        {
+            fail("filt::body renders", why);
+            return false;
+        }
+
+        return true;
+    };
+
+    /* Each member's signature modes -- A0, the corpus bend, B1- and B1+,
+       from the literature and not from the plugin -- at 1 and 1.2 times
+       the size. A sine at each for a second, then cut: the body rings on
+       at the mode's own frequency, within 1%, and falls 60 dB in
+       ln(1000) Q / (pi f) seconds within 20% -- a Q too low dies early,
+       too high rings on. The neighbors ring too, off their resonance,
+       and beat with it a little. */
+    {
+        const struct { const char *name; double hz[4], q[4]; } signature[] = {
+            { "violin", { 275, 405, 470, 540 }, { 18, 22, 30, 30 } },
+            { "viola", { 230, 340, 395, 460 }, { 18, 22, 30, 30 } },
+            { "cello", { 100, 145, 175, 210 }, { 16, 20, 28, 28 } },
+            { "bass", { 60, 85, 105, 130 }, { 15, 18, 25, 25 } },
+        };
+        string wrong;
+        double worstHz = 0, worstT = 0;
+
+        for (int m = 0; m < 4; m++)
+            for (float size : { 1.0f, 1.2f })
+                for (int k = 0; k < 4; k++)
+                {
+                    const double want = signature[m].hz[k] / size;
+                    const double t60 = log(1000.0) * signature[m].q[k] / (M_PI * want);
+                    vector<NodeSpec> spec = bodyGraph((float)m, size);
+                    NodeSpec sine, ramp, shift, steep, gate, drive;
+
+                    sine.name = "sine";
+                    sine.spelling = "osc/simple";
+                    sine.values.push_back(Value{ "freq", (float)want });
+                    sine.values.push_back(Value{ "amp", 0.1f });
+                    /* 1 falling to 0 over two seconds, made a gate that
+                       shuts at one. */
+                    ramp.name = "ramp";
+                    ramp.spelling = "env/ad";
+                    ramp.values.push_back(Value{ "a", 0 });
+                    ramp.values.push_back(Value{ "d", 2.0f * R });
+                    ramp.values.push_back(Value{ "p", 1 });
+                    shift.name = "shift";
+                    shift.spelling = "math/sub";
+                    shift.wires.push_back(Wire{ "in0", "ramp", "out" });
+                    shift.values.push_back(Value{ "in1", 0.5f });
+                    steep.name = "steep";
+                    steep.spelling = "math/mul";
+                    steep.wires.push_back(Wire{ "in0", "shift", "out" });
+                    steep.values.push_back(Value{ "in1", 1e6f });
+                    gate.name = "gate";
+                    gate.spelling = "math/clamp";
+                    gate.wires.push_back(Wire{ "in", "steep", "out" });
+                    gate.values.push_back(Value{ "lo", 0 });
+                    gate.values.push_back(Value{ "hi", 1 });
+                    drive.name = "drive";
+                    drive.spelling = "math/mul";
+                    drive.wires.push_back(Wire{ "in0", "sine", "out" });
+                    drive.wires.push_back(Wire{ "in1", "gate", "out" });
+                    spec[1].wires.clear();
+                    spec[1].wires.push_back(Wire{ "in", "drive", "out" });
+                    spec.erase(spec.begin());
+                    spec.insert(spec.begin(), { sine, ramp, shift, steep, gate, drive });
+
+                    vector<float> got;
+
+                    if (!play(spec, (unsigned)(R * (1 + t60) + R / 10), got))
+                        continue;
+
+                    const size_t cut = R + 2;
+
+                    const size_t span = (size_t)(t60 / 3 * R);
+                    const double rough = pitchOf(got, cut, span / 2, want / 1.2, want * 1.2);
+                    const double f = rough > 0 ? refinePitch(got, cut, span / 2, rough) : 0;
+                    /* The fall: a line through the decibels of each
+                       period's peak, so a beat averages out. */
+                    const size_t period = (size_t)(R / want) + 1;
+                    double sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
+
+                    for (size_t at = cut; at + period <= cut + span; at += period)
+                    {
+                        double top = 0;
+
+                        for (size_t i = at; i < at + period; i++)
+                            top = fmax(top, fabs((double)got[i]));
+
+                        const double x = (double)(at - cut) / R, y = dB(top);
+
+                        sx += x;
+                        sy += y;
+                        sxx += x * x;
+                        sxy += x * y;
+                        n++;
+                    }
+
+                    const double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+                    const double t = slope < 0 ? -60 / slope : 0;
+                    const double offHz = f > 0 ? fabs(f / want - 1) : 1;
+                    const double offT = fabs(t / t60 - 1);
+
+                    worstHz = fmax(worstHz, offHz);
+                    worstT = fmax(worstT, offT);
+
+                    if (!(offHz < 0.01 && offT < 0.2))
+                        wrong += string(" ") + signature[m].name + " size " + num(size) +
+                                 " mode " + num(want) + " Hz: rings at " + num(f) +
+                                 ", T60 " + num(t) + " s against " + num(t60) + ";";
+                }
+
+        okOrFail(wrong.empty(), "filt::body: each member's A0, CBR, B1- and B1+ "
+                 "ring where the literature puts them, and as long as their Q",
+                 wrong);
+    }
+
+    /* Radiating, under its air resonance a body moves little air: an
+       octave under A0 the response is at least 24 dB under B1+'s, at
+       every member. */
+    {
+        const double a0[] = { 275, 230, 100, 60 }, b1[] = { 540, 460, 210, 130 };
+        string loud;
+
+        for (int m = 0; m < 4; m++)
+        {
+            vector<float> h;
+
+            if (!play(bodyGraph((float)m, 1), 3 * R, h))
+                continue;
+
+            const double under = dB(bin(h, 0, h.size(), a0[m] / 2) /
+                                    bin(h, 0, h.size(), b1[m]));
+
+            if (!(under < -24))
+                loud += " member " + num(m) + ": " + num(under) + " dB;";
+        }
+
+        okOrFail(loud.empty(), "filt::body: an octave under A0 it radiates "
+                 "little", loud);
+    }
+
+    /* A full-scale square into it, every member and size, member and size
+       moved at audio rate: finite and bounded. */
+    {
+        double worst = 0;
+        bool finite = true;
+
+        for (int k = 0; k < 24; k++)
+        {
+            vector<NodeSpec> spec = bodyGraph((float)(k % 4), 0.5f + 0.0625f * k);
+            NodeSpec sq;
+
+            sq.name = "sq";
+            sq.spelling = "osc/simple";
+            sq.values.push_back(Value{ "freq", 30.0f + 40.0f * k });
+            sq.values.push_back(Value{ "waveform", 2 });
+            spec[1].wires.clear();
+            spec[1].wires.push_back(Wire{ "in", "sq", "out" });
+            if (k % 3 == 0)
+            {
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values.push_back(Value{ "freq", 50.0f + 100.0f * k });
+                lfo.values.push_back(Value{ "amp", 3 });
+                spec[1].values.erase(spec[1].values.begin() + (k % 2));
+                spec[1].wires.push_back(Wire{ k % 2 ? "size" : "member", "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+            spec.insert(spec.begin(), sq);
+
+            vector<float> got;
+
+            if (!play(spec, R / 2, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            worst = fmax(worst, peak(got, 0));
+        }
+
+        okOrFail(finite && worst < 8, "filt::body: a full-scale square, any member "
+                 "and size, finite and bounded", "peak " + num(worst));
+    }
+
+    /* A NaN in, silence; a NaN member or size, the violin at its size. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        vector<NodeSpec> spec = bodyGraph(0, 1);
+        vector<float> got, plain, odd;
+
+        spec[0].values[2].value = nan;
+
+        const bool silent = play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        bool same = play(bodyGraph(0, 1), R / 4, plain);
+
+        for (int which = 0; which < 2; which++)
+        {
+            vector<NodeSpec> s = bodyGraph(0, 1);
+
+            s[1].values[which].value = nan;
+            same = same && play(s, R / 4, odd) && odd == plain;
+        }
+
+        okOrFail(silent && same, "filt::body: a NaN in is silence, a NaN member "
+                 "or size the violin as it is", "");
+    }
+
+    /* The radiation follows what the modes play while it is off, so
+       switching it back on brings no state from before: a saw through
+       the body, the radiation on at the start, off, and on again, is from
+       the middle of the gap on the same to the bit as one that was off
+       until it came on. */
+    {
+        auto gate = [&] (const string &on)
+        {
+            /* `on': "early and late", or "late". Each gate is open while
+               a ramp falling over a second is over a level. */
+            vector<NodeSpec> spec = bodyGraph(0, 1);
+            NodeSpec saw, ramp, early, late, steepE, steepL, openE, openL,
+                     shut, both;
+
+            saw.name = "saw";
+            saw.spelling = "osc/simple";
+            saw.values.push_back(Value{ "freq", 220 });
+            saw.values.push_back(Value{ "waveform", 1 });
+            saw.values.push_back(Value{ "amp", 0.1f });
+            ramp.name = "ramp";
+            ramp.spelling = "env/ad";
+            ramp.values.push_back(Value{ "a", 0 });
+            ramp.values.push_back(Value{ "d", (float)R });
+            ramp.values.push_back(Value{ "p", 1 });
+            early.name = "early";
+            early.spelling = "math/sub";
+            early.wires.push_back(Wire{ "in0", "ramp", "out" });
+            early.values.push_back(Value{ "in1", 0.9f });
+            late.name = "late";
+            late.spelling = "math/sub";
+            late.wires.push_back(Wire{ "in0", "ramp", "out" });
+            late.values.push_back(Value{ "in1", 0.4f });
+            steepE.name = "steepE";
+            steepE.spelling = "math/mul";
+            steepE.wires.push_back(Wire{ "in0", "early", "out" });
+            steepE.values.push_back(Value{ "in1", 1e6f });
+            steepL.name = "steepL";
+            steepL.spelling = "math/mul";
+            steepL.wires.push_back(Wire{ "in0", "late", "out" });
+            steepL.values.push_back(Value{ "in1", 1e6f });
+            openE.name = "openE";
+            openE.spelling = "math/clamp";
+            openE.wires.push_back(Wire{ "in", "steepE", "out" });
+            openE.values.push_back(Value{ "lo", 0 });
+            openE.values.push_back(Value{ "hi", 1 });
+            openL.name = "openL";
+            openL.spelling = "math/clamp";
+            openL.wires.push_back(Wire{ "in", "steepL", "out" });
+            openL.values.push_back(Value{ "lo", 0 });
+            openL.values.push_back(Value{ "hi", 1 });
+            /* 1 once the ramp is under 0.4. */
+            shut.name = "shut";
+            shut.spelling = "math/sub";
+            shut.values.push_back(Value{ "in0", 1 });
+            shut.wires.push_back(Wire{ "in1", "openL", "out" });
+            both.name = "both";
+            both.spelling = "math/add";
+            both.wires.push_back(Wire{ "in0", "shut", "out" });
+            if (on == "late")
+                both.values.push_back(Value{ "in1", 0 });
+            else
+                both.wires.push_back(Wire{ "in1", "openE", "out" });
+            spec[1].values.pop_back();
+            spec[1].wires.clear();
+            spec[1].wires.push_back(Wire{ "in", "saw", "out" });
+            spec[1].wires.push_back(Wire{ "radiation", "both", "out" });
+            spec.erase(spec.begin());
+            spec.insert(spec.begin(), { saw, ramp, early, late, steepE, steepL,
+                                        openE, openL, shut, both });
+
+            return spec;
+        };
+        vector<float> twice, once;
+
+        if (play(gate("early and late"), R, twice) && play(gate("late"), R, once))
+        {
+            /* Off in both by 0.3 s, and on again before the end. */
+            const size_t from = (size_t)(0.3 * R);
+            double most = 0;
+
+            for (size_t i = from; i < twice.size(); i++)
+                most = fmax(most, fabs((double)twice[i] - once[i]));
+
+            okOrFail(most == 0 && rms(twice, from) > 0, "filt::body: the radiation "
+                     "switched back on brings back no state from before",
+                     "differs by up to " + num(most));
+        }
+    }
+
+    /* One sample at a time and five hundred agree, the member changing
+       mid-ring and the size moving. */
+    {
+        vector<NodeSpec> spec = bodyGraph(0, 1);
+        NodeSpec lfo, which;
+
+        lfo.name = "lfo";
+        lfo.spelling = "osc/simple";
+        lfo.values.push_back(Value{ "freq", 3 });
+        lfo.values.push_back(Value{ "amp", 0.3f });
+        which.name = "which";
+        which.spelling = "osc/simple";
+        which.values.push_back(Value{ "freq", 7 });
+        which.values.push_back(Value{ "waveform", 2 });
+        which.values.push_back(Value{ "amp", 2 });
+        spec[1].values.erase(spec[1].values.begin(), spec[1].values.begin() + 2);
+        spec[1].wires.push_back(Wire{ "size", "lfo", "out" });
+        spec[1].wires.push_back(Wire{ "member", "which", "out" });
+        spec.insert(spec.begin(), { lfo, which });
+        windowsAgree(pluginPath, spec, "body", "out", "filt::body: one sample at "
+                     "a time and five hundred agree", R / 2);
+    }
+}
+
 static double meanOf (const vector<float> &v, size_t from);
 
 /* dist::fold after a sine: `drive', `symmetry', and the sine's `freq'
@@ -15655,6 +16366,8 @@ int main (int argc, char **argv)
     checkReed(pluginPath);
     checkJet(pluginPath);
     checkLip(pluginPath);
+    checkBow(pluginPath);
+    checkBody(pluginPath);
     checkFold(pluginPath);
     checkLpg(pluginPath);
     checkAdLoop(pluginPath);

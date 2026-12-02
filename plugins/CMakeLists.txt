@@ -43,7 +43,7 @@ think_add_plugin_category(filt     allpass comb resonator ink ink2 ink3
                                    inkshape rds ds dshape divbuf res1pole
                                    res2pole res2pole2 resgrav moog svf eq
                                    vowel pianostring sympathetic bar bell
-                                   plate membrane lpg)
+                                   plate membrane lpg body)
 
 think_add_plugin_category(impulse  sine parabola square blackman)
 
@@ -61,7 +61,7 @@ think_add_plugin_category(mixer    add fade mul pan widen)
 think_add_plugin_category(osc      static simple sinsaw buzzer softsqr softsqr2
                                    fmop blep sample grain stretch pad speak
                                    bandosc shapeo multiwave multisined window
-                                   noise unison pd reed jet wavetable lip)
+                                   noise unison pd reed jet wavetable lip bow)
 
 # Visualizers. Not DSP plugins: a different ABI, loaded by the GUI rather than
 # by the parser, drawing with cairo and linking neither libthink nor sigc++.
