@@ -3,7 +3,7 @@
 # swept by an amplifier's envelope whose sustain falls while held. A
 # patch brings its own two oscillators:
 #
-#   use "ts1";
+#   use "tsvoice";
 #   node voice sweptPair { pitch = freq->out; first = osc->out;
 #                          second = osc2->out; trigger = ionode->trigger;
 #                          velocity = ionode->velocity; };
@@ -22,11 +22,11 @@ template trackLow {
     @env;
     @env.description = "The envelope that sweeps it, 0 to 1";
 
-    @cutoff = 4;
-    @cutoff.widget = 1;
-    @cutoff.min = 0;
-    @cutoff.max = 16;
-    @cutoff.label = "Cutoff";
+    @cutoffRatio = 4;
+    @cutoffRatio.widget = 1;
+    @cutoffRatio.min = 0;
+    @cutoffRatio.max = 16;
+    @cutoffRatio.label = "Cutoff";
 
     @famt = 3;
     @famt.widget = 1;
@@ -34,7 +34,7 @@ template trackLow {
     @famt.max = 8;
     @famt.label = "Filter Envelope";
 
-    node lo math::mul { in0 = @pitch; in1 = @cutoff; };
+    node lo math::mul { in0 = @pitch; in1 = @cutoffRatio; };
     node hi math::mul { in0 = lo->out; in1 = @famt; };
     node lp rangeVcf { input = @input; env = @env; lo = lo->out; hi = hi->out; };
 

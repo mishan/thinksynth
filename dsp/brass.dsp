@@ -3,7 +3,7 @@
 # 5-11-2003
 #
 # The crossfade and the amplifier are the synth library's oscFade and vca
-# (dsp/templates/synth.dspt), the filter the ts1 library's trackLow.
+# (dsp/templates/synth.dspt), the filter the tsvoice library's trackLow.
 
 name "Brass Box";
 author "Leif Ames";
@@ -11,7 +11,7 @@ description "Made for brass";
 category "Leads and stabs";
 
 use "synth";
-use "ts1";
+use "tsvoice";
 
     @buzz = 80ms;
     @buzz.min = 0;
@@ -54,6 +54,10 @@ use "ts1";
 
     @res = 2;
     @cutoff = 4;
+    @cutoff.widget = 1;
+    @cutoff.min = 0;
+    @cutoff.max = 16;
+    @cutoff.label = "Cutoff";
     @famt = 2;
     @famt.max = 16;
     @oscmul = 2;
@@ -202,6 +206,7 @@ node tone trackLow {
     input = pair->out;
     pitch = freq->out;
     env = amp->env;
+    cutoffRatio = @cutoff;
 };
 
 node osc osc::simple {

@@ -7,8 +7,6 @@ author "Leif Ames";
 description "2 oscs and lots of envelopes";
 category "Synths";
 
-use "synth";
-
 
 # min and max of frequency for the band limited osc
     @sfreqlo1 = 1000;
@@ -66,21 +64,27 @@ use "synth";
     @res.min = 0;
     @res.max = 15;
 
-# amp envelope: adsfrVca's knobs, labeled by their names as every other
-# knob here shows
+# amp envelope
     @a = 0 ms;
+    @a.widget = 1;
+    @a.min = 0;
     @a.max = 20000ms;
-    @a.label = "a";
     @d = 400 ms;
+    @d.widget = 1;
+    @d.min = 0;
     @d.max = 20000ms;
-    @d.label = "d";
-    @s = 0.3;
-    @s.label = "s";
+    @s = 0.3;    # 1 = full, 0 = off
+    @s.widget = 1;
+    @s.min = 0;
+    @s.max = 1;
     @f = 15000 ms;
-    @f.label = "f";
+    @f.widget = 1;
+    @f.min = 0;
+    @f.max = 20000ms;
     @r = 400 ms;
+    @r.widget = 1;
+    @r.min = 0;
     @r.max = 20000ms;
-    @r.label = "r";
 
 # amp envelope2
     @a2 = 100 ms;
@@ -214,21 +218,34 @@ node freq misc::midi2freq {
     note = ionode->note;
 };
 
-node amp1 adsfrVca {
-    input = osc1->out;
-    trigger = ionode->trigger;
-    velocity = ionode->velocity;
+node suscalc math::mul {
+    in0 = ionode->velocity;
+    in1 = @s;
 };
 
-node amp2 adsfrVca {
-    input = osc2->out;
+node suscalc2 math::mul {
+    in0 = ionode->velocity;
+    in1 = @s2;
+};
+
+node env1 env::adsfr {
+    a = @a;
+    d = @d;
+    s = suscalc->out;
+    f = @f;
+    r = @r;
+    p = ionode->velocity;
     trigger = ionode->trigger;
-    velocity = ionode->velocity;
+};
+
+node env2 env::adsfr {
     a = @a2;
     d = @d2;
-    s = @s2;
+    s = suscalc2->out;
     f = @f2;
     r = @r2;
+    p = ionode->velocity;
+    trigger = ionode->trigger;
 };
 
 node oenv env::adsfr {
@@ -272,7 +289,7 @@ node filtcalc2 misc::midi2freq {
 };
 
 node sqrmap1 env::map {
-    in = amp1->env;
+    in = env1->out;
     inmin = th_min;
     inmax = th_max;
     outmin = @sfreqlo1;
@@ -280,7 +297,7 @@ node sqrmap1 env::map {
 };
 
 node sqrmap2 env::map {
-    in = amp2->env;
+    in = env2->out;
     inmin = th_min;
     inmax = th_max;
     outmin = @sfreqlo2;
@@ -306,9 +323,19 @@ node osc2 osc::simple {
     mul = @oscmul2;
 };
 
+node mixer1 mixer::mul {
+    in0 = osc1->out;
+    in1 = env1->out;
+};
+
+node mixer2 mixer::mul {
+    in0 = osc2->out;
+    in1 = env2->out;
+};
+
 node fademix mixer::fade {
-    in0 = amp1->out;
-    in1 = amp2->out;
+    in0 = mixer1->out;
+    in1 = mixer2->out;
     fade = @oscfade;
 };
 

@@ -2,15 +2,15 @@
 # Leif Ames <ink@bespin.org>
 # 5-11-2003
 #
-# The voice after the two oscillators is the ts1 library's sweptPair
-# (dsp/templates/ts1.dspt).
+# The voice after the two oscillators is the tsvoice library's sweptPair
+# (dsp/templates/tsvoice.dspt).
 
 name "Shapeo";
 author "Leif Ames";
 description "Uses the shapeo osc";
 category "Synths";
 
-use "ts1";
+use "tsvoice";
 
     @shape1 = 0.3;
     @shape1.widget = 1;
@@ -25,6 +25,10 @@ use "ts1";
 
     @res = 1.5;
     @cutoff = 4;
+    @cutoff.widget = 1;
+    @cutoff.min = 0;
+    @cutoff.max = 16;
+    @cutoff.label = "Cutoff";
     @famt = 3;
     @oscmul = 2;
     @oscfade = 0.25;
@@ -52,6 +56,7 @@ node voice sweptPair {
     second = osc2->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffRatio = @cutoff;
 };
 
 node osc osc::shapeo {

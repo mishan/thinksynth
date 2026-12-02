@@ -21,11 +21,11 @@ template vcf {
     @env.description = "The envelope that opens it, 0 to 1";
     @velocity;
 
-    @cutoff = 300;
-    @cutoff.widget = 1;
-    @cutoff.min = 60;
-    @cutoff.max = 8000;
-    @cutoff.label = "Cutoff (Hz)";
+    @cutoffHz = 300;
+    @cutoffHz.widget = 1;
+    @cutoffHz.min = 60;
+    @cutoffHz.max = 8000;
+    @cutoffHz.label = "Cutoff (Hz)";
 
     @depth = 5000;
     @depth.widget = 1;
@@ -41,7 +41,7 @@ template vcf {
 
     node filt filt::svf {
         in = @input;
-        cutoff = @cutoff + @env * @depth * @velocity;
+        cutoff = @cutoffHz + @env * @depth * @velocity;
         res = @res;
     };
 

@@ -18,6 +18,10 @@ use "subtractive";
 
     @mix = 0.4;
     @cutoff = 300;
+    @cutoff.widget = 1;
+    @cutoff.min = 60;
+    @cutoff.max = 8000;
+    @cutoff.label = "Cutoff (Hz)";
     @depth = 5000;
     @res = 0.35;
     @fd = 110 ms;
@@ -47,6 +51,7 @@ node tone snapLow {
     input = source->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffHz = @cutoff;
 };
 
 node amp keyAmp {

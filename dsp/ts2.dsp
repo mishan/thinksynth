@@ -2,15 +2,15 @@
 # Leif Ames <ink@bespin.org>
 # 5-11-2003
 #
-# The voice after the two oscillators is the ts1 library's sweptPair
-# (dsp/templates/ts1.dspt).
+# The voice after the two oscillators is the tsvoice library's sweptPair
+# (dsp/templates/tsvoice.dspt).
 
 name "TS-2";
 author "Leif Ames";
 description "A soft square frequency-modulating a second oscillator of any waveform, into a swept resonant lowpass.";
 category "Synths";
 
-use "ts1";
+use "tsvoice";
 
     @blim = 0.5;
     @blim.widget = 1;
@@ -43,6 +43,10 @@ use "ts1";
 
     @res = 1.5;
     @cutoff = 4;
+    @cutoff.widget = 1;
+    @cutoff.min = 0;
+    @cutoff.max = 16;
+    @cutoff.label = "Cutoff";
     @famt = 3;
     @oscmul = 0.5;
     @oscmul.label = "OSC2 Multiplier";
@@ -71,6 +75,7 @@ node voice sweptPair {
     second = osc2->out;
     trigger = ionode->trigger;
     velocity = ionode->velocity;
+    cutoffRatio = @cutoff;
 };
 
 node map2 math::mul {
