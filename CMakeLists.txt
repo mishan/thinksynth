@@ -59,7 +59,7 @@ include(TestBigEndian)
 # the slow inputs' filters, so it is too.
 # ---------------------------------------------------------------------------
 
-set(THINK_LIB_MAJOR 11)
+set(THINK_LIB_MAJOR 12)
 set(THINK_LIB_MINOR 0)
 
 # ---------------------------------------------------------------------------

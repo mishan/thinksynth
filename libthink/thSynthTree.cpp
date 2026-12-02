@@ -205,7 +205,17 @@ thArg *thSynthTree::getArg (thNode *node, const string &argname)
     return args;
 }
 
+/* Every plugin calls this once an arg a fire, and on a loop a fire is a
+   sample, so what the loop has already resolved this window comes back
+   before anything else is looked at. */
 thArg *thSynthTree::getArg (thNode *node, int argindex)
+{
+    thArg *const held = node ? node->resolved(argindex) : NULL;
+
+    return held ? held : resolveArg(node, argindex);
+}
+
+thArg *thSynthTree::resolveArg (thNode *node, int argindex)
   /* Follow pointers and return a thArg of a float string */
 {
     thArg *args;
@@ -217,6 +227,8 @@ thArg *thSynthTree::getArg (thNode *node, int argindex)
 
     if ((args = node->smoothed(argindex)) != NULL)
         return args;
+
+    thNode *const owner = node;
 
     args = node->getArg(argindex);
 
@@ -244,6 +256,8 @@ thArg *thSynthTree::getArg (thNode *node, int argindex)
             printf("ERROR!  INDEXED NODE POINTS TO NOWHERE!\n");
         }
     }   /* Maybe also add some kind of infinite-loop checking thing? */
+
+    owner->keepResolved(argindex, args);
 
     return args;
 }
@@ -879,10 +893,24 @@ void thSynthTree::prepareLoop (Loop &loop)
     loop.filled.assign(loop.outs.size(), 0);
     loop.handed.assign(loop.ins.size(), 0);
 
+    size_t slots = 0;
+
+    for (size_t k = 0; k < loop.nodes.size(); k++)
+        slots += loop.nodes[k]->argCount();
+
+    loop.resolved.reserve(slots);
+
     const unsigned int windowlen = synth_ ? synth_->getWindowlen() : 0;
 
     loop.inData.reserve(loop.ins.size() * windowlen);
     loop.outData.reserve(loop.outs.size() * windowlen);
+}
+
+static bool resolveLoopArgs = true;
+
+void thSynthTree::setResolveLoopArgs (bool on)
+{
+    resolveLoopArgs = on;
 }
 
 /* A window of a loop, one sample at a time.
@@ -938,6 +966,28 @@ void thSynthTree::runLoop (Loop &loop, thNode *entry, unsigned int windowlen)
         }
     }
 
+    /* What an arg resolves to moves only between windows -- a chanarg
+       swapped, a voice restored from the pool, a live edit -- and never
+       while a plugin fires, so the walk below follows each pointer chain
+       once a window rather than once a sample. A glide's ramp does move
+       from sample to sample, which is why thNode::resolved() hands out
+       nothing while one is live. */
+    size_t slots = 0;
+
+    for (size_t k = 0; k < loop.nodes.size(); k++)
+        slots += loop.nodes[k]->argCount();
+
+    loop.resolved.assign(slots, NULL);
+    slots = 0;
+
+    for (size_t k = 0; resolveLoopArgs && k < loop.nodes.size(); k++)
+    {
+        const int count = loop.nodes[k]->argCount();
+
+        loop.nodes[k]->setResolved(loop.resolved.data() + slots, count);
+        slots += count;
+    }
+
     inLoop_ = true;
 
     for (unsigned int s = 0; s < windowlen; s++)
@@ -962,6 +1012,9 @@ void thSynthTree::runLoop (Loop &loop, thNode *entry, unsigned int windowlen)
     }
 
     inLoop_ = false;
+
+    for (size_t k = 0; k < loop.nodes.size(); k++)
+        loop.nodes[k]->setResolved(NULL, 0);
 
     for (size_t k = 0; k < loop.ins.size(); k++)
         if (loop.handed[k])

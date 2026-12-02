@@ -116,6 +116,23 @@ public:
         return NULL;
     }
 
+    /* What arg `index' resolves to while the node's loop runs a sample
+       at a time (see thSynthTree::runLoop), or NULL: off a loop, not
+       looked up yet this window, or with a glide live, whose ramp getArg
+       hands out instead. */
+    thArg *resolved (int index) const {
+        return smoothLive_ == 0 && (unsigned)index < (unsigned)resolvedCount_
+            ? resolved_[index] : NULL;
+    }
+    void keepResolved (int index, thArg *arg) {
+        if ((unsigned)index < (unsigned)resolvedCount_)
+            resolved_[index] = arg;
+    }
+    void setResolved (thArg **slots, int count) {
+        resolved_ = slots;
+        resolvedCount_ = count;
+    }
+
     void setSmoothLive (int k) { live_[smoothLive_++] = k; }
     void clearSmoothLive (void) { smoothLive_ = 0; }
     void initSmoothing (void);
@@ -142,6 +159,9 @@ private:
     std::vector<Smooth> smooth_;
     std::vector<int>    live_;
     int                 smoothLive_;
+
+    thArg **resolved_ = NULL;
+    int     resolvedCount_ = 0;
 };
 
 #endif /* TH_NODE_H */
