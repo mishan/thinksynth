@@ -360,11 +360,11 @@ public:
         bool back;
 
         /* A back edge on a loop the signal goes round, port to port, drawn
-           dashed. Some shipped DSPs are genuine feedback loops (reverb01,
-           dfb, smoothie and friends); these want drawing differently rather
-           than being treated as an error. A loop only through boxes, as
-           through a use whose output does not read the input it is wired
-           back into, is not one. */
+           dashed. Some shipped DSPs are genuine feedback loops (fx/cassette,
+           fx/spring); these want drawing differently rather than being
+           treated as an error. A loop only through boxes, as through a use
+           whose output does not read the input it is wired back into, is
+           not one. */
         bool feedback;
 
         Edge (void) : fromBox(-1), toBox(-1), fromPort(-1), toPort(-1),
