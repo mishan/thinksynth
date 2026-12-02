@@ -1,0 +1,43 @@
+# Drum 808 -- the 808's tuned drum, on the percussion library's words: the
+# kick, the toms and the congas are one circuit with different parts in
+# it. A patch gives the pitch and the parts:
+#
+#   use "drum808";
+#   node drum tunedDrum { pitch = freq->out; velocity = ionode->velocity;
+#                         attack = 0.3 ms; length = 2 ms; corner = 1800; };
+#   node ionode { ...; out0 = drum->out; play = drum->play; };
+
+use "perc";
+
+template tunedDrum {
+    description "The 808's tuned drum: a sine falling to its pitch, a high-passed click blended in with Click, both driven and enveloped.";
+    tags "drum, 808, kick, tom, conga";
+
+    @pitch;
+    @pitch.description = "The drum's pitch, Hz";
+    @velocity;
+    @attack;
+    @attack.description = "How long the envelope takes to rise";
+    @length;
+    @length.description = "How long the click lasts";
+    @corner;
+    @corner.description = "The click's high-pass corner, Hz";
+
+    @click = 0.35;
+    @click.widget = 1;
+    @click.min = 0;
+    @click.max = 1;
+    @click.label = "Click";
+
+    node body sweptSine { pitch = @pitch; };
+    node click noiseBurst { length = @length; };
+    node tick filt::svf { in = click->out; cutoff = @corner; res = 0.2; };
+    node amp driveAmp {
+        input = body->out * 0.9 + tick->out_high * @click;
+        velocity = @velocity;
+        attack = @attack;
+    };
+
+    port out = amp->out;
+    port play = amp->play;
+};

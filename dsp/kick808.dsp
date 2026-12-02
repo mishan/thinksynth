@@ -26,11 +26,15 @@
 # sound. `Drive' is much gentler than the 909's: this kick is a sine and
 # is supposed to stay one, and the saturation is only there to round the
 # very top of the attack.
+#
+# The drum is the drum808 library's tunedDrum (dsp/templates/drum808.dspt).
 
 name "Kick 808";
 author "Misha Nasledov";
 description "A low sine with a long decay and a click: the 808 bass drum.";
 category "Drums";
+
+use "drum808";
 
     @tune = 52;
     @tune.widget = 1;
@@ -42,84 +46,29 @@ category "Drums";
     # 808's own sweep is small -- the network is rung, not swept -- and
     # this is what stops the attack sounding like a sine fading in.
     @drop = 0.5;
-    @drop.widget = 1;
-    @drop.min = 0;
     @drop.max = 3;
-    @drop.label = "Pitch Drop";
-
     @sweep = 45 ms;
-    @sweep.widget = 1;
-    @sweep.min = 1ms;
     @sweep.max = 400ms;
-    @sweep.label = "Sweep";
-
     @decay = 900 ms;
-    @decay.widget = 1;
     @decay.min = 100ms;
-    @decay.max = 3000ms;
-    @decay.label = "Decay";
-
     @click = 0.3;
-    @click.widget = 1;
-    @click.min = 0;
-    @click.max = 1;
-    @click.label = "Click";
-
     @drive = 1.3;
-    @drive.widget = 1;
-    @drive.min = 1;
-    @drive.max = 4;
-    @drive.label = "Drive";
 
 node ionode {
     channels = 2;
-    out0 = out->out;
-    out1 = out->out;
-    play = env->play;
-};
-
-node penv env::ad {
-    a = 0;
-    d = @sweep;
-};
-
-node body osc::simple {
-    freq = @tune * (1 + @drop * penv->out);
-    waveform = 0;
-};
-
-node cenv env::ad {
-    a = 0;
-    d = 2 ms;
-};
-
-node noise osc::noise {
-    color = 0;
-    amp = 1;
+    out0 = drum->out;
+    out1 = drum->out;
+    play = drum->play;
 };
 
 # The click through a high-pass: what leaks past the network on a real
 # one is the edge of the trigger and nothing below it.
-node tick filt::svf {
-    in = noise->out * cenv->out;
-    cutoff = 2500;
-    res = 0.2;
-};
-
-node env env::ad {
-    a = 0.5 ms;
-    d = @decay;
-    p = ionode->velocity;
-};
-
-node sum dist::saturate {
-    in = body->out * 0.9 + tick->out_high * @click;
-    factor = @drive;
-};
-
-node out mixer::mul {
-    in0 = sum->out;
-    in1 = env->out;
+node drum tunedDrum {
+    pitch = @tune;
+    velocity = ionode->velocity;
+    attack = 0.5 ms;
+    length = 2 ms;
+    corner = 2500;
 };
 
 io ionode;

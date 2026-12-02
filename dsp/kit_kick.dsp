@@ -27,11 +27,16 @@
 # *within a window*, so one used as a source repeats once a window and
 # renders differently at 256 samples than at 1024. See rim808.dsp, which
 # found it first. An env::ad click is one click, over when it says it is.
+#
+# The head, the felt and the amp are the percussion library's
+# (dsp/templates/perc.dspt): sweptSine, noiseBurst and driveAmp.
 
 name "Kit Kick";
 author "Misha Nasledov";
 description "A head that falls an octave, a shell it rings and a beater click: the acoustic kick.";
 category "Drums";
+
+use "perc";
 
     @tune = 55;
     @tune.widget = 1;
@@ -40,16 +45,13 @@ category "Drums";
     @tune.label = "Tune (Hz)";
 
     @sweep = 30 ms;
-    @sweep.widget = 1;
     @sweep.min = 2ms;
     @sweep.max = 200ms;
     @sweep.label = "Head Sweep";
 
     @decay = 260 ms;
-    @decay.widget = 1;
     @decay.min = 40ms;
     @decay.max = 2000ms;
-    @decay.label = "Decay";
 
     @shell = 80;
     @shell.widget = 1;
@@ -76,43 +78,24 @@ category "Drums";
     @click.label = "Beater Tone (Hz)";
 
     @drive = 1.6;
-    @drive.widget = 1;
-    @drive.min = 1;
     @drive.max = 6;
-    @drive.label = "Drive";
 
 node ionode {
     channels = 2;
-    out0 = out->out;
-    out1 = out->out;
-    play = env->play;
+    out0 = amp->out;
+    out1 = amp->out;
+    play = amp->play;
 };
 
 # The gesture: 1 at the moment of contact and 0 a sweep later, so the
 # head starts an octave up and settles at `Tune'.
-node penv env::ad {
-    a = 0;
-    d = @sweep;
-};
-
-node head osc::simple {
-    freq = @tune * (1 + penv->out);
-    waveform = 0;
-};
-
-node noise osc::noise {
-    color = 0;
-    amp = 1;
-};
+node head sweptSine { pitch = @tune; drop = 1; };
 
 # The felt: four milliseconds of it, which is a beater and not a snare.
-node benv env::ad {
-    a = 0;
-    d = 4 ms;
-};
+node felt noiseBurst { length = 4 ms; };
 
 node beater filt::svf {
-    in = noise->out * benv->out;
+    in = felt->out;
     cutoff = @click;
     res = 0.3;
 };
@@ -126,23 +109,13 @@ node shell filt::svf {
     res = 0.97;
 };
 
-node env env::ad {
-    a = 0.5 ms;
-    d = @decay;
-    p = ionode->velocity;
-};
-
 # Velocity into the beater as well as the level: a harder stroke is a
 # brighter one, which is the difference between a drum and a fader.
-node sum dist::saturate {
-    in = head->out * 0.8 + shell->out_band * @body * 1.6 +
-         beater->out_band * @beater * ionode->velocity * 1.4;
-    factor = @drive;
-};
-
-node out mixer::mul {
-    in0 = sum->out;
-    in1 = env->out;
+node amp driveAmp {
+    input = head->out * 0.8 + shell->out_band * @body * 1.6 +
+            beater->out_band * @beater * ionode->velocity * 1.4;
+    velocity = ionode->velocity;
+    attack = 0.5 ms;
 };
 
 io ionode;
