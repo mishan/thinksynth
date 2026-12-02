@@ -1109,9 +1109,8 @@ void thMidiChan::process (RetireQueue *retire, thProbe *const *probes,
                     samplerate_);
     }
 
-    /* The quotient every voice's mix multiplies by, which it divided out
-       afresh per voice per sample: the same float division, so the same
-       bits. */
+    /* The quotient every voice's mix multiplies by, once a window rather
+       than per voice per sample: the same float division, so the same bits. */
     for (int j = 0; j < windowlength_; j++)
     {
         bufgain_[j] = bufamp_[j] / MIDIVALMAX;
