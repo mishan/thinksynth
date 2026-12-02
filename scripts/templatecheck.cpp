@@ -3949,6 +3949,11 @@ feedbackWires (const string &plugins)
         { "an inner use's output read back into the outer use's input",
           "node amp w { x = f->out; t = ionode->trigger; };\n"
           "node f math::mul { in0 = amp->o; in1 = 0.5; };\n", 1 },
+        { "a use's output read back into its input through an array's elements",
+          "template bk { @x; node t[3] math::mul { in0 = @x * ([] + 1); in1 = 0.5; };\n"
+          "    node s math::add { in0 = t[0]->out; in1 = t[2]->out; }; port o = s->out; };\n"
+          "node amp bk { x = f->out; };\n"
+          "node f math::mul { in0 = amp->o; in1 = 0.5; };\n", 1 },
         { "two nodes reading each other",
           "node g math::mul { in0 = f->out; in1 = 0.5; };\n"
           "node f math::mul { in0 = g->out; in1 = 0.5; };\n", 1 },
