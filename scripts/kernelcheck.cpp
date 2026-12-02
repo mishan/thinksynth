@@ -1261,11 +1261,12 @@ main ()
             printf("  %s\n", why);
     }
 
-    /* run() against tick(), to the bit: calls of every length the engine
-       makes, the trigger held through each call and moved between them --
-       up, down mid-decay, up mid-release, down -- and a reset in the
-       sustain and in the release, over times of none, of a fraction of a
-       sample, and a sustain of nothing. */
+    /* run() against tick(), to the bit, output and state after every call:
+       calls of every length the engine makes, the trigger held through
+       each call and moved between them -- down while waiting, up, down
+       mid-decay, up mid-release, down -- and a reset in the sustain and in
+       the release, over times of none, of a fraction of a sample, and a
+       sustain of nothing. */
     {
         static const struct { float a, d, s, r; } CTLS[] = {
             { 100, 300, 0.3f, 200 }, { 0, 300, 0.3f, 200 }, { 100, 0, 0.3f, 200 },
@@ -1287,7 +1288,8 @@ main ()
                     for (int at = 0; at < N && !why[0]; at += call)
                     {
                         const int n = std::min(call, N - at);
-                        const float trigger = at < 350 || (at >= 1400 && at < 2200) ? 1 : 0;
+                        const float trigger = (at >= 100 && at < 350) ||
+                                              (at >= 1400 && at < 2200) ? 1 : 0;
                         const float reset = (at >= 2000 && at < 2000 + call) ||
                                             (at >= 2700 && at < 2700 + call) ? 1 : 0;
 
@@ -1308,6 +1310,18 @@ main ()
                                          ct.a, ct.d, ct.s, ct.r, call, at + i, out[at + i],
                                          play[at + i], y, p);
                         }
+                        const bool same = kind == 0
+                            ? fr.position == frRun.position && fr.phase == frRun.phase
+                            : gt.position == gtRun.position && gt.phase == gtRun.phase &&
+                              gt.was == gtRun.was &&
+                              !memcmp(&gt.level, &gtRun.level, sizeof gt.level) &&
+                              !memcmp(&gt.from, &gtRun.from, sizeof gt.from);
+
+                        if (!why[0] && !same)
+                            snprintf(why, sizeof(why),
+                                     "%s, a %g d %g s %g r %g, calls of %d: state after "
+                                     "sample %d is not tick()'s", kind ? "gated" : "free",
+                                     ct.a, ct.d, ct.s, ct.r, call, at + n - 1);
                     }
                 }
         report("env::adsr's run() is its tick(), to the bit", why[0] ? 1 : 0, 0);
