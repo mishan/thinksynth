@@ -4551,7 +4551,9 @@ try
 
         await new Promise((r) => setTimeout(r, 300));
 
-        check(fileNames(docS).join() === 'amb01.dsp,colony.gen,ts1.dsp' &&
+        check(fileNames(docS).join() ===
+                  'amb01.dsp,colony.gen,templates/synth.dspt,' +
+                  'templates/tsvoice.dspt,ts1.dsp' &&
               docS.getMap('meta').get('piece') === 'colony.gen' &&
               await hashOf(docS) === seen[1].hash,
               'and the document is the last one\'s piece, at the revision ' +
