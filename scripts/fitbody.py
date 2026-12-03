@@ -83,6 +83,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOP = os.path.dirname(HERE)
 SITE = "https://theremin.music.uiowa.edu/"
 RATE = 44100
+# Raised whenever measure() would read the recordings differently, so an
+# imprint cached by an older scheme is measured again rather than loaded.
+IMPRINT_VERSION = 2
 
 # Each member: its Iowa page, its patch, its table's name in body.cpp, its
 # middle note, Hz, as its pizzicato patch has it, and where its bridge hill
@@ -539,7 +542,7 @@ class Imprint:
 
 def imprint(member, build, cache, tree):
     """The member's imprint, from the cache once it has been measured."""
-    path = os.path.join(cache, f"imprint-{member}.npz")
+    path = os.path.join(cache, f"imprint-v{IMPRINT_VERSION}-{member}.npz")
     if os.path.exists(path):
         z = np.load(path)
         labels = [(w, d, int(m)) for w, d, m in z["labels"]]
