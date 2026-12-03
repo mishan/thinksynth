@@ -381,9 +381,13 @@ def render(build, tree, dsp, midi, vel, path):
                 f'notes = "{name_of(midi)}"; step = 8 beats; hold = 3 beats; vel = {vel}; }};\n'
                 f'    sink {{ instrument = v; }}; }};\n')
     env = dict(os.environ, THINK_DSP_PATH=tree)
+    # genwav writes the file before it fails on a clipped or non-finite
+    # render, so it is only cached once genwav has passed it.
+    part = path[:-4] + ".part.wav"
     subprocess.run([os.path.join(build, "scripts", "genwav"), "-q", "-m", "-p",
-                    os.path.join(build, "plugins"), "-s", "3.2", "-o", path, gen],
+                    os.path.join(build, "plugins"), "-s", "3.2", "-o", part, gen],
                    check=True, env=env)
+    os.replace(part, path)
     os.remove(gen)
     return read_wav(path)
 
