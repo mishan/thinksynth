@@ -213,6 +213,7 @@ int module_init (thPlugin *plugin)
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_NOISE], "Rosin: a jitter in the friction");
     plugin->setArgRange(args[IN_NOISE], 0, 1);
+    plugin->setArgSmooth(args[IN_NOISE], TH_SMOOTH_MS);
     args[IN_FINGER] = plugin->regArg("finger", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_FINGER],
                        "How long a finger takes to stop the string at a new "

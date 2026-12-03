@@ -1075,6 +1075,8 @@ int main (int argc, char **argv)
             { "delay::fdn", "in = src->out; size = 1; decay = 2; "
                             "damping = 8000; mod = 4; rate = 0.3; "
                             "diffuse = 0.7; shimmer = 0; interval = 2;" },
+            { "osc::bow", "freq = 440; force = 0.6; speed = 0.5; "
+                          "position = 0.12; noise = 0.1;" },
         };
         static const struct {
             int model; const char *arg; float from, to; bool glides;
@@ -1099,6 +1101,10 @@ int main (int argc, char **argv)
             { 3, "diffuse", 0.7f, 0.3f, true },
             { 3, "shimmer", 0, 0.5f, true },
             { 3, "size", 1, 1.5f, false },
+            { 4, "force", 0.6f, 1.0f, true },
+            { 4, "speed", 0.5f, 0.3f, true },
+            { 4, "noise", 0.1f, 0.4f, true },
+            { 4, "freq", 440, 330, false },
         };
         const int len = 64;
         const size_t step = 100 * len, total = 150 * len;
@@ -1219,6 +1225,53 @@ int main (int argc, char **argv)
                  "the turn moved it " + std::to_string(turned) +
                      ", at most " + std::to_string(steepest) +
                      " in a sample");
+    }
+
+    /* The bowing library's controllers reach the bow through its stroke
+       envelope and the slur's ease, where osc::bow could not tell a step
+       from them, so each glides before it gets there: the largest move
+       between two samples after a turn under a held note is a sliver of
+       the turn, of the speed for Expression and the force for Pressure. */
+    {
+        static const struct { const char *knob, *port; float from, to; } rows[] = {
+            { "Expression", "speed", 100, 30 },
+            { "Pressure", "force", 100, 30 },
+        };
+
+        for (const auto &r : rows)
+        {
+            const string text =
+                "name \"bowglide\";\nuse \"bowing\";\n"
+                "    @Pressure = -1;\n    @Expression = -1;\n    @ModWheel = -1;\n"
+                "node ionode {\n    channels = 1;\n    out0 = arm->" + string(r.port) +
+                ";\n    play = 1;\n};\n"
+                "node arm bowing {\n    pitch = 440;\n"
+                "    trigger = ionode->trigger;\n"
+                "    velocity = ionode->velocity;\n    pressure = @Pressure;\n"
+                "    expression = @Expression;\n    modwheel = @ModWheel;\n"
+                "    vibrato = 0;\n};\n"
+                "io ionode;\n";
+            const int len = 64;
+            const size_t step = 150 * len;
+            vector<float> p;
+            float steepest = 0, turned = 0;
+
+            if (knobRender(pluginPath, text, { { 0, r.from }, { step, r.to } }, len,
+                           step + 50 * len, p, r.knob))
+            {
+                for (size_t i = step - 1; i + 1 < p.size(); i++)
+                    steepest = fmaxf(steepest, fabsf(p[i + 1] - p[i]));
+
+                turned = fabsf(p.back() - p[step - 1]);
+            }
+
+            okOrFail(turned > 0.1f && steepest < 0.1f * turned,
+                     string("the bowing library's ") + r.knob + " glides into the bow's " +
+                         r.port,
+                     "the turn moved it " + std::to_string(turned) +
+                         ", at most " + std::to_string(steepest) +
+                         " in a sample");
+        }
     }
 
     /* ---- the box's text is the graph behind it -------------------------- */
