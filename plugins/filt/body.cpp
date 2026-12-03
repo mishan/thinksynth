@@ -35,10 +35,11 @@
  * bass Bynum and Rossing's holograms of cello modes (1997) and Askenfelt's
  * double bass eigenmodes (STL-QPSR, 1982). The viola is between violin and
  * cello. Above them the modes crowd too thickly to list one by one; there
- * the tables have a mode every third of an octave or so, falling, and the
- * bridge hill -- the bridge rocking on its feet, a broad lift near 2.5 kHz
- * on a violin -- as a low-Q mode of its own. That upper half is a sketch of
- * an envelope, to be fitted against recordings; the lower is measured.
+ * the tables are an envelope, fitted by scripts/fitbody.py to the
+ * University of Iowa's anechoic recordings of each member, bowed on every
+ * string at three dynamics -- a broad mode is a region of it, such as the
+ * bridge hill, the bridge rocking on its feet, not one resonance -- and so
+ * are the signature modes' gains, which the literature does not give.
  *
  * `size' scales a body: 1.1 is a body a tenth larger, its modes that much
  * lower, between a violin and a viola or a small cello and a large one.
@@ -75,28 +76,28 @@ struct Mode { double hz, q, gain; };
 
 /* The four members' tables, lowest first. */
 static const Mode violin[] = {
-    { 275, 18, 0.8 },  { 405, 22, 0.3 },  { 470, 30, 1.0 },  { 540, 30, 1.0 },
-    { 660, 25, 0.5 },  { 840, 22, 0.45 }, { 1050, 20, 0.4 }, { 1300, 18, 0.35 },
-    { 1650, 15, 0.4 }, { 2000, 12, 0.5 }, { 2500, 3, 1.3 },  { 3200, 10, 0.35 },
-    { 4200, 8, 0.35 }, { 5500, 6, 0.3 },  { 7000, 5, 0.2 },  { 9000, 4, 0.1 },
+    { 275, 18, 0.82 },   { 405, 22, 0.87 },   { 470, 30, 1.7 },    { 540, 30, 1.4 },
+    { 565, 4, 0.16 },    { 840, 4, 0.42 },    { 930, 40, 0.17 },   { 1500, 40, 0.55 },
+    { 2150, 25, 1.5 },   { 2350, 40, 0.85 },  { 2450, 40, 0.63 },  { 2800, 40, 0.75 },
+    { 3200, 4, 0.039 },  { 3850, 4, 1.5 },    { 7400, 4, 0.055 },
 };
 static const Mode viola[] = {
-    { 230, 18, 0.8 },  { 340, 22, 0.3 },  { 395, 30, 1.0 },  { 460, 30, 1.0 },
-    { 560, 25, 0.5 },  { 710, 22, 0.45 }, { 890, 20, 0.4 },  { 1100, 18, 0.35 },
-    { 1400, 15, 0.4 }, { 1700, 12, 0.5 }, { 2100, 3, 1.3 },  { 2700, 10, 0.35 },
-    { 3600, 8, 0.35 }, { 4700, 6, 0.3 },  { 6000, 5, 0.2 },  { 7700, 4, 0.1 },
+    { 230, 18, 2.1 },    { 340, 22, 0.8 },    { 395, 30, 1 },      { 460, 30, 0.95 },
+    { 675, 4, 0.16 },    { 935, 40, 1.5 },    { 1260, 40, 0.18 },  { 1330, 6.6, 1.7 },
+    { 1840, 4, 0.28 },   { 2750, 4, 0.3 },    { 4100, 4, 0.17 },   { 5200, 4, 0.17 },
+    { 6800, 4, 0.28 },   { 8350, 4, 0.2 },    { 9300, 18, 0.12 },
 };
 static const Mode cello[] = {
-    { 100, 16, 0.8 },  { 145, 20, 0.3 },  { 175, 28, 1.0 },  { 210, 28, 1.0 },
-    { 270, 25, 0.55 }, { 340, 22, 0.5 },  { 430, 20, 0.45 }, { 540, 18, 0.4 },
-    { 690, 16, 0.4 },  { 870, 14, 0.45 }, { 1100, 3, 1.3 },  { 1500, 10, 0.35 },
-    { 2000, 8, 0.35 }, { 2700, 6, 0.3 },  { 3600, 5, 0.2 },  { 4800, 4, 0.1 },
+    { 100, 16, 1.6 },    { 145, 20, 0.59 },   { 175, 28, 1 },      { 210, 28, 1.3 },
+    { 320, 19, 0.23 },   { 495, 18, 0.8 },    { 510, 40, 1 },      { 600, 19, 0.29 },
+    { 635, 6.1, 0.38 },  { 650, 4, 1 },       { 1090, 4, 0.32 },   { 1580, 4, 0.24 },
+    { 2450, 4, 0.28 },   { 3650, 4, 0.14 },   { 5450, 4, 0.095 },  { 7550, 4, 0.078 },
 };
 static const Mode bass[] = {
-    { 60, 15, 0.8 },   { 85, 18, 0.3 },   { 105, 25, 1.0 },  { 130, 25, 1.0 },
-    { 170, 22, 0.55 }, { 215, 20, 0.5 },  { 270, 18, 0.45 }, { 340, 16, 0.4 },
-    { 430, 15, 0.4 },  { 550, 13, 0.45 }, { 700, 3, 1.3 },   { 950, 10, 0.35 },
-    { 1300, 8, 0.35 }, { 1800, 6, 0.3 },  { 2500, 5, 0.2 },  { 3400, 4, 0.1 },
+    { 60, 15, 1.5 },    { 85, 18, 0.55 },   { 105, 25, 0.95 },  { 130, 25, 0.94 },
+    { 225, 4, 0.28 },   { 390, 4, 1.4 },    { 415, 19, 0.66 },  { 580, 14, 0.32 },
+    { 650, 40, 0.13 },  { 685, 20, 0.11 },  { 765, 40, 0.21 },  { 875, 11, 0.15 },
+    { 1250, 4, 0.39 },  { 1830, 4, 0.26 },  { 2750, 4, 0.12 },  { 4150, 4, 0.12 },
 };
 
 /* Each member's table, and the corner of its radiation, in Hz: at its A0,
