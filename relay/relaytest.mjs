@@ -2082,10 +2082,21 @@ async function roomsBounded ()
        eighth of the budget: an edit that could take it past that is
        refused, and the room is joined, read and edited as before. A
        frame Yjs cannot read costs its socket and charges nothing. And
-       empty rooms go only as many as make room for a new one. */
+       empty rooms go only as many as make room for a new one. The
+       budgets are sized from what a room of the default piece is
+       charged, so they hold the edits room and two seeded ones whatever
+       that piece's patches weigh. */
+    const probe = await relay({ port: 0, host: '127.0.0.1', tree });
+    const p0 = await hello(probe, 'p');
+    const seeded = probe.rooms.get('p').bytes;
+
+    p0.close();
+    probe.shutdown();
+
+    const roomMax = seeded + 36 * 1024;
     const e = await relay({ port: 0, host: '127.0.0.1', tree, roomsMax: 3,
-                            roomsMaxBytes: 164 * 1024,
-                            roomMaxBytes: 76 * 1024 });
+                            roomsMaxBytes: 3 * seeded + 40 * 1024,
+                            roomMaxBytes: roomMax });
 
     try
     {
@@ -2128,7 +2139,7 @@ async function roomsBounded ()
         await new Promise((r) => setTimeout(r, 200));
 
         const keyed = room.bytes - grown;
-        const n = Math.floor((76 * 1024 - room.bytes) / 2) - 2048;
+        const n = Math.floor((roomMax - room.bytes) / 2) - 2048;
 
         text.insert(0, 'y'.repeat(n));
         d.send(typed());
@@ -2145,7 +2156,7 @@ async function roomsBounded ()
               keyed > 10 * 2 * 256 && took && told.of === 'edit' &&
               told.why === 'big' && await refused(d) &&
               a.ws.readyState === WebSocket.OPEN &&
-              room.bytes <= 76 * 1024 &&
+              room.bytes <= roomMax &&
               !room.doc.getText('t').toString().includes('z'),
               'a room is charged for what its document takes, and not ' +
               'for a frame it could not read, and an edit that could take ' +
