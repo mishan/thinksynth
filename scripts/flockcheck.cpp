@@ -273,8 +273,8 @@ int main (int argc, char **argv)
     /* With no target, an edit that takes most of a real low end away is
        no champion however new it sounds: the bass is what makes the
        instrument the one it came from. Heard by an ear for which every
-       edit is as new as an edit can be and leaves a hundredth of the low
-       end, so no dice can save it. */
+       edit is as new as an edit can be, a little quieter, and leaves a
+       hundredth of the low end, so no dice can save it. */
     {
         double rms, peak;
         const NodeBreed::Ear real = NodeBreed::localEar(pluginPath, bare, "", "");
@@ -284,14 +284,14 @@ int main (int argc, char **argv)
         NodeBreed::Ear deaf;
         NodeBreed::Params p;
 
-        deaf.level = [&] (const string &, double &r, double &pk) {
-            r = rms;
+        deaf.level = [&] (const string &text, double &r, double &pk) {
+            r = text == bare ? rms : rms * 0.9;
             pk = peak;
             return true;
         };
         deaf.tone = [&] (const string &text, double &r, double &pk, double &c,
                          double &low) {
-            r = rms;
+            r = text == bare ? rms : rms * 0.9;
             pk = peak;
             c = 1000;
             low = text == bare ? 0.6 : 0.006;
@@ -334,9 +334,9 @@ int main (int argc, char **argv)
         size_t da;
         bool onlyEdits = true;
 
-        lenient.tone = [&] (const string &, double &r, double &pk, double &c,
-                            double &low) {
-            r = rms;
+        lenient.tone = [&] (const string &text, double &r, double &pk,
+                            double &c, double &low) {
+            r = text == bare ? rms : rms * 0.9;
             pk = peak;
             c = 1000;
             low = 0.6;
@@ -360,6 +360,89 @@ int main (int argc, char **argv)
                  !onlyEdits ? "the flock still held the declared graph"
                  : !cleared ? "an edit it turned away is still a member"
                             : why.empty() ? a : why);
+    }
+
+    /* One mutate's tries find an edit to hear, however many edits the
+       graph turns away or cannot tell from itself. With a population of
+       two the one member past the declared graph is one mutate's tries,
+       and any edit heard outbids the declared graph, so the champion is the
+       declared graph only when no try found one. */
+    {
+        double rms, peak;
+        const NodeBreed::Ear real = NodeBreed::localEar(pluginPath, bare, "", "");
+
+        real.level(bare, rms, peak);
+
+        NodeBreed::Params p;
+
+        p.population = 2;
+        p.depth = 1;
+        p.kinds = "splice";
+        p.tune = 0;
+
+        const auto starved = [&] (const NodeBreed::Ear &ear)
+        {
+            string out;
+
+            for (unsigned int dice = 1; dice <= 16; dice++)
+            {
+                NodeBreed::Flock flock;
+                string a;
+                size_t da;
+
+                if (!NodeBreed::generation(&synth, bare, flock, p, dice, ear,
+                                           a, da, why) || a == bare)
+                    out += " " + std::to_string(dice);
+            }
+
+            return out;
+        };
+
+        /* Every edit on one signal wire turned away -- an envelope a
+           filter cannot go into -- and every other heard a little
+           quieter. */
+        for (const string wired : { "in0 = osc->out", "in1 = env->out",
+                                    "out0 = vca->out" })
+        {
+            NodeBreed::Ear picky;
+
+            picky.level = [&] (const string &text, double &r, double &pk) {
+                r = text == bare ? rms : rms * 0.9;
+                pk = peak;
+                return text.find(wired) != string::npos;
+            };
+            picky.apart = [] (const string &text, const string &from) {
+                return text == from ? 0.0 : NodeBreed::NOVELTY_DB;
+            };
+
+            const string dice = starved(picky);
+
+            okOrFail(dice.empty(), "every edit on `" + wired + "' turned "
+                     "away, the breeder finds another", "dice" + dice);
+        }
+
+        /* Every edit but a filter's sounding as the declared graph does --
+           an EQ left flat, an echo with nothing in it. */
+        const auto filtered = [] (const string &text)
+        {
+            return text.find("filt::") != string::npos;
+        };
+        NodeBreed::Ear same;
+
+        same.level = [&] (const string &text, double &r, double &pk) {
+            r = filtered(text) ? rms * 0.9 : rms;
+            pk = peak;
+            return true;
+        };
+        same.apart = [&] (const string &text, const string &from) {
+            return filtered(text) == filtered(from) ? 0.0
+                                                    : NodeBreed::NOVELTY_DB;
+        };
+
+        const string dice = starved(same);
+
+        okOrFail(dice.empty(), "an edit that sounds as the graph did is no "
+                 "edit found", "dice" + dice);
     }
 
     /* Nothing to grow is a flock of the declared graph. */

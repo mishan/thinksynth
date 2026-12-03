@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <sstream>
 
@@ -420,12 +421,19 @@ struct Breeding {
         return NodeMutate::replay(synth, base, ops, out);
     }
 
-    bool keeps (const string &text, double *c = NULL, double *lo = NULL)
+    bool keeps (const string &text, double *c = NULL, double *lo = NULL,
+                double *level = NULL, double *top = NULL)
     {
         double r, p, cc, ll;
 
         if (ear.tone ? !ear.tone(text, r, p, cc, ll) : !ear.level(text, r, p))
             return false;
+
+        if (level != NULL)
+            *level = r;
+
+        if (top != NULL)
+            *top = p;
 
         if (c != NULL)
             *c = ear.tone ? cc : 0;
@@ -579,16 +587,26 @@ struct Breeding {
                 words.find(" " + e.kind + " ") != string::npos)
                 allowed.push_back(&e);
 
-        if (allowed.empty())
+        /* An edit that sounds as the graph did -- an EQ left flat, an echo
+           with nothing in it -- is no edit found: it would end the tries
+           with nothing new to hear. */
+        double was, wasPeak;
+
+        if (allowed.empty() || !ear.level(now, was, wasPeak))
             return false;
 
-        /* Eight tries at most from where the dice land, as grow's sixteen:
-           each is a render. */
-        const unsigned int from = dice.below(allowed.size());
+        /* Eight tries at most, each a render, drawn apart rather than in
+           a row: neighbors in the list are one wire and plugins of a kind,
+           which a graph can turn away all together. */
+        vector<size_t> order(allowed.size());
 
-        for (size_t k = 0; k < allowed.size() && k < 8; k++)
+        std::iota(order.begin(), order.end(), 0);
+
+        for (size_t k = 0; k < order.size() && k < 8; k++)
         {
-            Op op = allowed[(from + k) % allowed.size()]->op;
+            std::swap(order[k], order[k + dice.below(order.size() - k)]);
+
+            Op op = allowed[order[k]]->op;
             string next = now, what;
 
             if (!NodeMutate::applyTagged(synth, next, op, what))
@@ -614,7 +632,9 @@ struct Breeding {
 
             NodeMutate::tunedOf(synth, now, next, op);
 
-            if (keeps(next))
+            double r, p;
+
+            if (keeps(next, NULL, NULL, &r, &p) && (r != was || p != wasPeak))
             {
                 ops.push_back(op);
                 return true;
