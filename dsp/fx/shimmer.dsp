@@ -124,14 +124,25 @@ node net delay::fdn {
     interval = @interval;
 };
 
+# The wet's gain for a Size and a Decay, where mixer::mul glides a turn.
+node wetl mixer::mul {
+    in0 = net->out;
+    in1 = pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+};
+
+node wetr mixer::mul {
+    in0 = net->out2;
+    in1 = pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+};
+
 node lowl filt::svf {
-    in = net->out * pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+    in = wetl->out;
     cutoff = @lowcut;
     res = 0;
 };
 
 node lowr filt::svf {
-    in = net->out2 * pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+    in = wetr->out;
     cutoff = @lowcut;
     res = 0;
 };

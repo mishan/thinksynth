@@ -110,13 +110,17 @@ node ionode {
     send0 = 0;
     send1 = 0;
 
-    out0 = ionode->in0 * (1 - @mix) + highl->out_low;
-    out1 = ionode->in1 * (1 - @mix) + highr->out_low;
+    out0 = dryl->out + highl->out_low;
+    out1 = dryr->out + highr->out_low;
 };
 
+# Mix, as gains on the dry and the send, where mixer::mul glides a turn.
+node dryl mixer::mul { in0 = ionode->in0; in1 = 1 - @mix; };
+node dryr mixer::mul { in0 = ionode->in1; in1 = 1 - @mix; };
+node sent mixer::mul { in0 = ionode->in0 + ionode->in1; in1 = @mix; };
+
 node pre delay::echo {
-    in = ((ionode->in0 + ionode->in1) * @mix +
-          ionode->send0 + ionode->send1) * 0.5;
+    in = (sent->out + ionode->send0 + ionode->send1) * 0.5;
     size = 510 ms;
     delay = @predelay + 1;
     feedback = 0;
@@ -133,14 +137,25 @@ node net delay::fdn {
     diffuse = 0.7;
 };
 
+# The wet's gain for a Size and a Decay, where mixer::mul glides a turn.
+node wetl mixer::mul {
+    in0 = net->out;
+    in1 = pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+};
+
+node wetr mixer::mul {
+    in0 = net->out2;
+    in1 = pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+};
+
 node lowl filt::svf {
-    in = net->out * pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+    in = wetl->out;
     cutoff = @lowcut;
     res = 0;
 };
 
 node lowr filt::svf {
-    in = net->out2 * pow(1 - pow(10, -0.26 * @size / @decay), 0.5);
+    in = wetr->out;
     cutoff = @lowcut;
     res = 0;
 };

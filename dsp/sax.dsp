@@ -78,9 +78,15 @@ node flutter osc::simple {
     waveform = 3;
 };
 
+# Growl, as a gain on the flutter, where mixer::mul glides a turn.
+node growled mixer::mul {
+    in0 = flutter->out;
+    in1 = 0.25 * @growl;
+};
+
 node reed osc::reed {
     freq = wind->freq;
-    pressure = wind->pressure * (1 + 0.25 * @growl * flutter->out);
+    pressure = wind->pressure * (1 + growled->out);
     stiffness = @stiffness;
     noise = @noise + 0.3 * @growl;
     position = 0.4;
@@ -90,9 +96,16 @@ node tail tail {
     trigger = ionode->trigger;
 };
 
+# The level, as a gain on the tail, where mixer::mul glides a turn
+# under a held note.
+node gain mixer::mul {
+    in0 = tail->out;
+    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity);
+};
+
 node mix math::mul {
     in0 = reed->out;
-    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity) * tail->out;
+    in1 = gain->out;
 };
 
 io ionode;

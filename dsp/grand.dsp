@@ -302,8 +302,14 @@ node radiate filt::svf {
 };
 
 # The piano as the player hears it: bass on the left.
+# Level, where mixer::mul glides a turn under a held note.
+node leveled mixer::mul {
+    in0 = radiate->out_high;
+    in1 = @level;
+};
+
 node pan mixer::pan {
-    in = radiate->out_high * @level;
+    in = leveled->out;
     pan = clamp((ionode->note - 64) / 44, -1, 1) * @width;
 };
 

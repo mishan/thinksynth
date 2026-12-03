@@ -298,7 +298,9 @@ not, and steps at once.
 A knob multiplied into an envelope is a signal by the time a plugin sees
 it, and is not glided there. Where a knob has to meet a signal, it meets it
 in `mixer::mul`, which declares both inputs and glides the one a knob
-feeds: `breath.dspt` puts Breath on its envelope that way.
+feeds: `breath.dspt` puts Breath on its envelope that way, and the winds,
+`brass.dspt`, `grand.dsp` and the reverbs their Level, Mute, Growl, Mix,
+Room, Amount and wet gains.
 
 `scripts/dspnodes` collects all of it into [NODES.md](NODES.md) by walking the
 palette's catalogue, so the reference covers exactly what the editor offers. A

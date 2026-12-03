@@ -44,9 +44,11 @@
  *      rather than only through the sugar.
  *
  *   5. A knob glides where a plugin asks it to, through arithmetic or
- *      straight into a model's live control, and nowhere else.
+ *      straight into a model's live control, and nowhere else; and the
+ *      shipped patches' gains on a signal are where it asks.
  *
- * Needs no display, and of the corpus only the breath library.
+ * Needs no display; of the corpus, the breath library and the patches
+ * whose gains it turns.
  *
  *     scripts/exprcheck -p build/plugins/
  *
@@ -195,14 +197,15 @@ static bool argValue (thSynth &synth, const string &text, const string &node,
 
 struct KnobMove { size_t at; float value; };
 
-/* `samples' of one note through `text' at a window of `len', its first
+/* `samples' of one note through `voice' at a window of `len', its first
    channel, which is the first `len' of a planar window, the chanarg
    `knob' set to each of `moves' at its sample, the first before the note.
-   A fresh synth each time, srand reseeded. */
-static bool knobRender (const string &pluginPath, const string &text,
-                        const vector<KnobMove> &moves, int len,
-                        size_t samples, vector<float> &out,
-                        const char *knob = "k")
+   With `fx', the knob is that effect's, on the voice's channel. A fresh
+   synth each time, srand reseeded. */
+static bool patchRender (const string &pluginPath, const string &voice,
+                         const string &fx, const char *knob,
+                         const vector<KnobMove> &moves, int len,
+                         size_t samples, vector<float> &out)
 {
     srand(1);
 
@@ -212,8 +215,21 @@ static bool knobRender (const string &pluginPath, const string &text,
 
     out.clear();
 
-    if (!writeFile(scratch, text) || synth.loadTree(scratch, 0, 100) == NULL ||
-        (k = synth.getChanArg(0, knob)) == NULL)
+    if (synth.loadTree(voice, 0, 100) == NULL ||
+        (!fx.empty() && synth.loadEffect(fx, 0) == NULL))
+        return false;
+
+    if (fx.empty())
+        k = synth.getChanArg(0, knob);
+    else
+    {
+        thArgMap args = synth.getEffectArgs(0);
+        thArgMap::const_iterator i = args.find(knob);
+
+        k = i == args.end() ? NULL : i->second;
+    }
+
+    if (k == NULL)
         return false;
 
     while (out.size() < samples)
@@ -231,6 +247,55 @@ static bool knobRender (const string &pluginPath, const string &text,
     out.resize(samples);
 
     return true;
+}
+
+/* patchRender over text, for the knob `knob'. */
+static bool knobRender (const string &pluginPath, const string &text,
+                        const vector<KnobMove> &moves, int len,
+                        size_t samples, vector<float> &out,
+                        const char *knob = "k")
+{
+    return writeFile(scratch, text) &&
+           patchRender(pluginPath, scratch, "", knob, moves, len, samples, out);
+}
+
+/* A .dsp file's text with every read of `@knob' made a read of the knob
+   through misc::slew over TH_SMOOTH_MS, its declarations left as they are. */
+static string slewKnob (const string &path, const string &knob)
+{
+    std::ifstream in(path.c_str(), std::ios::binary);
+    string line, out;
+    const string at = "@" + knob, slew = knob + "Slewed";
+
+    while (std::getline(in, line))
+    {
+        const size_t first = line.find_first_not_of(" \t");
+        const bool declares = first != string::npos &&
+                              line.compare(first, at.size(), at) == 0;
+
+        for (size_t p = 0; !declares && (p = line.find(at, p)) != string::npos; )
+        {
+            const size_t end = p + at.size();
+
+            if (end < line.size() && (isalnum((unsigned char)line[end]) ||
+                                      line[end] == '_'))
+            {
+                p = end;
+                continue;
+            }
+
+            line.replace(p, at.size(), slew + "->out");
+            p += slew.size() + 5;
+        }
+
+        if (line == "io ionode;")
+            out += "node " + slew + " misc::slew { in = " + at + "; time = " +
+                   std::to_string(TH_SMOOTH_MS) + " ms; };\n";
+
+        out += line + "\n";
+    }
+
+    return out;
 }
 
 /* The farthest two renders are apart; a NaN in either is infinitely far. */
@@ -1271,6 +1336,130 @@ int main (int argc, char **argv)
                      "the turn moved it " + std::to_string(turned) +
                          ", at most " + std::to_string(steepest) +
                          " in a sample");
+        }
+    }
+
+    /* The shipped patches' gains on a signal -- a Level on a tail, a Mute
+       across a bore and its mute, a reverb's Mix and wet -- glide too.
+       Against the same note with the knob left alone, the turn's first
+       32 samples change the output by a sliver of the share they have
+       changed it by 15 ms on; a step changes it by all of it at once.
+       Where the turn reaches the output through a reed or backwards
+       through a reverse, which a share cannot follow, the patch renders
+       instead as its own text does with the knob read through misc::slew
+       over TH_SMOOTH_MS. */
+    {
+        static const struct {
+            const char *voice, *fx, *knob; float from, to; bool slewed;
+        } turns[] = {
+            { "clarinet.dsp", NULL, "level", 1, 0.5f, false },
+            { "flute.dsp", NULL, "level", 1, 0.5f, false },
+            { "sax.dsp", NULL, "level", 1, 0.5f, false },
+            { "sax.dsp", NULL, "growl", 0, 0.8f, true },
+            { "trumpet.dsp", NULL, "level", 1, 0.5f, false },
+            { "trumpet.dsp", NULL, "mute", 0, 1, false },
+            { "grand.dsp", NULL, "level", 1, 0.5f, false },
+            { NULL, "fx/space.dsp", "mix", 0.3f, 0.8f, false },
+            { NULL, "fx/space.dsp", "decay", 4, 1, false },
+            { NULL, "fx/shimmer.dsp", "decay", 8, 2, false },
+            { NULL, "fx/reverse.dsp", "room", 0.7f, 0.2f, true },
+            { NULL, "fx/sympathetic.dsp", "amount", 0.3f, 0.9f, false },
+        };
+        const string fxVoice = scratchPath("exprcheck-fxvoice.dsp");
+        const int len = 64;
+        const size_t step = 200 * len, total = step + 2 * TH_DEFAULT_SAMPLES;
+        const size_t settled = TH_DEFAULT_SAMPLES * 15 / 1000;
+
+        writeFile(fxVoice,
+                  "name \"fxvoice\";\nnode ionode {\n    channels = 2;\n"
+                  "    out0 = s->out * 0.3 + n->out * 0.1;\n"
+                  "    out1 = s->out * 0.3 + n->out * 0.1;\n    play = 1;\n};\n"
+                  "node s osc::simple { freq = 220; };\n"
+                  "node n osc::noise { amp = 1; };\nio ionode;\n");
+
+        for (const auto &t : turns)
+        {
+            const string voice = t.voice ? thUtil::findDataFile(t.voice, "dsp",
+                                     "THINK_DSP_PATH", DSP_PATH) : fxVoice;
+            const string fx = t.fx ? thUtil::findDataFile(t.fx, "dsp",
+                                  "THINK_DSP_PATH", DSP_PATH) : "";
+            const string what = string(t.fx ? t.fx : t.voice) + "'s " + t.knob +
+                                " glides";
+            vector<float> held, moved;
+
+            if (!patchRender(pluginPath, voice, fx, t.knob, { { 0, t.from } },
+                             len, total, held) ||
+                !patchRender(pluginPath, voice, fx, t.knob,
+                             { { 0, t.from }, { step, t.to } }, len, total,
+                             moved))
+            {
+                fail(what, "it did not load");
+                continue;
+            }
+
+            /* Where the turn is first heard, which a delay may put later. */
+            const float most = maxApart(moved, held);
+            size_t heard = step;
+
+            while (heard < total &&
+                   !(fabsf(moved[heard] - held[heard]) > 1e-3f * most))
+                heard++;
+
+            if (t.slewed)
+            {
+                vector<float> slewed;
+                const string copy = scratchPath("exprcheck-slewed.dsp");
+
+                if (!writeFile(copy, slewKnob(t.fx ? fx : voice, t.knob)) ||
+                    !patchRender(pluginPath, t.fx ? voice : copy,
+                                 t.fx ? copy : "", t.knob,
+                                 { { 0, t.from }, { step, t.to } }, len,
+                                 total, slewed))
+                {
+                    fail(what, "its slewed copy did not load");
+                    continue;
+                }
+
+                /* From where it is first heard, before a reed's own
+                   feedback has made two near renders two different
+                   notes. */
+                float apart = 0, near = 0;
+
+                for (size_t i = heard; i < total && i < heard + 2 * settled; i++)
+                {
+                    apart = fmaxf(apart, fabsf(moved[i] - held[i]));
+                    near = fmaxf(near, fabsf(moved[i] - slewed[i]));
+                }
+
+                okOrFail(apart > 1e-5f && near <= 0.1f * apart, what,
+                         "the turn moved it " + std::to_string(apart) +
+                             ", and it is " + std::to_string(near) +
+                             " from the slewed copy");
+                continue;
+            }
+
+            /* As a share of the note where the note is loud enough to
+               divide by: the gain the turn has put on it so far. */
+            float loud = 0, early = 0, late = 0;
+
+            for (size_t i = heard; i < total && i < heard + 2 * settled; i++)
+                loud = fmaxf(loud, fabsf(held[i]));
+
+            for (size_t i = heard; i < total && i < heard + 2 * settled; i++)
+                if (fabsf(held[i]) > 0.25f * loud)
+                {
+                    const float share = fabsf((moved[i] - held[i]) / held[i]);
+
+                    if (i < heard + 32)
+                        early = fmaxf(early, share);
+                    else if (i >= heard + settled)
+                        late = fmaxf(late, share);
+                }
+
+            okOrFail(late > 1e-5f && early < 0.3f * late, what,
+                     "its first 32 samples moved the output by " +
+                         std::to_string(early) + " of itself, 15 ms on by " +
+                         std::to_string(late));
         }
     }
 
