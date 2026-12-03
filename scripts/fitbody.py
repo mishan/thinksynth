@@ -190,6 +190,10 @@ def recordings(member, cache):
         try:
             aif = fetch(SITE + urllib.parse.quote(href), os.path.join(cache, member, base))
         except urllib.error.HTTPError as e:
+            # Only a file the site does not have: anything else would leave
+            # a hole in the imprint, which is cached and never retried.
+            if e.code != 404:
+                raise
             print(f"  skipping {base}: {e}", file=sys.stderr)
             continue
         wav = aif[:-4] + ".wav"
