@@ -269,6 +269,10 @@ static string slewKnob (const string &path, const string &knob)
 
     while (std::getline(in, line))
     {
+        /* A checkout on Windows ends each line in CR LF. */
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+
         const size_t first = line.find_first_not_of(" \t");
         const bool declares = first != string::npos &&
                               line.compare(first, at.size(), at) == 0;
