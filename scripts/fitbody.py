@@ -577,6 +577,10 @@ def from_genes(x, table):
                                    math.log2(HIGHEST_HZ))
     modes[:, s:, 1] = 2 ** np.clip(y[:, up:2 * up], math.log2(QMIN), math.log2(QMAX))
     modes[:, s:, 2] = 10 ** (np.clip(y[:, 2 * up:], -40, 20) / 20)
+    # In frequency order, as the table is written: a maker varies each row
+    # by its place, so the makers scored are the makers shipped.
+    order = np.argsort(modes[:, s:, 0], axis=1)
+    modes[:, s:] = np.take_along_axis(modes[:, s:], order[..., None], axis=1)
     above = np.sqrt((modes[:, s:, 2] ** 2).mean(axis=1, keepdims=True) /
                     (table[s:, 2] ** 2).mean())
     modes[:, :s, :2] = table[:s, :2]
@@ -825,8 +829,6 @@ def fit(data, table, corner, middleHz, hill, levels, pluck, generations, restart
         if v < best:
             best, bestx = v, x
     fitted = from_genes(bestx, table)[0]
-    order = np.concatenate([np.arange(SIGNATURE), SIGNATURE + np.argsort(fitted[SIGNATURE:, 0])])
-    fitted = fitted[order]
     # A mode the fit leaves doing nothing would cost a mode's time for no
     # sound: the one whose going costs least goes while that is under
     # UNHEARD_DB.
