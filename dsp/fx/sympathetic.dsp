@@ -64,8 +64,8 @@ node ionode {
     in1 = 0;
     pedal = 0;
 
-    out0 = ionode->in0 + strings->out * @amount;
-    out1 = ionode->in1 + strings->out * @amount;
+    out0 = ionode->in0 + wet->out;
+    out1 = ionode->in1 + wet->out;
 };
 
 node strings filt::sympathetic {
@@ -75,6 +75,12 @@ node strings filt::sympathetic {
     decay = @sustain;
     damper = @damper;
     damp = @tone;
+};
+
+# Amount, as a gain on the strings, where mixer::mul glides a turn.
+node wet mixer::mul {
+    in0 = strings->out;
+    in1 = @amount;
 };
 
 io ionode;

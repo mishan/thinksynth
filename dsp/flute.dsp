@@ -76,9 +76,16 @@ node tail tail {
     trigger = ionode->trigger;
 };
 
+# The level, as a gain on the tail, where mixer::mul glides a turn
+# under a held note.
+node gain mixer::mul {
+    in0 = tail->out;
+    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity);
+};
+
 node mix math::mul {
     in0 = jet->out;
-    in1 = @level * 0.6 * (0.4 + 0.6 * ionode->velocity) * tail->out;
+    in1 = gain->out;
 };
 
 io ionode;

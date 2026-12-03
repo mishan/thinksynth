@@ -536,6 +536,7 @@ Body (a violin's, viola's, cello's or bass's wood and air)
 | `member` | in | Which instrument's body |  |  |  | 0 = Violin, 1 = Viola, 2 = Cello, 3 = Bass |
 | `size` | in | The body's size against the member's: larger is lower | 1 | 0.5 to 2 |  |  |
 | `radiation` | in | Whether the body radiates as the instrument does, weakly under its air resonance, or is its modes alone |  |  |  | 0 = None, 1 = The member's |
+| `maker` | in | Which instrument of the member: 0 the table's, another whole number another one, its modes a few percent apart and a few dB louder or softer |  |  |  |  |
 | `out` | out | What the body radiates |  |  | full scale |  |
 | `state` | state |  |  |  |  |  |
 
@@ -1300,6 +1301,8 @@ Bow (a bowed string: violin, viola, cello, bass)
 | `position` | in | Where the bow is, as a share of the string from the bridge: under 0.05 sul ponticello, over 0.2 sul tasto | 0.12 | 0.02 to 0.5 |  |  |
 | `noise` | in | Rosin: a jitter in the friction |  | 0 to 1 |  |  |
 | `finger` | in | How long a finger takes to stop the string at a new note, or to let it go; 0 takes the new length at once |  |  | samples |  |
+| `pluck` | in | Plucks the string where the bow is, as hard as it says, each time it rises from 0 or under; with the force at 0 the string rings free |  | 0 to 2 |  |  |
+| `decay` | in | How long the string rings free, to 60 dB down at its note; 0 is the bow's own loss |  |  | samples |  |
 | `out` | out | The force on the bridge |  | -1 to 1 | full scale |  |
 | `velocity` | out | The string's velocity under the bow: `speed' while it sticks |  |  |  |  |
 | `state` | state |  |  |  |  |  |

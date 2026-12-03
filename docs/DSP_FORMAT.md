@@ -284,7 +284,11 @@ periods, lands a little past the note and settles, the bow easing and the
 vibrato starting again, all scaled by `slur`.
 `dsp/templates/bowed.dspt` builds `bowed` on it, the arm on `osc::bow`
 through `filt::body`, which the violin, viola, cello and contrabass patches
-are.
+are; `plucked`, the same string and body pizzicato, with the bow off and a
+`pluck` of the key's velocity (the `_pizz` patches); and `section`, four
+uses of `bowed` a few cents apart, drifting, staggered and seated across
+the field, each with its own body size, bow position, stroke and vibrato
+rate (the `_section` patches).
 `dsp/templates/synth.dspt` is the two halves of a subtractive voice after
 its oscillators: `vcf`, a low-pass an envelope opens (`cutoffHz`, `depth`,
 `res`), and `vca`, an ADSR velocity scales on an amplifier.

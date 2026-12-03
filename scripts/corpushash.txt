@@ -15,6 +15,8 @@ d523524cecd2415d  bowstring.dsp
 db33994f4b82398d  brass.dsp
 d89609cf920c240d  breakloop.dsp
 e1ecb1f601c9d3fd  cello.dsp
+1a85c3c69cf7d265  cello_pizz.dsp
+6503183b459b6c41  cello_section.dsp
 fa9e3b1b0730c2ad  choir.dsp
 46f327e2a601f9d1  churchbell.dsp
 814f1b5ae312bc4d  clap.dsp
@@ -24,6 +26,8 @@ adf6ea83747ba74d  clav.dsp
 215f291965105bad  cloud.dsp
 f63c2358f02a8d9d  conga808.dsp
 a25160f8a6c93bbd  contrabass.dsp
+2e6ef5a0f0bff15d  contrabass_pizz.dsp
+4f62a99e198b8f35  contrabass_section.dsp
 8820e6c42e6b034d  cowbell.dsp
 a0b9e6228fe1162d  crash909.dsp
 af5d79c4a9c8c8fd  digistrings.dsp
@@ -171,7 +175,11 @@ fb79581a0f4ba73d  trumpet.dsp
 63044c9d9069d975  ts2.dsp
 b22c570b6f0b3dbd  tuba.dsp
 a13728b701a8fcc5  viola.dsp
+3f230dd48a10a80d  viola_pizz.dsp
+21b6a74ac40bf40d  viola_section.dsp
 ad718ef1a972a5dd  violin.dsp
+f0877fd1a5601ec5  violin_pizz.dsp
+1c41e7af8ace2929  violin_section.dsp
 754c6810a061caa5  violins.dsp
 848c05386ff5d575  waveguide.dsp
 0569d5b05aa5e51d  wcdrone.dsp

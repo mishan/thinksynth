@@ -123,16 +123,19 @@ int module_init (thPlugin *plugin)
     plugin->setArgDesc(args[IN_FREQ], "The note, from C2 up");
     plugin->setArgUnits(args[IN_FREQ], "Hz");
     args[IN_PRESSURE] = plugin->regArg("pressure", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_PRESSURE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_PRESSURE],
                        "Breath: under about 0.55 it does not speak (0.6 at "
                        "C2), more is brighter");
     plugin->setArgRange(args[IN_PRESSURE], 0, 1);
     args[IN_JET] = plugin->regArg("jet", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_JET], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_JET],
                        "The jet's length against the bore's");
     plugin->setArgRange(args[IN_JET], JET_SHORT, JET_LONG);
     plugin->setArgDefault(args[IN_JET], 0.32f);
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_NOISE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_NOISE], "Breath noise in the pressure");
     plugin->setArgRange(args[IN_NOISE], 0, 1);
 

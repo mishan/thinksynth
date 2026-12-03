@@ -235,12 +235,14 @@ int module_init (thPlugin *plugin)
     plugin->setArgRange(args[IN_SIZE], 0.25f, 3.0f);
     plugin->setArgDefault(args[IN_SIZE], 1);
     args[IN_DECAY] = plugin->regArg("decay", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_DECAY], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_DECAY],
                        "How long the tail takes to fall sixty decibels");
     plugin->setArgUnits(args[IN_DECAY], "seconds");
     plugin->setArgRange(args[IN_DECAY], 0.1f, 100.0f);
     plugin->setArgDefault(args[IN_DECAY], 2);
     args[IN_DAMPING] = plugin->regArg("damping", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_DAMPING], TH_SMOOTH_MS);
     /* A low-pass on each line, inside the loop, so it is not a tone
        control on the tail but how much faster the top of it dies: every
        pass goes through it again. */
@@ -250,6 +252,7 @@ int module_init (thPlugin *plugin)
     plugin->setArgUnits(args[IN_DAMPING], "Hz");
     plugin->setArgRange(args[IN_DAMPING], 0, 20000);
     args[IN_MOD] = plugin->regArg("mod", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_MOD], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_MOD],
                        "How far each line's read position swings; what "
                        "keeps a long tail from ringing");
@@ -260,11 +263,13 @@ int module_init (thPlugin *plugin)
     plugin->setArgUnits(args[IN_RATE], "Hz");
     plugin->setArgRange(args[IN_RATE], 0, 5);
     args[IN_DIFFUSE] = plugin->regArg("diffuse", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_DIFFUSE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_DIFFUSE],
                        "The input allpasses' gain: how far an attack is "
                        "smeared before the lines hear it");
     plugin->setArgRange(args[IN_DIFFUSE], 0, FDN_DIFFUSE_MAX);
     args[IN_SHIMMER] = plugin->regArg("shimmer", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_SHIMMER], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_SHIMMER],
                        "How much of the tail goes back in shifted by "
                        "`interval'; 0 is a plain reverb");

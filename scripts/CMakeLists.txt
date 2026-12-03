@@ -1376,6 +1376,8 @@ add_test(NAME compilecheck
                  "${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME exprcheck
          COMMAND exprcheck -p "${PROJECT_BINARY_DIR}/plugins/")
+set_tests_properties(exprcheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME historycheck
          COMMAND historycheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME motioncheck COMMAND motioncheck)
@@ -1545,7 +1547,15 @@ add_test(NAME mpecheck
                  "${PROJECT_SOURCE_DIR}/dsp/violin.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/viola.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/cello.dsp"
-                 "${PROJECT_SOURCE_DIR}/dsp/contrabass.dsp")
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/violin_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/viola_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/cello_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/violin_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/viola_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/cello_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass_pizz.dsp")
 # The bowed patches' libraries.
 set_tests_properties(mpecheck PROPERTIES
                      ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")

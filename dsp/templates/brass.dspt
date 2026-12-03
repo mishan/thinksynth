@@ -63,9 +63,18 @@ template brass {
         res = 0.7;
     };
     node tail tail { trigger = @trigger; };
+    # Mute and Level as gains on signals, where mixer::mul glides a turn
+    # under a held note.
+    node open mixer::mul { in0 = lips->out; in1 = 1 - @mute; };
+    node stopped mixer::mul { in0 = muted->out_band; in1 = @mute; };
+    node loud mixer::mul {
+        in0 = tail->out;
+        in1 = @level * @gain * (0.4 + 0.6 * @velocity);
+    };
+
     node mix math::mul {
-        in0 = lips->out * (1 - @mute) + muted->out_band * @mute * 2;
-        in1 = @level * @gain * (0.4 + 0.6 * @velocity) * tail->out;
+        in0 = open->out + stopped->out * 2;
+        in1 = loud->out;
     };
 
     port out = mix->out;

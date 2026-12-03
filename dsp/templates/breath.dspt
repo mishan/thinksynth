@@ -81,9 +81,16 @@ template breath {
     port freq.units = "Hz";
     port freq.description = "The pitch with the vibrato on it";
 
+    # Breath as a gain on the envelope, where mixer::mul glides a turn
+    # under a held note: past here the two are one signal, and a lip or
+    # a reed cannot tell the knob's step from the envelope.
+    node blown mixer::mul {
+        in0 = env->out;
+        in1 = @breath * (@floor + @swell * @velocity);
+    };
+
     # The breath follows the vibrato's bend, 4% each way at 20 cents.
-    port pressure = @breath * (@floor + @swell * @velocity) * env->out *
-                    (1 + (vib->out / @pitch - 1) * 3.5);
+    port pressure = blown->out * (1 + (vib->out / @pitch - 1) * 3.5);
     port pressure.description = "The breath, for a lip or a reed";
 };
 

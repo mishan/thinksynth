@@ -138,11 +138,13 @@ int module_init (thPlugin *plugin)
     plugin->setArgDesc(args[IN_FREQ], "The note");
     plugin->setArgUnits(args[IN_FREQ], "Hz");
     args[IN_PRESSURE] = plugin->regArg("pressure", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_PRESSURE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_PRESSURE],
                        "Breath: under about 0.25 it does not speak, more is "
                        "louder and brighter");
     plugin->setArgRange(args[IN_PRESSURE], 0, 1);
     args[IN_LIP] = plugin->regArg("lip", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_LIP], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_LIP],
                        "The lips' tension around the note: at -1 and +1 the "
                        "partial below and above, a bend between; on the "
@@ -156,6 +158,7 @@ int module_init (thPlugin *plugin)
     plugin->setArgUnits(args[IN_PEDAL], "Hz");
     plugin->setArgDefault(args[IN_PEDAL], 116.5f);
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_NOISE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_NOISE], "Breath noise in the pressure");
     plugin->setArgRange(args[IN_NOISE], 0, 1);
 

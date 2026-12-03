@@ -105,20 +105,24 @@ int module_init (thPlugin *plugin)
     plugin->setArgDesc(args[IN_FREQ], "The note");
     plugin->setArgUnits(args[IN_FREQ], "Hz");
     args[IN_PRESSURE] = plugin->regArg("pressure", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_PRESSURE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_PRESSURE],
                        "Breath: under about 0.5 it does not speak, more is "
                        "louder and brighter");
     plugin->setArgRange(args[IN_PRESSURE], 0, 1);
     args[IN_STIFFNESS] = plugin->regArg("stiffness", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_STIFFNESS], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_STIFFNESS],
                        "The reed's: stiffer is brighter and needs more "
                        "breath; softer chokes sooner under a hard one");
     plugin->setArgRange(args[IN_STIFFNESS], 0.25f, 1);
     plugin->setArgDefault(args[IN_STIFFNESS], 0.5f);
     args[IN_NOISE] = plugin->regArg("noise", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_NOISE], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_NOISE], "Breath noise in the pressure");
     plugin->setArgRange(args[IN_NOISE], 0, 1);
     args[IN_POSITION] = plugin->regArg("position", thPlugin::ARG_IN);
+    plugin->setArgSmooth(args[IN_POSITION], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_POSITION],
                        "Where along the bore the reed sits: 0.5 a clarinet, "
                        "0.2 toward a saxophone");

@@ -150,8 +150,10 @@ template bowing {
     };
 
     # The arm eases off the string as the finger goes down: a semitone
-    # or more away, by Ease.
-    node eased math::mul {
+    # or more away, by Ease. mixer::mul, so a controller turned under a
+    # held note glides in: drawn is only knobs, and past here it is one
+    # signal with the stroke, where the bow could not tell a step.
+    node eased mixer::mul {
         in0 = drawn->out;
         in1 = 1 - @ease * @slur * clamp(abs(@pitch / hand->out - 1) / (exp2(1 / 12) - 1), 0, 1);
     };
@@ -168,8 +170,13 @@ template bowing {
     # The string's window moves with the bow's speed, so the force follows
     # where the stroke is going, not where it is: the bow sits heavy on the
     # string while it speeds up, and a string catches from heavy.
-    port force = (clamp(@pressure + 1, 0, 1) * (0.1 + 1.2 * @pressure / 127) +
-                  (1 - clamp(@pressure + 1, 0, 1)) * @force) * eased->out * 2;
+    node pressed mixer::mul {
+        in0 = eased->out;
+        in1 = clamp(@pressure + 1, 0, 1) * (0.1 + 1.2 * @pressure / 127) +
+              (1 - clamp(@pressure + 1, 0, 1)) * @force;
+    };
+
+    port force = pressed->out * 2;
     port force.description = "The bow's force, for osc::bow";
 
     port position = @position;

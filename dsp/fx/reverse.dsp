@@ -57,13 +57,19 @@ node room delay::fdn {
     damping = 6000;
 };
 
+# Room, as gains on the dry and the reverb, where mixer::mul glides a turn.
+node dryl mixer::mul { in0 = ionode->in0; in1 = 1 - @room; };
+node dryr mixer::mul { in0 = ionode->in1; in1 = 1 - @room; };
+node wetl mixer::mul { in0 = room->out; in1 = @room; };
+node wetr mixer::mul { in0 = room->out2; in1 = @room; };
+
 node revl delay::reverse {
-    in = ionode->in0 * (1 - @room) + room->out * @room;
+    in = dryl->out + wetl->out;
     size = @size;
 };
 
 node revr delay::reverse {
-    in = ionode->in1 * (1 - @room) + room->out2 * @room;
+    in = dryr->out + wetr->out;
     size = @size;
 };
 
