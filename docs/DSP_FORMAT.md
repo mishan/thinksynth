@@ -277,15 +277,18 @@ saying which `use` to add. `dsp/templates/brass.dspt` uses `breath` for a
 brass player, which trumpet, trombone, horn and tuba are.
 `dsp/templates/bowing.dspt` is a string player's bow arm: the bow's speed
 from expression, the mod wheel or the key's velocity, its force from channel
-pressure or `force` and held to the speed, a stroke of at least
+pressure or `force` and held to the speed, heavier and the rosin's grain
+finer as the dynamic grows, the bow lifted off the string as the note ends
+(`contact`), a stroke of at least
 `strokePeriods` periods of the note, a late vibrato, and at a slur -- a
 new note on the same bow -- a finger that knocks the bow loose for a few
 periods, lands a little past the note and settles, the bow easing and the
 vibrato starting again, all scaled by `slur`.
 `dsp/templates/bowed.dspt` builds `bowed` on it, the arm on `osc::bow`
-through `filt::body`, which the violin, viola, cello and contrabass patches
-are; `plucked`, the same string and body pizzicato, with the bow off and a
-`pluck` of the key's velocity (the `_pizz` patches); and `section`, four
+through `filt::body`, the string ringing for `decay` once the bow is off,
+which the violin, viola, cello and contrabass patches are; `plucked`, the
+same string and body pizzicato, with the bow off and a `pluck` of the
+key's velocity (the `_pizz` patches); and `section`, four
 uses of `bowed` a few cents apart, drifting, staggered and seated across
 the field, each with its own body size, bow position, stroke and vibrato
 rate (the `_section` patches).

@@ -25,6 +25,7 @@ use "bowed";
     @Pressure = -1;
     @Expression = -1;
     @ModWheel = -1;
+    @decay = 1500 ms;
 
 node ionode {
     channels = 2;
