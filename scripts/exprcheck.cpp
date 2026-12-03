@@ -43,7 +43,10 @@
  *      They are plugins usable on their own, so they are checked as plugins
  *      rather than only through the sugar.
  *
- * Needs no display and no corpus.
+ *   5. A knob glides where a plugin asks it to, through arithmetic or
+ *      straight into a model's live control, and nowhere else.
+ *
+ * Needs no display, and of the corpus only the breath library.
  *
  *     scripts/exprcheck -p build/plugins/
  *
@@ -188,6 +191,77 @@ static bool argValue (thSynth &synth, const string &text, const string &node,
     delete tree;
 
     return got;
+}
+
+struct KnobMove { size_t at; float value; };
+
+/* `samples' of one note through `text' at a window of `len', its first
+   channel, which is the first `len' of a planar window, the chanarg
+   `knob' set to each of `moves' at its sample, the first before the note.
+   A fresh synth each time, srand reseeded. */
+static bool knobRender (const string &pluginPath, const string &text,
+                        const vector<KnobMove> &moves, int len,
+                        size_t samples, vector<float> &out,
+                        const char *knob = "k")
+{
+    srand(1);
+
+    thSynth synth(pluginPath, len, TH_DEFAULT_SAMPLES);
+    thArg *k = NULL;
+    size_t next = 0;
+
+    out.clear();
+
+    if (!writeFile(scratch, text) || synth.loadTree(scratch, 0, 100) == NULL ||
+        (k = synth.getChanArg(0, knob)) == NULL)
+        return false;
+
+    while (out.size() < samples)
+    {
+        while (next < moves.size() && moves[next].at <= out.size())
+            k->setValue(moves[next++].value);
+
+        if (out.empty())
+            synth.addNote(0, 69, 100);
+
+        synth.process();
+        out.insert(out.end(), synth.getOutput(), synth.getOutput() + len);
+    }
+
+    out.resize(samples);
+
+    return true;
+}
+
+/* The farthest two renders are apart; a NaN in either is infinitely far. */
+static float maxApart (const vector<float> &a, const vector<float> &b)
+{
+    float most = a.size() == b.size() ? 0 : INFINITY;
+
+    for (size_t i = 0; i < a.size() && i < b.size(); i++)
+    {
+        const float d = fabsf(a[i] - b[i]);
+
+        most = d <= most ? most : (d == d ? d : INFINITY);
+    }
+
+    return most;
+}
+
+static bool sameBits (const vector<float> &a, const vector<float> &b)
+{
+    return a.size() == b.size() &&
+           (a.empty() || memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0);
+}
+
+static double rmsFrom (const vector<float> &v, size_t from)
+{
+    double sum = 0;
+
+    for (size_t i = from; i < v.size(); i++)
+        sum += (double)v[i] * v[i];
+
+    return from < v.size() ? sqrt(sum / (double)(v.size() - from)) : 0;
 }
 
 /* True if `file' does not parse. `why' is not inspected -- the message goes
@@ -979,6 +1053,172 @@ int main (int argc, char **argv)
                                                     span) :
                      "it did not load, or fell back");
         }
+    }
+
+    /* ---- a model's live controls glide ------------------------------------ */
+
+    /* A breath, a reed's stiffness, a lip's tension, a reverb's damping:
+       what a knob or a controller turns while a note sounds glides as the
+       same step through misc::slew over TH_SMOOTH_MS does, and what picks
+       the note or the instrument steps at once, as it would from a signal.
+       Neither depends on the window; a note started with the knob already
+       turned starts there; and a NaN in the knob leaves the model
+       sounding once it has gone. */
+    {
+        static const char *const models[][2] = {
+            { "osc::reed", "freq = 440; pressure = 0.8; stiffness = 0.5; "
+                           "noise = 0.05; position = 0.5;" },
+            { "osc::jet", "freq = 440; pressure = 0.85; jet = 0.32; "
+                          "noise = 0.05;" },
+            { "osc::lip", "freq = 233; pressure = 0.75; lip = 0; "
+                          "pedal = 116.5; noise = 0.04;" },
+            { "delay::fdn", "in = src->out; size = 1; decay = 2; "
+                            "damping = 8000; mod = 4; rate = 0.3; "
+                            "diffuse = 0.7; shimmer = 0; interval = 2;" },
+        };
+        static const struct {
+            int model; const char *arg; float from, to; bool glides;
+        } rows[] = {
+            { 0, "pressure", 0.8f, 0.6f, true },
+            { 0, "stiffness", 0.5f, 0.8f, true },
+            { 0, "noise", 0.05f, 0.3f, true },
+            { 0, "position", 0.5f, 0.25f, true },
+            { 0, "freq", 440, 330, false },
+            { 1, "pressure", 0.85f, 0.65f, true },
+            { 1, "jet", 0.32f, 0.38f, true },
+            { 1, "noise", 0.05f, 0.3f, true },
+            { 1, "freq", 440, 330, false },
+            { 2, "pressure", 0.75f, 0.5f, true },
+            { 2, "lip", 0, 0.5f, true },
+            { 2, "noise", 0.04f, 0.3f, true },
+            { 2, "freq", 233, 175, false },
+            { 2, "pedal", 116.5f, 58.3f, false },
+            { 3, "decay", 2, 6, true },
+            { 3, "damping", 8000, 3000, true },
+            { 3, "mod", 4, 16, true },
+            { 3, "diffuse", 0.7f, 0.3f, true },
+            { 3, "shimmer", 0, 0.5f, true },
+            { 3, "size", 1, 1.5f, false },
+        };
+        const int len = 64;
+        const size_t step = 100 * len, total = 150 * len;
+
+        for (const auto &r : rows)
+        {
+            /* The model's args but the one under test, which `expr' feeds. */
+            string others;
+            const string mine = string(r.arg) + " =";
+
+            for (const char *p = models[r.model][1]; *p; )
+            {
+                while (*p == ' ')
+                    p++;
+
+                const char *end = strchr(p, ';');
+                const string one(p, end ? end - p + 1 : strlen(p));
+
+                if (one.compare(0, mine.size(), mine) != 0)
+                    others += "    " + one + "\n";
+
+                p += one.size();
+            }
+
+            auto text = [&](const string &expr) {
+                return "name \"glide\";\n    @k = " + std::to_string(r.from) +
+                       ";\nnode ionode {\n    channels = 1;\n"
+                       "    out0 = m->out;\n    play = 1;\n};\n"
+                       "node src osc::simple { freq = 220; };\n"
+                       "node sl misc::slew { in = @k; time = " +
+                       std::to_string(TH_SMOOTH_MS) + " ms; };\n"
+                       "node m " + models[r.model][0] + " {\n" + others +
+                       "    " + r.arg + " = " + expr + ";\n};\nio ionode;\n";
+            };
+            const string knob = text("@k"), signal = text("@k + src->out * 0"),
+                         slewed = text("sl->out");
+            const vector<KnobMove> held = { { 0, r.to } };
+            const vector<KnobMove> stepped = { { 0, r.from }, { step, r.to } };
+            const vector<KnobMove> nan = { { 0, r.from }, { step, NAN },
+                                           { step + 8 * len, r.to } };
+
+            vector<float> k0, s0, k, s, sl, k1, kn;
+            const bool rendered =
+                knobRender(pluginPath, knob, held, len, total, k0) &&
+                knobRender(pluginPath, signal, held, len, total, s0) &&
+                knobRender(pluginPath, knob, stepped, len, total, k) &&
+                knobRender(pluginPath, signal, stepped, len, total, s) &&
+                knobRender(pluginPath, slewed, stepped, len, total, sl) &&
+                knobRender(pluginPath, knob, stepped, 1, total, k1) &&
+                knobRender(pluginPath, knob, nan, len, total, kn);
+
+            const string what = string(models[r.model][0]) + "'s " + r.arg +
+                                (r.glides ? " glides" : " steps at once");
+
+            if (!rendered)
+            {
+                fail(what, "it did not load");
+                continue;
+            }
+
+            const float apart = maxApart(k, s), near = maxApart(k, sl);
+            const size_t tail = total - 2000;
+            bool finite = true;
+
+            for (float v : kn)
+                finite = finite && thIsFinite(v);
+
+            const char *wrong =
+                !sameBits(k0, s0) ? "a note started with the knob turned "
+                                    "is not where the knob is" :
+                !sameBits(k, k1) ? "the step renders differently a sample "
+                                   "at a time" :
+                !finite ? "a NaN in the knob reached the output" :
+                !(rmsFrom(kn, tail) > 0.1 * rmsFrom(k, tail)) ?
+                    "the model fell silent after a NaN in the knob" :
+                r.glides && !(apart > 1e-6f) ? "the step did not glide" :
+                r.glides && !(near <= 0.1f * apart) ? "the glide is not the "
+                                                      "slewed step" :
+                !r.glides && !sameBits(k, s) ? "the step glided" : NULL;
+
+            okOrFail(wrong == NULL, what,
+                     string(wrong ? wrong : "") + ": from the step " +
+                         std::to_string(apart) + ", from the slewed step " +
+                         std::to_string(near));
+        }
+    }
+
+    /* The breath library's Breath reaches a reed's pressure through its
+       envelope, where the reed could not tell a step from the envelope's
+       own movement, so it glides before it gets there: the largest move
+       between two samples after a turn under a held note is a sliver of
+       the turn. */
+    {
+        const string text =
+            "name \"breathglide\";\nuse \"breath\";\n    @breath = 0.8;\n"
+            "node ionode {\n    channels = 1;\n    out0 = wind->pressure;\n"
+            "    play = 1;\n};\n"
+            "node wind breath {\n    pitch = 440;\n"
+            "    trigger = ionode->trigger;\n"
+            "    velocity = ionode->velocity;\n    vibrato = 0;\n};\n"
+            "io ionode;\n";
+        const int len = 64;
+        const size_t step = 150 * len;
+        vector<float> p;
+        float steepest = 0, turned = 0;
+
+        if (knobRender(pluginPath, text, { { 0, 0.8f }, { step, 0.4f } }, len,
+                       step + 50 * len, p, "breath"))
+        {
+            for (size_t i = step - 1; i + 1 < p.size(); i++)
+                steepest = fmaxf(steepest, fabsf(p[i + 1] - p[i]));
+
+            turned = fabsf(p.back() - p[step - 1]);
+        }
+
+        okOrFail(turned > 0.1f && steepest < 0.1f * turned,
+                 "the breath library's Breath glides into the pressure",
+                 "the turn moved it " + std::to_string(turned) +
+                     ", at most " + std::to_string(steepest) +
+                     " in a sample");
     }
 
     /* ---- the box's text is the graph behind it -------------------------- */

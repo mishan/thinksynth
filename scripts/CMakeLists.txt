@@ -1376,6 +1376,8 @@ add_test(NAME compilecheck
                  "${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME exprcheck
          COMMAND exprcheck -p "${PROJECT_BINARY_DIR}/plugins/")
+set_tests_properties(exprcheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME historycheck
          COMMAND historycheck -p "${PROJECT_BINARY_DIR}/plugins/")
 add_test(NAME motioncheck COMMAND motioncheck)
