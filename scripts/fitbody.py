@@ -65,6 +65,8 @@ response is the plugin's.
 """
 
 import argparse
+import functools
+import hashlib
 import html
 import math
 import os
@@ -404,21 +406,48 @@ def flat_tree(cache):
     return root
 
 
+@functools.lru_cache(maxsize=None)
+def made_from(build, tree):
+    """A digest of everything a render reads, by content: genwav, the
+    library and plugins it loads, and every file of the dsp tree it plays
+    from. A cached file named by it is never one made from other inputs."""
+    h = hashlib.sha256()
+    for root, keep in ((os.path.join(build, "scripts", "genwav"), None),
+                       (os.path.join(build, "libthink"), ".so"),
+                       (os.path.join(build, "plugins"), ".so"), (tree, "")):
+        files = [root] if keep is None else sorted(
+            os.path.join(d, n) for d, _, names in os.walk(root) for n in names if keep in n)
+        for f in files:
+            h.update(os.path.relpath(f, os.path.dirname(root)).encode())
+            with open(f, "rb") as fh:
+                h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def digest(*parts):
+    return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
+
+
 def render(build, tree, dsp, midi, vel, path):
+    """`dsp' playing `midi' at `vel', cached at `path' with a digest of
+    all it was made from in the name."""
+    text = (f'tempo 60;\nseed 1;\ninstrument v {{ dsp "{dsp}"; amp = 40; }};\n'
+            f'chain v {{ stage src gen::lsystem {{ axiom = "F"; depth = 0; '
+            f'notes = "{name_of(midi)}"; step = 8 beats; hold = 3 beats; vel = {vel}; }};\n'
+            f'    sink {{ instrument = v; }}; }};\n')
+    args = ["-q", "-m", "-s", "3.2"]
+    path = f"{path[:-4]}-{digest(made_from(build, tree), text, args)}.wav"
     if os.path.exists(path):
         return read_wav(path)
     gen = path[:-4] + ".gen"
     with open(gen, "w") as f:
-        f.write(f'tempo 60;\nseed 1;\ninstrument v {{ dsp "{dsp}"; amp = 40; }};\n'
-                f'chain v {{ stage src gen::lsystem {{ axiom = "F"; depth = 0; '
-                f'notes = "{name_of(midi)}"; step = 8 beats; hold = 3 beats; vel = {vel}; }};\n'
-                f'    sink {{ instrument = v; }}; }};\n')
+        f.write(text)
     env = dict(os.environ, THINK_DSP_PATH=tree)
     # genwav writes the file before it fails on a clipped or non-finite
     # render, so it is only cached once genwav has passed it.
     part = path[:-4] + ".part.wav"
-    subprocess.run([os.path.join(build, "scripts", "genwav"), "-q", "-m", "-p",
-                    os.path.join(build, "plugins"), "-s", "3.2", "-o", part, gen],
+    subprocess.run([os.path.join(build, "scripts", "genwav"), *args, "-p",
+                    os.path.join(build, "plugins"), "-o", part, gen],
                    check=True, env=env)
     os.replace(part, path)
     os.remove(gen)
@@ -542,7 +571,8 @@ class Imprint:
 
 def imprint(member, build, cache, tree):
     """The member's imprint, from the cache once it has been measured."""
-    path = os.path.join(cache, f"imprint-v{IMPRINT_VERSION}-{member}.npz")
+    path = os.path.join(cache, f"imprint-v{IMPRINT_VERSION}-{member}-"
+                               f"{digest(made_from(build, tree))}.npz")
     if os.path.exists(path):
         z = np.load(path)
         labels = [(w, d, int(m)) for w, d, m in z["labels"]]
@@ -916,10 +946,8 @@ def rendered_distance(data, member, build, cache):
     the recordings: harmonics of the patch in place of string plus body."""
     hz, db = [], []
     for i, (wav, dyn, midi) in enumerate(data.labels):
-        # Not kept: the next run may be against another build's body.
-        path = os.path.join(cache, f"rendered-{member}-{midi}-{dyn}.wav")
-        x = render(build, os.path.join(TOP, "dsp"), MEMBERS[member][1], midi, VELOCITY[dyn], path)
-        os.remove(path)
+        x = render(build, os.path.join(TOP, "dsp"), MEMBERS[member][1], midi, VELOCITY[dyn],
+                   os.path.join(cache, "renders", f"shipping-{member}-{midi}-{dyn}.wav"))
         y = render(build, os.path.join(cache, "flatdsp"), MEMBERS[member][1], midi, VELOCITY[dyn],
                    os.path.join(cache, "renders", f"flat-{member}-{midi}-{dyn}.wav"))
         full = string_levels(x, hz_of(midi))
