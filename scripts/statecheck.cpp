@@ -3339,6 +3339,348 @@ static void checkBow (const string &pluginPath)
                  "osc::bow: one sample at a time and five hundred agree", 6000);
 }
 
+/* osc::bow with the bow off the string, plucked `pull' hard at
+   `position' on its first sample and ringing for `decaySeconds'. */
+static vector<NodeSpec> pluckGraph (float freq, float pull, float decaySeconds,
+                                    float position = 0.2f,
+                                    int rate = TH_DEFAULT_SAMPLES)
+{
+    NodeSpec bow;
+
+    bow.name = "bow";
+    bow.spelling = "osc/bow";
+    bow.values.push_back(Value{ "freq", freq });
+    bow.values.push_back(Value{ "force", 0 });
+    bow.values.push_back(Value{ "speed", 0 });
+    bow.values.push_back(Value{ "position", position });
+    bow.values.push_back(Value{ "pluck", pull });
+    bow.values.push_back(Value{ "decay", decaySeconds * rate });
+
+    return { bow };
+}
+
+/* One string plucked, `pull' hard, ringing free for a second; then at
+   `at' samples the bow comes down on it at Force 0.6, a stroke rising to
+   0.5 over 0.2 s, and the string is left at the bow's own loss. */
+static vector<NodeSpec> pluckThenBowGraph (float freq, float pull, double at)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    vector<NodeSpec> spec;
+    auto node = [&] (const char *name, const char *spelling, vector<Value> values,
+                     vector<Wire> wires)
+    {
+        NodeSpec n;
+
+        n.name = name;
+        n.spelling = spelling;
+        n.values = values;
+        n.wires = wires;
+        spec.push_back(n);
+    };
+
+    /* g is 0, then exactly 1 from `at': a ramp to 1 over `at', its last
+       thousandth stretched past the whole step. */
+    node("ramp", "env/adsr", { { "a", (float)at }, { "d", 0 }, { "s", 1 }, { "r", 0 },
+                               { "trigger", 1 } }, {});
+    node("edge", "math/add", { { "in1", -0.999f } }, { { "in0", "ramp", "out" } });
+    node("steep", "math/mul", { { "in1", 2000 } }, { { "in0", "edge", "out" } });
+    node("g", "math/clamp", { { "lo", 0 }, { "hi", 1 } }, { { "in", "steep", "out" } });
+    node("force", "math/mul", { { "in1", 0.6f } }, { { "in0", "g", "out" } });
+    node("off", "math/mul", { { "in1", (float)-R } }, { { "in0", "g", "out" } });
+    node("decay", "math/add", { { "in1", (float)R } }, { { "in0", "off", "out" } });
+    node("stroke", "env/adsr", { { "a", 0.2f * R }, { "d", 1 }, { "s", 0.5f }, { "p", 0.5f },
+                                 { "r", 1 } }, { { "trigger", "g", "out" } });
+    node("bow", "osc/bow", { { "freq", freq }, { "pluck", pull } },
+         { { "force", "force", "out" }, { "decay", "decay", "out" },
+           { "speed", "stroke", "out" } });
+
+    return spec;
+}
+
+/* The time `v' takes to fall 60 dB, from a line fitted to its 10 ms
+   frames' levels in dB between 6 and 30 dB under the loudest. */
+static double ringTime (const vector<float> &v, int rate)
+{
+    const size_t frame = (size_t)rate / 100;
+    vector<double> db;
+
+    for (size_t at = 0; at + frame <= v.size(); at += frame)
+    {
+        double e = 0;
+
+        for (size_t i = at; i < at + frame; i++)
+            e += (double)v[i] * v[i];
+        db.push_back(10 * log10(e / frame + 1e-30));
+    }
+
+    const size_t top = std::max_element(db.begin(), db.end()) - db.begin();
+    double n = 0, st = 0, sd = 0, stt = 0, std_ = 0;
+
+    for (size_t k = top; k < db.size(); k++)
+    {
+        const double d = db[k] - db[top];
+
+        if (d < -30)
+            break;
+        if (d > -6)
+            continue;
+
+        const double t = (double)k * frame / rate;
+
+        n++;
+        st += t;
+        sd += d;
+        stt += t * t;
+        std_ += t * d;
+    }
+
+    const double slope = n > 2 ? (n * std_ - st * sd) / (n * stt - st * st) : 0;
+
+    return slope < 0 ? -60 / slope : 1e9;
+}
+
+static void checkPluck (const string &pluginPath)
+{
+    const int R = TH_DEFAULT_SAMPLES;
+    auto play = [&] (const vector<NodeSpec> &spec, unsigned n, vector<float> &got,
+                     int rate = TH_DEFAULT_SAMPLES)
+    {
+        vector< vector<float> > out;
+        string why;
+
+        if (!render(pluginPath, spec, { Watch{ "bow", "out" } }, 256, n, out, why, rate))
+        {
+            fail("osc::bow plucked renders", why);
+            return false;
+        }
+        got = out[0];
+        return true;
+    };
+
+    /* A bass's E1 to a violin's E7, at 44.1 and 96 kHz, each plucked and
+       let ring for 0.5 and 2 s: in tune within 5 cents; at its loudest
+       within the first period, or 3 ms on a high string, the corner
+       reaching the bridge; and falling 60 dB in its decay, within 15%. */
+    {
+        string wrong;
+        int rows = 0;
+
+        for (int rate : { R, 96000 })
+            for (float f : { 41.2f, 98.0f, 196.0f, 440.0f, 1318.5f, 2637.0f })
+                for (float decay : { 0.5f, 2.0f })
+                {
+                    vector<float> got;
+                    const unsigned n = (unsigned)(rate * (decay * 0.6f + 0.3f));
+
+                    if (!play(pluckGraph(f, 1, decay, 0.2f, rate), n, got, rate))
+                        continue;
+                    rows++;
+
+                    const size_t from = (size_t)rate / 20, span = (size_t)rate / 10;
+                    const double rough = pitchOf(got, from, span, f / 1.4, f * 1.4, rate);
+                    const double hz = rough > 0 ? refinePitch(got, from, (size_t)(20 * rate / rough), rough, rate) : 0;
+                    const double cents = hz > 0 ? 1200 * log2(hz / f) : 1e9;
+
+                    const size_t ms = (size_t)rate / 1000;
+                    double loudest = 0;
+                    size_t when = 0;
+
+                    for (size_t at = 0; at + ms < got.size() && at < (size_t)rate / 10; at++)
+                    {
+                        double e = 0;
+
+                        for (size_t i = at; i < at + ms; i++)
+                            e += (double)got[i] * got[i];
+                        if (e > loudest)
+                        {
+                            loudest = e;
+                            when = at + ms;
+                        }
+                    }
+
+                    const double lateMs = fmax(3, 1000 / f);
+                    const double t60 = ringTime(got, rate);
+
+                    if (!(fabs(cents) < 5 && when * 1000.0 / rate <= lateMs &&
+                          fabs(t60 / decay - 1) < 0.15))
+                        wrong += " " + num(f) + " Hz at " + num(rate) + ", " + num(decay) +
+                                 " s: " + num(cents) + " cents, loudest at " +
+                                 num(when * 1000.0 / rate) + " ms, 60 dB in " + num(t60) + " s;";
+                }
+
+        okOrFail(rows == 24 && wrong.empty(), "osc::bow: a plucked string is in "
+                 "tune, loudest within its first period and rings for its decay", wrong);
+    }
+
+    /* Plucked at `position', the bridge's nth harmonic goes as
+       sin(n pi position) / n: within 2 dB of it against the first for n
+       2 to 4, at a tenth and a fifth -- and plucked at the middle, the
+       even harmonics vanish. Over the first 40 ms, before the upper ones
+       have decayed much faster than the note. */
+    {
+        string wrong;
+
+        for (float pos : { 0.1f, 0.2f, 0.5f })
+        {
+            vector<float> got;
+
+            if (!play(pluckGraph(220, 1, 2, pos), R / 2, got))
+                continue;
+
+            const size_t from = R / 500, n = R / 25;
+            const double one = hannBin(got, from, n, 220);
+
+            for (int h = 2; h <= 4; h++)
+            {
+                const double d = dB(hannBin(got, from, n, 220.0 * h) / one);
+                const double want = sin(h * M_PI * pos) / (h * sin(M_PI * pos));
+
+                if (pos == 0.5f ? (h % 2 == 0 && d > -30)
+                                : fabs(d - dB(fabs(want))) > 2)
+                    wrong += " at " + num(pos) + " harmonic " + num(h) + " " + num(d) +
+                             " dB, " + (pos == 0.5f && h % 2 == 0 ? string("not under -30")
+                                                                  : "wanted " + num(dB(fabs(want)))) + ";";
+            }
+        }
+
+        okOrFail(wrong.empty(), "osc::bow: a pluck's harmonics go as "
+                 "sin(n pi position) / n", wrong);
+    }
+
+    /* A string plucked and ringing, then bowed on the same voice at the
+       bow's own loss: the bowed note is the one a string never plucked
+       plays, in tune with it within a cent and as loud within 5%, by
+       half a second into the stroke. */
+    {
+        string wrong;
+
+        for (float f : { 55.0f, 196.0f, 660.0f })
+        {
+            const double at = 0.6 * R;
+            vector<float> plucked, fresh;
+
+            if (!play(pluckThenBowGraph(f, 1, at), (unsigned)(at + 1.2 * R), plucked) ||
+                !play(pluckThenBowGraph(f, 0, at), (unsigned)(at + 1.2 * R), fresh))
+                continue;
+
+            const size_t from = (size_t)(at + 0.6 * R), n = R / 5;
+            auto pitch = [&] (const vector<float> &v)
+            {
+                const double rough = pitchOf(v, from, n, f / 1.4, f * 1.4);
+                const double near = rough > 0 ? refinePitch(v, from, (size_t)(20 * R / rough), rough) : 0;
+
+                return refinePitch(v, from, n, near);
+            };
+            const double cents = 1200 * log2(pitch(plucked) / pitch(fresh));
+            const double level = rms(plucked, from) / rms(fresh, from);
+
+            if (!(fabs(cents) < 1 && fabs(level - 1) < 0.05 && rms(fresh, from) > 0.05))
+                wrong += " " + num(f) + " Hz: " + num(cents) + " cents, " + num(level) +
+                         " as loud;";
+        }
+
+        okOrFail(wrong.empty(), "osc::bow: a pluck leaves the string as it was "
+                 "for the bow", wrong);
+    }
+
+    /* Whatever it is asked -- plucks of any pull, again and again at
+       audio rate, any decay, moved at audio rate, a bow on the string or
+       off it, any position and note -- finite and bounded, over 200
+       seeded settings. */
+    {
+        uint32_t lcg = 23;
+        auto any = [&lcg] ()
+        {
+            lcg = lcg * 1664525u + 1013904223u;
+            return (float)(lcg >> 8) / (float)(1u << 24);
+        };
+        double worst = 0;
+        bool finite = true;
+        string said;
+
+        for (int k = 0; k < 200; k++)
+        {
+            vector<NodeSpec> spec = pluckGraph(10 * powf(600, any()), -1 + 4 * any(),
+                                               -1 + 21 * any(), -0.1f + 0.7f * any());
+            NodeSpec &bow = spec[0];
+
+            if (k % 2)
+            {
+                bow.values[1].value = 2 * any();
+                bow.values[2].value = -1.2f + 2.4f * any();
+            }
+            if (k % 3 != 2)
+            {
+                const char *moved = k % 3 ? "pluck" : "decay";
+                NodeSpec lfo;
+
+                lfo.name = "lfo";
+                lfo.spelling = "osc/simple";
+                lfo.values = { { "freq", 5 + 2000 * any() },
+                               { "amp", k % 3 ? 2.0f : 5.0f * R },
+                               { "waveform", 2 } };
+                for (size_t v = 0; v < bow.values.size(); v++)
+                    if (!strcmp(bow.values[v].arg, moved))
+                        bow.values.erase(bow.values.begin() + v);
+                bow.wires.push_back(Wire{ moved, "lfo", "out" });
+                spec.insert(spec.begin(), lfo);
+            }
+
+            vector<float> got;
+
+            if (!play(spec, R / 4, got))
+                continue;
+
+            finite = finite && allFinite(got);
+            if (peak(got, 0) > worst)
+            {
+                worst = peak(got, 0);
+                said = "setting " + num(k);
+            }
+        }
+
+        okOrFail(finite && worst < 4, "osc::bow: any pluck and decay finite and "
+                 "bounded", "peak " + num(worst) + " at " + said);
+    }
+
+    /* Nothing that is not a number gets out. */
+    {
+        const float nan = std::numeric_limits<float>::quiet_NaN();
+        bool fine = true;
+
+        for (const char *arg : { "pluck", "decay" })
+        {
+            vector<NodeSpec> spec = pluckGraph(440, 1, 1);
+            vector<float> got;
+
+            for (Value &v : spec[0].values)
+                if (!strcmp(v.arg, arg))
+                    v.value = nan;
+            fine = fine && play(spec, R / 4, got) && allFinite(got) && peak(got, 0) == 0;
+        }
+
+        okOrFail(fine, "osc::bow: a NaN pluck or decay, silence", "");
+    }
+
+    /* Plucked again and again, four times a second, the decay moving. */
+    {
+        vector<NodeSpec> spec = pluckGraph(330, 1, 0.5f);
+        NodeSpec sq;
+
+        sq.name = "sq";
+        sq.spelling = "osc/simple";
+        sq.values = { { "freq", 4 }, { "amp", 1 }, { "waveform", 2 } };
+        spec[0].values.erase(spec[0].values.begin() + 4);
+        spec[0].wires.push_back(Wire{ "pluck", "sq", "out" });
+        spec.insert(spec.begin(), sq);
+        windowsAgree(pluginPath, spec, "bow", "out", "osc::bow: plucks, one "
+                     "sample at a time and five hundred agree", R);
+    }
+    windowsAgree(pluginPath, pluckThenBowGraph(220, 1, 0.25 * R), "bow", "out",
+                 "osc::bow: a pluck, then the bow, one sample at a time and five "
+                 "hundred agree", R / 2);
+}
+
 /* filt::body radiating as its member does, after `src': a one-sample
    click (env::ad with no attack and a decay of one sample), or what a
    caller wires in its place. */
@@ -16535,6 +16877,7 @@ int main (int argc, char **argv)
     checkJet(pluginPath);
     checkLip(pluginPath);
     checkBow(pluginPath);
+    checkPluck(pluginPath);
     checkBody(pluginPath);
     checkFold(pluginPath);
     checkLpg(pluginPath);
