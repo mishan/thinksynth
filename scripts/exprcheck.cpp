@@ -1232,12 +1232,16 @@ int main (int argc, char **argv)
 
             const float apart = maxApart(k, s), near = maxApart(k, sl);
             const size_t tail = total - 2000;
-            bool finite = true;
+            bool finite = true, compared = true;
 
             for (float v : kn)
                 finite = finite && thIsFinite(v);
+            for (const vector<float> *v : { &k0, &s0, &k, &s, &sl, &k1 })
+                for (float x : *v)
+                    compared = compared && thIsFinite(x);
 
             const char *wrong =
+                !compared ? "a render is not finite" :
                 !sameBits(k0, s0) ? "a note started with the knob turned "
                                     "is not where the knob is" :
                 !sameBits(k, k1) ? "the step renders differently a sample "
