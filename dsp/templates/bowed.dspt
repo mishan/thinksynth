@@ -8,6 +8,10 @@
 #                       expression = @Expression; modwheel = @ModWheel;
 #                       member = 0; gain = 4; };
 #   node ionode { ...; out0 = player->out; play = player->play; };
+#
+# `plucked' is the same string and body played pizzicato, and `section'
+# four players of `bowed' on one part, each its own out to the left and
+# the right.
 
 use "bowing";
 
@@ -96,4 +100,205 @@ template bowed {
 
     port out = mix->out;
     port play = ring->play;
+};
+
+template plucked {
+    description "A string plucked pizzicato: osc::bow with the bow off the string, plucked as hard as the key at Pluck Position and ringing for Decay, through a violin's, viola's, cello's or bass's body.";
+    tags "strings, pizzicato, pluck, violin, viola, cello, bass, body";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @trigger;
+    @velocity;
+    @member;
+    @member.description = "The body: 0 violin, 1 viola, 2 cello, 3 bass";
+    @gain;
+    @gain.description = "How loud the body sounds at Level 1";
+    @middle;
+    @middle.description = "The member's middle note, Hz, which rings for Decay; a note an octave up rings 0.7 as long, one down 1.4";
+
+    @pluckAt = 0.2;
+    @pluckAt.widget = 1;
+    @pluckAt.min = 0.05;
+    @pluckAt.max = 0.45;
+    @pluckAt.label = "Pluck Position";
+
+    @decay = 900 ms;
+    @decay.widget = 1;
+    @decay.min = 100 ms;
+    @decay.max = 4000 ms;
+    @decay.label = "Decay";
+
+    @size = 1;
+    @size.widget = 1;
+    @size.min = 0.8;
+    @size.max = 1.25;
+    @size.label = "Body Size";
+
+    @level = 1;
+    @level.widget = 1;
+    @level.min = 0;
+    @level.max = 2;
+    @level.label = "Level";
+
+    @release = 400 ms;
+    @release.widget = 1;
+    @release.min = 10ms;
+    @release.max = 2000ms;
+    @release.label = "Release";
+
+    @floor = 0.15;
+    @floor.description = "How hard a key at velocity 0 plucks, of the hardest";
+
+    # A node rather than arithmetic in the binding: Decay may be written
+    # with its unit, and no expression may hold one.
+    node rings math::mul { in0 = @decay; in1 = pow(@middle / @pitch, 0.5); };
+
+    node string osc::bow {
+        freq = @pitch;
+        force = 0;
+        speed = 0;
+        position = @pluckAt;
+        pluck = clamp(@trigger, 0, 1) * (@floor + (1 - @floor) * @velocity);
+        decay = rings->out;
+    };
+    node body filt::body {
+        in = string->out;
+        member = @member;
+        size = @size;
+        radiation = 1;
+    };
+    node ring ring { trigger = @trigger; release = @release; };
+    node mix math::mul {
+        in0 = body->out;
+        in1 = @level * @gain * ring->out;
+    };
+
+    port out = mix->out;
+    port play = ring->play;
+};
+
+template section {
+    description "A section of four players on one part, each a bowed string on an instrument of its own: a few cents apart and drifting, each with its own vibrato, bow and place on the string, coming in up to Stagger after the key, and seated across the stereo field by Width.";
+    tags "strings, section, ensemble, bow, violin, viola, cello, bass";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+    @trigger;
+    @velocity;
+    @pressure;
+    @expression;
+    @modwheel;
+    @member;
+    @member.description = "The body: 0 violin, 1 viola, 2 cello, 3 bass";
+    @gain;
+    @gain.description = "How loud one player's body sounds at Level 1";
+    @pan;
+    @pan.description = "Where the section sits, -1 left to 1 right";
+
+    @detune = 5;
+    @detune.widget = 1;
+    @detune.min = 0;
+    @detune.max = 30;
+    @detune.label = "Detune (cents)";
+
+    @drift = 3;
+    @drift.widget = 1;
+    @drift.min = 0;
+    @drift.max = 20;
+    @drift.label = "Drift (cents)";
+
+    @stagger = 35 ms;
+    @stagger.widget = 1;
+    @stagger.min = 0 ms;
+    @stagger.max = 200 ms;
+    @stagger.label = "Stagger";
+
+    @width = 0.7;
+    @width.widget = 1;
+    @width.min = 0;
+    @width.max = 1;
+    @width.label = "Width";
+
+    @position = 0.105;
+    @position.widget = 1;
+    @position.min = 0.04;
+    @position.max = 0.3;
+    @position.label = "Bow Position";
+
+    @vibrate = 5.5;
+    @vibrate.widget = 1;
+    @vibrate.min = 0.5;
+    @vibrate.max = 10;
+    @vibrate.label = "Vibrato Rate (Hz)";
+
+    @size = 1;
+    @size.widget = 1;
+    @size.min = 0.8;
+    @size.max = 1.25;
+    @size.label = "Body Size";
+
+    # Each player comes in `Stagger' times its share after the key, on a
+    # timer that opens its gate then and shuts it with the key.
+    node wait[4] env::adsr {
+        a = @stagger * [0.0, 0.6, 0.25, 0.9];  d = 0;  s = 1;  r = 0;
+        trigger = @trigger;
+    };
+    node gate[4] math::clamp { in = (wait[]->out - 0.999) * 1000; lo = 0; hi = 1; };
+    node drift[4] misc::drift {
+        rate = 0.25;  depth = @drift;  seed = @pitch + [1000, 2000, 3000, 4000];
+    };
+    node tuned[4] math::mul {
+        in0 = @pitch;
+        in1 = exp2((drift[]->out + @detune * [-1.0, -0.33, 0.33, 1.0]) / 1200);
+    };
+
+    # Each its own instrument, bow and arm: a body a little larger or
+    # smaller, a place on the string between a tenth and a ninth of it --
+    # at a simple fraction a string can slip twice a period -- a stroke a
+    # little lighter or heavier, and a vibrato at its own rate. The
+    # lighter bows are on both sides of the note, so the louder players
+    # do not pull the section's pitch one way.
+    node p0 bowed {
+        pitch = tuned[0]->out; trigger = gate[0]->out; velocity = @velocity * 0.94;
+        pressure = @pressure; expression = @expression; modwheel = @modwheel;
+        member = @member; gain = @gain;
+        size = @size; position = @position; vibrate = @vibrate * 0.94;
+    };
+    node p1 bowed {
+        pitch = tuned[1]->out; trigger = gate[1]->out; velocity = @velocity;
+        pressure = @pressure; expression = @expression; modwheel = @modwheel;
+        member = @member; gain = @gain;
+        size = @size * 0.97; position = @position * 0.975; vibrate = @vibrate * 1.03;
+    };
+    node p2 bowed {
+        pitch = tuned[2]->out; trigger = gate[2]->out; velocity = @velocity * 0.91;
+        pressure = @pressure; expression = @expression; modwheel = @modwheel;
+        member = @member; gain = @gain;
+        size = @size * 1.03; position = @position * 1.03; vibrate = @vibrate * 0.98;
+    };
+    node p3 bowed {
+        pitch = tuned[3]->out; trigger = gate[3]->out; velocity = @velocity * 0.97;
+        pressure = @pressure; expression = @expression; modwheel = @modwheel;
+        member = @member; gain = @gain;
+        size = @size * 0.99; position = @position * 0.99; vibrate = @vibrate * 1.07;
+    };
+
+    node seat[4] mixer::pan {
+        in = [p0->out, p1->out, p2->out, p3->out];
+        pan = clamp(@pan + @width * [-0.75, -0.25, 0.25, 0.75], -1, 1);
+    };
+
+    # Four players who do not move together sum to twice one, not four
+    # times.
+    node left math::mul { in0 = sum(seat[]->out0); in1 = 0.5; };
+    node right math::mul { in0 = sum(seat[]->out1); in1 = 0.5; };
+    node play math::max {
+        in0 = max(p0->play, p1->play);
+        in1 = max(p2->play, p3->play);
+    };
+
+    port left = left->out;
+    port right = right->out;
+    port play = play->out;
 };

@@ -1545,7 +1545,15 @@ add_test(NAME mpecheck
                  "${PROJECT_SOURCE_DIR}/dsp/violin.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/viola.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/cello.dsp"
-                 "${PROJECT_SOURCE_DIR}/dsp/contrabass.dsp")
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/violin_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/viola_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/cello_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass_section.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/violin_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/viola_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/cello_pizz.dsp"
+                 "${PROJECT_SOURCE_DIR}/dsp/contrabass_pizz.dsp")
 # The bowed patches' libraries.
 set_tests_properties(mpecheck PROPERTIES
                      ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")

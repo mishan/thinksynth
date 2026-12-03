@@ -25,7 +25,10 @@
  * what each held note's voice says its note and aux values are now, or
  * what the channel's chanargs hold. And the bowed string patches named on
  * the line, played two ways a row, for what each controller does to them,
- * and slurred, for what the bow arm does at a new note on the same bow.
+ * and slurred, for what the bow arm does at a new note on the same bow; a
+ * section of them (NAME_section.dsp) for its players against each other
+ * and against NAME.dsp beside it; and their pizzicato (NAME_pizz.dsp)
+ * for its pluck and its ring.
  *
  *     scripts/mpecheck -p build/plugins/ dsp/violin.dsp dsp/cello.dsp
  */
@@ -310,6 +313,337 @@ bowed (const string &plugins, const string &patch, const string &before,
     return n ? sqrt(sum / n) : 0;
 }
 
+/* What a patch plays on channel 0, `settings' its chanargs: a note on at
+   `velocity' held for `ms', from the note on, both sides; and if named,
+   the outs of nodes of the note's voice. */
+struct Take
+{
+    std::vector<float> left, right;
+    std::vector< std::vector<float> > nodes;
+};
+
+static bool
+take (const string &plugins, const string &patch, int note, int velocity,
+      const char *settings, int ms, const std::vector<string> &watch, Take &got)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    gthMidiPlay midi(&synth);
+    std::istringstream words(settings);
+    string word;
+
+    if (!synth.loadTree(patch, 0, 100))
+        return false;
+    while (words >> word)
+    {
+        const size_t eq = word.find('=');
+
+        synth.setChanArg(0, new thArg(word.substr(0, eq), std::stof(word.substr(eq + 1))));
+    }
+
+    const int window = synth.getWindowlen();
+
+    got = Take();
+    got.nodes.resize(watch.size());
+    midi.play(0x90, note, velocity);
+    for (int w = 0; w < TH_DEFAULT_SAMPLES / 1000 * ms / window; w++)
+    {
+        synth.process();
+
+        thMidiNote *v = synth.getChannel(0)->getNote(note);
+        const float *out = synth.getOutput();
+
+        for (size_t n = 0; n < watch.size(); n++)
+        {
+            thNode *node = v ? v->synthTree()->findNode(watch[n]) : NULL;
+
+            if (!node)
+                return false;
+            for (int k = 0; k < window; k++)
+                got.nodes[n].push_back((*node->getArg("out"))[k]);
+        }
+        for (int k = 0; k < window; k++)
+        {
+            got.left.push_back(out[k]);
+            got.right.push_back(out[window + k]);
+        }
+    }
+
+    return true;
+}
+
+/* Both sides' RMS together from `from' to `to' seconds. */
+static double
+level (const Take &t, double from, double to)
+{
+    double sum = 0;
+    size_t n = 0;
+
+    for (size_t i = (size_t)(from * TH_DEFAULT_SAMPLES);
+         i < (size_t)(to * TH_DEFAULT_SAMPLES) && i < t.left.size(); i++, n++)
+        sum += (double)t.left[i] * t.left[i] + (double)t.right[i] * t.right[i];
+
+    return n ? sqrt(sum / n) : 0;
+}
+
+/* The power of `v' at `hz' over `seconds' from `from', Hann-windowed. */
+static double
+power (const std::vector<float> &v, double from, double seconds, double hz)
+{
+    const size_t a = (size_t)(from * TH_DEFAULT_SAMPLES);
+    const size_t n = (size_t)(seconds * TH_DEFAULT_SAMPLES);
+    double re = 0, im = 0;
+
+    for (size_t i = 0; i < n && a + i < v.size(); i++)
+    {
+        const double w = 0.5 - 0.5 * cos(2 * M_PI * i / n);
+        const double ph = 2 * M_PI * hz * (double)i / TH_DEFAULT_SAMPLES;
+
+        re += w * v[a + i] * cos(ph);
+        im -= w * v[a + i] * sin(ph);
+    }
+
+    return re * re + im * im;
+}
+
+/* Where the power within 60 cents of `hz' is, in cents from it: its
+   peak's if `peak', else its centroid's. */
+static double
+cents (const std::vector<float> &v, double from, double seconds, double hz, bool peak)
+{
+    double best = 0, at = 0, sum = 0, weight = 0;
+
+    for (double c = -60; c <= 60; c += 0.25)
+    {
+        const double p = power(v, from, seconds, hz * exp2(c / 1200));
+
+        if (p > best)
+        {
+            best = p;
+            at = c;
+        }
+        sum += p * c;
+        weight += p;
+    }
+
+    return peak ? at : weight > 0 ? sum / weight : 1e9;
+}
+
+/* The time `v' takes to fall 60 dB, from a line fitted to its 10 ms
+   frames' levels in dB between 6 and 30 dB under the loudest. */
+static double
+ringTime (const std::vector<float> &v)
+{
+    const size_t frame = TH_DEFAULT_SAMPLES / 100;
+    std::vector<double> db;
+
+    for (size_t at = 0; at + frame <= v.size(); at += frame)
+    {
+        double e = 0;
+
+        for (size_t i = at; i < at + frame; i++)
+            e += (double)v[i] * v[i];
+        db.push_back(10 * log10(e / frame + 1e-30));
+    }
+
+    size_t top = 0;
+
+    for (size_t k = 0; k < db.size(); k++)
+        if (db[k] > db[top])
+            top = k;
+
+    double n = 0, st = 0, sd = 0, stt = 0, std_ = 0;
+
+    for (size_t k = top; k < db.size() && db[k] - db[top] >= -30; k++)
+    {
+        const double t = k * 0.01, d = db[k] - db[top];
+
+        if (d > -6)
+            continue;
+        n++;
+        st += t;
+        sd += d;
+        stt += t * t;
+        std_ += t * d;
+    }
+
+    const double slope = n > 2 ? (n * std_ - st * sd) / (n * stt - st * st) : 0;
+
+    return slope < 0 ? -60 / slope : 1e9;
+}
+
+/* When the loudest millisecond of `v' ends, in ms, within its first 100. */
+static double
+loudestMs (const std::vector<float> &v)
+{
+    const size_t ms = TH_DEFAULT_SAMPLES / 1000;
+    double best = 0;
+    size_t when = 0;
+
+    for (size_t at = 0; at + ms < v.size() && at < 100 * ms; at++)
+    {
+        double e = 0;
+
+        for (size_t i = at; i < at + ms; i++)
+            e += (double)v[i] * v[i];
+        if (e > best)
+        {
+            best = e;
+            when = at + ms;
+        }
+    }
+
+    return (double)when / ms;
+}
+
+/* Each member's pizzicato at its middle note: how long its ring may take
+   to fall 60 dB there, a bass's longest. */
+struct PizzRow
+{
+    const char *member;
+    double      ringLo, ringHi;
+};
+
+static const PizzRow PIZZ_ROWS[] = {
+    { "violin", 0.6, 1.2 },
+    { "viola", 0.75, 1.45 },
+    { "cello", 1.0, 2.0 },
+    { "contrabass", 1.3, 2.5 },
+};
+
+static void
+report (const string &name, const char *what, bool good, const string &said)
+{
+    if (good)
+        printf("ok    %s: %s\n", name.c_str(), what);
+    else
+    {
+        printf("FAIL  %s: %s\n  %s\n", name.c_str(), what, said.c_str());
+        failed++;
+    }
+}
+
+static void
+checkPizz (const string &plugins, const string &patch, const string &name,
+           const string &member, int note)
+{
+    const double hz = 440 * pow(2.0, (note - 69) / 12.0);
+    const PizzRow *row = NULL;
+    Take hard, soft, bridge, board;
+
+    for (const PizzRow &r : PIZZ_ROWS)
+        if (member == r.member)
+            row = &r;
+    if (!row ||
+        !take(plugins, patch, note, 0x60, "", 4000, {}, hard) ||
+        !take(plugins, patch, note, 0x20, "", 1000, {}, soft) ||
+        !take(plugins, patch, note, 0x60, "pluckAt=0.06", 1000, {}, bridge) ||
+        !take(plugins, patch, note, 0x60, "pluckAt=0.4", 1000, {}, board))
+    {
+        report(name, "plays", false, "it did not load, or has no row");
+        return;
+    }
+
+    const double loudest = loudestMs(hard.left);
+    const double ring = ringTime(hard.left);
+    const double off = cents(hard.left, 0.05, 0.5, hz, true);
+    const double louder = level(hard, 0, 0.5) / level(soft, 0, 0.5);
+    auto centroid = [&] (const Take &t)
+    {
+        double sum = 0, weight = 0;
+
+        for (int h = 1; h <= 12; h++)
+        {
+            const double p = power(t.left, 0.01, 0.2, hz * h);
+
+            sum += p * h * hz;
+            weight += p;
+        }
+        return sum / weight;
+    };
+    const double brighter = centroid(bridge) / centroid(board);
+
+    report(name, "a pluck is at its loudest within 10 ms", loudest <= 10,
+           "at " + std::to_string(loudest) + " ms");
+    report(name, "the note rings as long as its member's does",
+           ring >= row->ringLo && ring <= row->ringHi,
+           "60 dB in " + std::to_string(ring) + " s, wanted " +
+           std::to_string(row->ringLo) + " to " + std::to_string(row->ringHi));
+    report(name, "a pluck is in tune within 5 cents", fabs(off) < 5,
+           std::to_string(off) + " cents");
+    report(name, "a harder key plucks louder", louder > 2,
+           std::to_string(louder) + " times as loud");
+    report(name, "plucked near the bridge it is brighter", brighter > 1.3,
+           "its centroid " + std::to_string(brighter) + " times the fingerboard's");
+}
+
+/* Four players on a held note at the member's middle, against the solo
+   patch beside the section's: they really are four -- each string's
+   pitch apart from the others' and coming in at its own time -- as loud
+   together as the one within 1.5 dB, and the section's pitch, each
+   string's own weighted by its power, within 3 cents of the one's: the
+   detune and the drift center on the note. Each string is measured
+   alone, since four within a few cents of each other beat, and their
+   sum's spectrum says nothing finer than its window. */
+static void
+checkSection (const string &plugins, const string &patch, const string &name,
+              const string &solo, int note)
+{
+    const double hz = 440 * pow(2.0, (note - 69) / 12.0);
+    std::vector<string> watch;
+    Take section, one;
+
+    for (int p = 0; p < 4; p++)
+        watch.push_back("player.p" + std::to_string(p) + ".string");
+    if (!take(plugins, patch, note, 0x50, "", 2500, watch, section) ||
+        !take(plugins, solo, note, 0x50, "", 2500, { "player.string" }, one))
+    {
+        report(name, "plays", false, "it, or " + solo + ", did not load");
+        return;
+    }
+
+    /* A string's pitch in cents from the note, and its power. */
+    auto pitch = [&] (const std::vector<float> &v, double &power)
+    {
+        power = 0;
+        for (size_t i = TH_DEFAULT_SAMPLES / 2; i < v.size(); i++)
+            power += (double)v[i] * v[i];
+        return cents(v, 0.5, 2, hz, false);
+    };
+    double lo = 1e9, hi = -1e9, first = 1e9, last = 0, sum = 0, weight = 0, solely;
+
+    for (const std::vector<float> &string : section.nodes)
+    {
+        double power;
+        const double c = pitch(string, power);
+        size_t start = 0;
+        float top = 0;
+
+        lo = fmin(lo, c);
+        hi = fmax(hi, c);
+        sum += power * c;
+        weight += power;
+
+        for (float x : string)
+            top = fmaxf(top, fabsf(x));
+        while (start < string.size() && fabsf(string[start]) < 0.01f * top)
+            start++;
+        first = fmin(first, start * 1000.0 / TH_DEFAULT_SAMPLES);
+        last = fmax(last, start * 1000.0 / TH_DEFAULT_SAMPLES);
+    }
+
+    const double db = 20 * log10(level(section, 0.5, 2.5) / level(one, 0.5, 2.5));
+    const double off = sum / weight - pitch(one.nodes[0], solely);
+
+    report(name, "four players, apart in pitch and in when they come in",
+           hi - lo > 4 && last - first > 15,
+           std::to_string(hi - lo) + " cents apart, coming in " +
+           std::to_string(last - first) + " ms apart");
+    report(name, "as loud as one player within 1.5 dB", fabs(db) < 1.5,
+           std::to_string(db) + " dB");
+    report(name, "the section's pitch within 3 cents of one player's",
+           fabs(off) < 3, std::to_string(off) + " cents");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -412,10 +746,20 @@ main (int argc, char *argv[])
     {
         const string patch = argv[a];
         const string name = fs::path(patch).stem().string();
+        const string member = name.substr(0, name.find('_'));
         /* Each member's middle: a violin's A4, a viola's D4, a cello's D3,
            a bass's D2. */
-        const int note = name == "violin" ? 69 : name == "viola" ? 62
-                       : name == "cello" ? 50 : 38;
+        const int note = member == "violin" ? 69 : member == "viola" ? 62
+                       : member == "cello" ? 50 : 38;
+
+        if (name == member + "_pizz")
+        {
+            checkPizz(plugins, patch, name, member, note);
+            continue;
+        }
+        if (name == member + "_section")
+            checkSection(plugins, patch, name,
+                         (fs::path(patch).parent_path() / (member + ".dsp")).string(), note);
 
         for (const BowRow &row : BOW_ROWS)
         {
@@ -434,7 +778,10 @@ main (int argc, char *argv[])
             }
         }
 
-        /* A slur up a whole tone. */
+        /* A slur up a whole tone, on the one arm a solo patch has. */
+        if (name != member)
+            continue;
+
         const double whole = 440 * pow(2.0, (note + 2 - 69) / 12.0);
         Slur on, off, still, plain, apart, apart0;
 
