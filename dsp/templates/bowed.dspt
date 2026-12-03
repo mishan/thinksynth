@@ -70,6 +70,9 @@ template bowed {
     @level.max = 2;
     @level.label = "Level";
 
+    @maker = 0;
+    @maker.description = "Which instrument of the member, filt::body's maker: 0 the table's";
+
     node arm bowing {
         pitch = @pitch;
         trigger = @trigger;
@@ -91,6 +94,7 @@ template bowed {
         member = @member;
         size = @size;
         radiation = 1;
+        maker = @maker;
     };
     node ring ring { trigger = @trigger; };
     node mix math::mul {
@@ -253,35 +257,37 @@ template section {
         in1 = exp2((drift[]->out + @detune * [-1.0, -0.33, 0.33, 1.0]) / 1200);
     };
 
-    # Each its own instrument, bow and arm: a body a little larger or
-    # smaller, a place on the string between a tenth and a ninth of it --
-    # at a simple fraction a string can slip twice a period -- a stroke a
-    # little lighter or heavier, and a vibrato at its own rate. The
-    # lighter bows are on both sides of the note, so the louder players
-    # do not pull the section's pitch one way.
+    # Each its own instrument, bow and arm: another maker's body, a
+    # little larger or smaller; a place on the string between a tenth and
+    # a ninth of it -- at a simple fraction a string can slip twice a
+    # period -- a stroke a little lighter or heavier, and a vibrato at its
+    # own rate. Four copies of one instrument beat together in their upper
+    # partials, a sheen four instruments do not have. The lighter bows are
+    # on both sides of the note, so the louder players do not pull the
+    # section's pitch one way.
     node p0 bowed {
         pitch = tuned[0]->out; trigger = gate[0]->out; velocity = @velocity * 0.94;
         pressure = @pressure; expression = @expression; modwheel = @modwheel;
         member = @member; gain = @gain;
-        size = @size; position = @position; vibrate = @vibrate * 0.94;
+        size = @size; position = @position; maker = 1; vibrate = @vibrate * 0.94;
     };
     node p1 bowed {
         pitch = tuned[1]->out; trigger = gate[1]->out; velocity = @velocity;
         pressure = @pressure; expression = @expression; modwheel = @modwheel;
         member = @member; gain = @gain;
-        size = @size * 0.97; position = @position * 0.975; vibrate = @vibrate * 1.03;
+        size = @size * 0.97; position = @position * 0.975; maker = 2; vibrate = @vibrate * 1.03;
     };
     node p2 bowed {
         pitch = tuned[2]->out; trigger = gate[2]->out; velocity = @velocity * 0.91;
         pressure = @pressure; expression = @expression; modwheel = @modwheel;
         member = @member; gain = @gain;
-        size = @size * 1.03; position = @position * 1.03; vibrate = @vibrate * 0.98;
+        size = @size * 1.03; position = @position * 1.03; maker = 3; vibrate = @vibrate * 0.98;
     };
     node p3 bowed {
         pitch = tuned[3]->out; trigger = gate[3]->out; velocity = @velocity * 0.97;
         pressure = @pressure; expression = @expression; modwheel = @modwheel;
         member = @member; gain = @gain;
-        size = @size * 0.99; position = @position * 0.99; vibrate = @vibrate * 1.07;
+        size = @size * 0.99; position = @position * 0.99; maker = 4; vibrate = @vibrate * 1.07;
     };
 
     node seat[4] mixer::pan {

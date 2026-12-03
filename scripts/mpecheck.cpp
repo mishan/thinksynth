@@ -405,6 +405,38 @@ power (const std::vector<float> &v, double from, double seconds, double hz)
     return re * re + im * im;
 }
 
+/* The power of `v' within a third of `hz' either side of `hz' times `n',
+   over `seconds' from `from', Hann-windowed: a harmonic's, wherever a
+   detune or a vibrato puts it. Goertzel's recurrence, one bin each
+   twentieth of `hz'. */
+static double
+harmonic (const std::vector<float> &v, double from, double seconds, double hz, int n)
+{
+    const size_t a = (size_t)(from * TH_DEFAULT_SAMPLES);
+    const size_t len = (size_t)(seconds * TH_DEFAULT_SAMPLES);
+    std::vector<double> w(len);
+    double sum = 0;
+
+    for (size_t i = 0; i < len; i++)
+        w[i] = (0.5 - 0.5 * cos(2 * M_PI * i / len)) * (a + i < v.size() ? v[a + i] : 0);
+    for (int k = -6; k <= 6; k++)
+    {
+        const double c = 2 * cos(2 * M_PI * hz * (n + k / 20.0) / TH_DEFAULT_SAMPLES);
+        double s1 = 0, s2 = 0;
+
+        for (size_t i = 0; i < len; i++)
+        {
+            const double s0 = w[i] + c * s1 - s2;
+
+            s2 = s1;
+            s1 = s0;
+        }
+        sum += s1 * s1 + s2 * s2 - c * s1 * s2;
+    }
+
+    return sum;
+}
+
 /* Where the power within 60 cents of `hz' is, in cents from it: its
    peak's if `peak', else its centroid's. */
 static double
@@ -578,7 +610,11 @@ checkPizz (const string &plugins, const string &patch, const string &name,
 
 /* Four players on a held note at the member's middle, against the solo
    patch beside the section's: they really are four -- each string's
-   pitch apart from the others' and coming in at its own time -- as loud
+   pitch apart from the others' and coming in at its own time, each
+   instrument of its own, its body's gain at each harmonic over 2 dB from
+   the others' on average from a little under its bridge hill to over
+   twice it -- 2 to 6 kHz on a violin -- where four copies of one beat
+   together, a flanger's sheen -- as loud
    together as the one within 1.5 dB, and the section's pitch, each
    string's own weighted by its power, within 3 cents of the one's: the
    detune and the drift center on the note. Each string is measured
@@ -586,14 +622,19 @@ checkPizz (const string &plugins, const string &patch, const string &name,
    sum's spectrum says nothing finer than its window. */
 static void
 checkSection (const string &plugins, const string &patch, const string &name,
-              const string &solo, int note)
+              const string &solo, const string &member, int note)
 {
     const double hz = 440 * pow(2.0, (note - 69) / 12.0);
+    /* filt::body's bridge hill, against a violin's at 2.5 kHz. */
+    const double hill = member == "violin" ? 1 : member == "viola" ? 0.84
+                      : member == "cello" ? 0.44 : 0.28;
     std::vector<string> watch;
     Take section, one;
 
     for (int p = 0; p < 4; p++)
         watch.push_back("player.p" + std::to_string(p) + ".string");
+    for (int p = 0; p < 4; p++)
+        watch.push_back("player.p" + std::to_string(p) + ".body");
     if (!take(plugins, patch, note, 0x50, "", 2500, watch, section) ||
         !take(plugins, solo, note, 0x50, "", 2500, { "player.string" }, one))
     {
@@ -611,8 +652,9 @@ checkSection (const string &plugins, const string &patch, const string &name,
     };
     double lo = 1e9, hi = -1e9, first = 1e9, last = 0, sum = 0, weight = 0, solely;
 
-    for (const std::vector<float> &string : section.nodes)
+    for (int p = 0; p < 4; p++)
     {
+        const std::vector<float> &string = section.nodes[p];
         double power;
         const double c = pitch(string, power);
         size_t start = 0;
@@ -634,10 +676,33 @@ checkSection (const string &plugins, const string &patch, const string &name,
     const double db = 20 * log10(level(section, 0.5, 2.5) / level(one, 0.5, 2.5));
     const double off = sum / weight - pitch(one.nodes[0], solely);
 
+    /* The spread of the four bodies' gains at each harmonic, in dB: what
+       each body makes of its own string there. */
+    double apart = 0;
+    int harmonics = 0;
+
+    for (int n = (int)ceil(2000 * hill / hz); n * hz <= 6000 * hill; n++, harmonics++)
+    {
+        double at[4], mean = 0, var = 0;
+
+        for (int p = 0; p < 4; p++)
+        {
+            at[p] = 10 * log10((harmonic(section.nodes[4 + p], 1, 1, hz, n) + 1e-30) /
+                               (harmonic(section.nodes[p], 1, 1, hz, n) + 1e-30));
+            mean += at[p] / 4;
+        }
+        for (int p = 0; p < 4; p++)
+            var += (at[p] - mean) * (at[p] - mean) / 4;
+        apart += sqrt(var);
+    }
+    apart /= harmonics;
+
     report(name, "four players, apart in pitch and in when they come in",
            hi - lo > 4 && last - first > 15,
            std::to_string(hi - lo) + " cents apart, coming in " +
            std::to_string(last - first) + " ms apart");
+    report(name, "four instruments, their bodies over 2 dB apart up high",
+           apart > 2, std::to_string(apart) + " dB apart on average");
     report(name, "as loud as one player within 1.5 dB", fabs(db) < 1.5,
            std::to_string(db) + " dB");
     report(name, "the section's pitch within 3 cents of one player's",
@@ -759,7 +824,8 @@ main (int argc, char *argv[])
         }
         if (name == member + "_section")
             checkSection(plugins, patch, name,
-                         (fs::path(patch).parent_path() / (member + ".dsp")).string(), note);
+                         (fs::path(patch).parent_path() / (member + ".dsp")).string(),
+                         member, note);
 
         for (const BowRow &row : BOW_ROWS)
         {

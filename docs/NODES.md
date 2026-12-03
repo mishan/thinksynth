@@ -536,6 +536,7 @@ Body (a violin's, viola's, cello's or bass's wood and air)
 | `member` | in | Which instrument's body |  |  |  | 0 = Violin, 1 = Viola, 2 = Cello, 3 = Bass |
 | `size` | in | The body's size against the member's: larger is lower | 1 | 0.5 to 2 |  |  |
 | `radiation` | in | Whether the body radiates as the instrument does, weakly under its air resonance, or is its modes alone |  |  |  | 0 = None, 1 = The member's |
+| `maker` | in | Which instrument of the member: 0 the table's, another whole number another one, its modes a few percent apart and a few dB louder or softer |  |  |  |  |
 | `out` | out | What the body radiates |  |  | full scale |  |
 | `state` | state |  |  |  |  |  |
 

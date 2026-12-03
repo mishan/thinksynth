@@ -43,6 +43,17 @@
  * `size' scales a body: 1.1 is a body a tenth larger, its modes that much
  * lower, between a violin and a viola or a small cello and a large one.
  *
+ * `maker' is which instrument of its member: 0 the table's, any other
+ * whole number another one, the same each time it is asked for. Two
+ * violins differ less in their signature modes than above them, where
+ * the wood's grain and the carving move every mode: each signature mode
+ * moves by up to BODY_MAKER_LOW of its frequency, each mode above by up
+ * to BODY_MAKER_HIGH, and is up to BODY_MAKER_DB louder or softer, those
+ * above together as loud as the table's, so no maker is louder. Four
+ * players of one table are four copies of an instrument, whose upper
+ * partials rise and fall together as they beat -- a flanger's sheen
+ * that a section of different instruments does not have.
+ *
  * `radiation' is the air: under its A0 a body moves little of it, so with
  * it on a violin's open G comes out with its fundamental weak and its
  * upper partials carrying -- two second-order high-passes at the member's
@@ -51,6 +62,7 @@
  */
 
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "think.h"
@@ -101,8 +113,12 @@ static const char *const radiationNames[] = { "None", "The member's" };
 
 #define BODY_SIZE_LO 0.5f
 #define BODY_SIZE_HI 2.0f
+#define BODY_SIGNATURE 4          /* the modes the literature places */
+#define BODY_MAKER_LOW 0.04
+#define BODY_MAKER_HIGH 0.12
+#define BODY_MAKER_DB 6.0
 
-enum { IN_ARG, IN_MEMBER, IN_SIZE, IN_RADIATION, OUT_ARG, INOUT_STATE };
+enum { IN_ARG, IN_MEMBER, IN_SIZE, IN_RADIATION, IN_MAKER, OUT_ARG, INOUT_STATE };
 enum { BODY_MEMBER = 2 * thkModal::MODES_MAX, BODY_HP, BODY_STATE = BODY_HP + 4 };
 
 
@@ -170,6 +186,11 @@ int module_init (thPlugin *plugin)
                        "the instrument does, weakly under its air resonance, "
                        "or is its modes alone");
     plugin->setArgValues(args[IN_RADIATION], radiationNames, 2);
+    args[IN_MAKER] = plugin->regArg("maker", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_MAKER], "Which instrument of the member: 0 "
+                       "the table's, another whole number another one, its "
+                       "modes a few percent apart and a few dB louder or "
+                       "softer");
 
     args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_ARG], "What the body radiates");
@@ -189,20 +210,55 @@ void module_prepare (thNode *node, thSynthTree *mod, unsigned int samples,
         mod->getArg(node, args[INOUT_STATE])->reserve(BODY_STATE);
 }
 
-/* The bank for `member' at `size': its radii from each Q at the scaled
-   frequency, its gains to match, and the kernel's rotations. */
-static void design (int member, float size, double rate, thkModal::Ctl &c,
-                    Radiation &hp)
+/* A draw in [-1, 1) for mode `k' of instrument `maker', and `which' of
+   the draws it has. */
+static double makerDraw (int maker, int k, int which)
+{
+    uint32_t h = (uint32_t)maker * 2654435761u + (uint32_t)(k * 2 + which) * 40503u;
+
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    h *= 3266489917u;
+    h ^= h >> 16;
+    return (double)(h >> 8) / (1u << 23) - 1;
+}
+
+/* The bank for `member' at `size', made by `maker': its radii from each
+   Q at the scaled frequency, its gains to match, and the kernel's
+   rotations. */
+static void design (int member, float size, int maker, double rate,
+                    thkModal::Ctl &c, Radiation &hp)
 {
     const Mode *t = members[member].modes;
     const int n = members[member].count;
     double hz[thkModal::MODES_MAX], r[thkModal::MODES_MAX], g[thkModal::MODES_MAX];
+    double gain[thkModal::MODES_MAX], table = 0, made = 0;
 
     for (int k = 0; k < n; k++)
     {
-        hz[k] = t[k].hz / size;
+        double at = t[k].hz;
+
+        gain[k] = t[k].gain;
+        if (maker)
+        {
+            at *= 1 + (k < BODY_SIGNATURE ? BODY_MAKER_LOW : BODY_MAKER_HIGH) *
+                      makerDraw(maker, k, 0);
+            if (k >= BODY_SIGNATURE)
+            {
+                table += t[k].gain * t[k].gain;
+                gain[k] *= pow(10, BODY_MAKER_DB * makerDraw(maker, k, 1) / 20);
+                made += gain[k] * gain[k];
+            }
+        }
+        hz[k] = at / size;
+    }
+    for (int k = 0; k < n; k++)
+    {
+        if (maker && k >= BODY_SIGNATURE)
+            gain[k] *= sqrt(table / made);
         r[k] = exp(-M_PI * hz[k] / (t[k].q * rate));
-        g[k] = 2 * (1 - r[k]) * t[k].gain;
+        g[k] = 2 * (1 - r[k]) * gain[k];
     }
 
     const thkModal::Material m = { hz, n, n, 0, 0, 0, "" };
@@ -218,6 +274,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     thArg *in_member = mod->getArg(node, args[IN_MEMBER]);
     thArg *in_size = mod->getArg(node, args[IN_SIZE]);
     thArg *in_radiation = mod->getArg(node, args[IN_RADIATION]);
+    thArg *in_maker = mod->getArg(node, args[IN_MAKER]);
     thArg *inout_state = mod->getArg(node, args[INOUT_STATE]);
     float *out = mod->getArg(node, args[OUT_ARG])->allocate(windowlen);
     float st[BODY_STATE];
@@ -234,7 +291,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     float *u = st, *v = st + thkModal::MODES_MAX;
     thkModal::Ctl c;
     Radiation hp;
-    int was = (int)st[BODY_MEMBER] - 1, lastMember = -1;
+    int was = (int)st[BODY_MEMBER] - 1, lastMember = -1, lastMaker = 0;
     float lastSize = 0;
 
     for (unsigned int i = 0; i < windowlen; i++)
@@ -244,17 +301,20 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float sz = (*in_size)[i];
         const float size = sz == 0 || !thIsFinite(sz) ? 1
                          : thClampArg(sz, BODY_SIZE_LO, BODY_SIZE_HI);
+        const float mk = (*in_maker)[i];
+        const int maker = thIsFinite(mk) ? (int)thClampArg(roundf(mk), -1e6f, 1e6f) : 0;
 
-        if (member != lastMember || size != lastSize)
+        if (member != lastMember || size != lastSize || maker != lastMaker)
         {
             /* Another member's modes are other modes: what the last left
                ringing would ring on at the wrong frequencies. */
             if (was >= 0 && member != was)
                 memset(st, 0, sizeof st);
             was = member;
-            design(member, size, samples, c, hp);
+            design(member, size, maker, samples, c, hp);
             lastMember = member;
             lastSize = size;
+            lastMaker = maker;
         }
 
         const float y = thkModal::tick(c, thIsFinite(x) ? x : 0, u, v);

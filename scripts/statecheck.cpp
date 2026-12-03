@@ -4031,6 +4031,61 @@ static void checkBody (const string &pluginPath)
         windowsAgree(pluginPath, spec, "body", "out", "filt::body: one sample at "
                      "a time and five hundred agree", R / 2);
     }
+
+    /* Other makers' violins: each a body of its own above the signature
+       modes, where two instruments differ -- every pair, the table's
+       among them, over 3 dB apart on average from 1 to 6 kHz -- and the
+       same each time; maker 0 is the table to the bit, and one that is
+       not a number is 0. A click's response, read at 40 points a third
+       of a semitone and more apart. */
+    {
+        auto response = [&] (float maker, vector<float> &got)
+        {
+            vector<NodeSpec> spec = bodyGraph(0, 1);
+
+            if (maker != 1e9f)
+                spec[1].values.push_back(Value{ "maker", maker });
+            return play(spec, R / 2, got);
+        };
+        vector< vector<double> > db;
+        vector< vector<float> > bodies;
+        vector<float> again, none, nan;
+
+        for (float maker : { 0.0f, 1.0f, 2.0f, 3.0f, 4.0f })
+        {
+            vector<float> got;
+
+            if (!response(maker, got))
+                return;
+            db.push_back({});
+            for (int k = 0; k < 40; k++)
+                db.back().push_back(dB(hannBin(got, 0, R / 2, 1000 * pow(6.0, k / 39.0))));
+            bodies.push_back(got);
+        }
+
+        double least = 1e9;
+
+        for (size_t i = 0; i < db.size(); i++)
+            for (size_t j = i + 1; j < db.size(); j++)
+            {
+                double d = 0;
+
+                for (int k = 0; k < 40; k++)
+                    d += fabs(db[i][k] - db[j][k]) / 40;
+                least = fmin(least, d);
+            }
+
+        if (!response(3, again) || !response(1e9f, none) ||
+            !response(std::numeric_limits<float>::quiet_NaN(), nan))
+            return;
+
+        const bool same = again == bodies[3] && none == bodies[0] && nan == bodies[0];
+
+        okOrFail(least > 3 && same, "filt::body: each maker a violin of its own "
+                 "above its signature modes, the same each time",
+                 "the nearest two " + num(least) + " dB apart" +
+                 (same ? string("") : "; a maker is not the same each time, or 0 is not the table"));
+    }
 }
 
 static double meanOf (const vector<float> &v, size_t from);
