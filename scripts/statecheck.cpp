@@ -3679,6 +3679,20 @@ static void checkPluck (const string &pluginPath)
     windowsAgree(pluginPath, pluckThenBowGraph(220, 1, 0.25 * R), "bow", "out",
                  "osc::bow: a pluck, then the bow, one sample at a time and five "
                  "hundred agree", R / 2);
+
+    /* A plucked string's note stepping under a finger of 480 samples: the
+       finger's fade from the old note is read through the free string's
+       low-passes whether the step lands at the start of a window or in
+       one. */
+    {
+        vector<NodeSpec> spec = slurGraph(220, 330, 0.5 * R, 480, 0, 0);
+
+        spec.back().values.push_back(Value{ "pluck", 1 });
+        spec.back().values.push_back(Value{ "decay", (float)R });
+        windowsAgree(pluginPath, spec, "bow", "out", "osc::bow: a plucked note "
+                     "stepping under a finger, one sample at a time and five "
+                     "hundred agree", R);
+    }
 }
 
 /* filt::body radiating as its member does, after `src': a one-sample

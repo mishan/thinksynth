@@ -162,7 +162,7 @@ std::atomic<int> args[INOUT_STATE + 1];
 /* The head of the state, before the two lines. */
 enum { S_WRITE, S_LOWPASS, S_NUTLAST, S_BRIDGELAST, S_HELD, S_SLIP, S_SINCE,
        S_CENTS, S_POSITION, S_NUTLOWPASS, S_NOISE, S_SIZE, S_HZ, S_FADE,
-       S_OLDNUT, S_OLDBRIDGE, S_FARLAST, S_PLUCK, S_HEAD };
+       S_OLDNUT, S_OLDBRIDGE, S_FARLAST, S_PLUCK, S_RINGING, S_HEAD };
 
 /* Each line at its longest: the lowest note's period, made as long as
    the correction can. */
@@ -332,7 +332,9 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 
         return (float)(toward / period);
     };
-    bool ringing = false;
+    /* Kept, so a finger's old note reads the low-passes the string had
+       whether its step starts a window or not. */
+    bool ringing = kept && (*inout_state)[S_RINGING] != 0;
     auto poleAt = [&] (float f)
     {
         return thsPole(ringing ? BOW_PLUCK_CORNER_NOTES * f
@@ -538,6 +540,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     state[S_OLDBRIDGE] = oldBridge;
     state[S_FARLAST] = far.last;
     state[S_PLUCK] = lastPluck;
+    state[S_RINGING] = ringing ? 1.0f : 0.0f;
 
     return 0;
 }
