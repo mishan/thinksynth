@@ -58,7 +58,8 @@
 
 #include "think.h"
 
-enum {IN_ARG, IN_RATE, IN_DEPTH, IN_DELAY, IN_RISE, OUT_ARG, INOUT_STATE};
+enum {IN_ARG, IN_RATE, IN_DEPTH, IN_DELAY, IN_RISE, IN_RESTART, OUT_ARG,
+      INOUT_STATE};
 std::atomic<int> args[INOUT_STATE + 1];
 
 static const char desc[] = "Delayed vibrato";
@@ -115,6 +116,12 @@ int module_init (thPlugin *plugin)
                        "How long the bend takes to reach `depth' once it "
                        "starts; 0 arrives at once");
     plugin->setArgUnits(args[IN_RISE], "samples");
+    /* A slur is a new note in the same voice: a player stops the hand
+       while the finger finds it and starts again once it has. */
+    args[IN_RESTART] = plugin->regArg("restart", thPlugin::ARG_IN);
+    plugin->setArgDesc(args[IN_RESTART],
+                       "Above 0 the note starts again: straight, and the "
+                       "delay counted from when this falls");
     args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_ARG], "in, bent");
 
@@ -132,7 +139,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
 {
     float *out;
     float *state;
-    thArg *in_arg, *in_rate, *in_depth, *in_delay, *in_rise;
+    thArg *in_arg, *in_rate, *in_depth, *in_delay, *in_rise, *in_restart;
     thArg *out_arg;
     thArg *inout_state;
     unsigned int i;
@@ -158,6 +165,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     in_depth = mod->getArg(node, args[IN_DEPTH]);
     in_delay = mod->getArg(node, args[IN_DELAY]);
     in_rise = mod->getArg(node, args[IN_RISE]);
+    in_restart = mod->getArg(node, args[IN_RESTART]);
 
     for (i = 0; i < windowlen; i++)
     {
@@ -167,6 +175,10 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         const float delay = thClampArg((*in_delay)[i], 0, TH_WAVELENGTH_MAX);
         const float rise = thClampArg((*in_rise)[i], 0, TH_WAVELENGTH_MAX);
         float grown;
+
+        if ((*in_restart)[i] > 0)
+            age = phase = 0;
+
         const bool bending = age >= delay;
 
         /* Before the bend, during it, and after: no depth, a share of

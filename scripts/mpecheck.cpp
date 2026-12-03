@@ -24,7 +24,8 @@
  * Each row plays MIDI bytes into gthMidiPlay on a real synth and reads back
  * what each held note's voice says its note and aux values are now, or
  * what the channel's chanargs hold. And the bowed string patches named on
- * the line, played two ways a row, for what each controller does to them.
+ * the line, played two ways a row, for what each controller does to them,
+ * and slurred, for what the bow arm does at a new note on the same bow.
  *
  *     scripts/mpecheck -p build/plugins/ dsp/violin.dsp dsp/cello.dsp
  */
@@ -201,6 +202,72 @@ static const BowRow BOW_ROWS[] = {
       "d0 60 00  60", "d0 08 00  60", 1.1 },
 };
 
+/* A bowed patch's note held for SLUR_HELD_MS, then a whole tone above it
+   while the first is still down -- a slur -- or after it is let go, a new
+   stroke. What the bow arm gives the string, sample by sample: the pitch
+   with its vibrato, and how hard it bows against its level before. */
+struct Slur
+{
+    std::vector<float> hz, eased, out;
+    size_t change;
+};
+
+static const int SLUR_HELD_MS = 1200;
+
+static bool
+slur (const string &plugins, const string &patch, int note, const char *settings,
+      bool detached, Slur &got)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    gthMidiPlay midi(&synth);
+    std::istringstream words(settings);
+    string word;
+
+    if (!synth.loadTree(patch, 0, 100))
+        return false;
+    while (words >> word)
+    {
+        const size_t eq = word.find('=');
+
+        synth.setChanArg(0, new thArg(word.substr(0, eq), std::stof(word.substr(eq + 1))));
+    }
+
+    const int window = synth.getWindowlen();
+    const int windows = TH_DEFAULT_SAMPLES * (SLUR_HELD_MS + 1500) / 1000 / window;
+    const int change = TH_DEFAULT_SAMPLES * SLUR_HELD_MS / 1000 / window;
+
+    got = Slur();
+    got.change = (size_t)change * window;
+    midi.play(0x90, note, 0x50);
+    for (int w = 0; w < windows; w++)
+    {
+        if (w == change)
+        {
+            if (detached)
+                midi.play(0x80, note, 0);
+            midi.play(0x90, note + 2, 0x50);
+            if (!detached)
+                midi.play(0x80, note, 0);
+        }
+        synth.process();
+
+        thMidiNote *v = synth.getChannel(0)->getNote(w < change ? note : note + 2);
+        thNode *vib = v ? v->synthTree()->findNode("player.arm.vib") : NULL;
+        thNode *eased = v ? v->synthTree()->findNode("player.arm.eased") : NULL;
+
+        if (!vib || !eased)
+            return false;
+        for (int k = 0; k < window; k++)
+        {
+            got.hz.push_back((*vib->getArg("out"))[k]);
+            got.eased.push_back((*eased->getArg("out"))[k]);
+            got.out.push_back(synth.getOutput()[k]);
+        }
+    }
+
+    return true;
+}
+
 /* The patch's channel 0 for a second and a half after `before' and a note
    on at its middle, `note': the last half second's RMS. */
 static double
@@ -363,6 +430,68 @@ main (int argc, char *argv[])
             {
                 printf("FAIL  %s: %s\n  RMS %g against %g\n", name.c_str(),
                        row.name, ra, rb);
+                failed++;
+            }
+        }
+
+        /* A slur up a whole tone. */
+        const double whole = 440 * pow(2.0, (note + 2 - 69) / 12.0);
+        Slur on, off, still, plain, apart, apart0;
+
+        if (!slur(plugins, patch, note, "", false, on) ||
+            !slur(plugins, patch, note, "slur=0", false, off) ||
+            !slur(plugins, patch, note, "vibrato=0", false, still) ||
+            !slur(plugins, patch, note, "slur=0 vibrato=0", false, plain) ||
+            !slur(plugins, patch, note, "", true, apart) ||
+            !slur(plugins, patch, note, "slur=0", true, apart0))
+        {
+            printf("FAIL  %s: a slur plays\n", name.c_str());
+            failed++;
+            continue;
+        }
+
+        const size_t ms = TH_DEFAULT_SAMPLES / 1000, c = on.change;
+        auto cents = [&] (const Slur &s, size_t at)
+        {
+            return 1200 * log2(s.hz[c + at * ms] / whole);
+        };
+        /* How far the pitch goes, top to bottom, between two times after
+           the change, in cents. */
+        auto swing = [&] (const Slur &s, size_t from, size_t to)
+        {
+            double lo = 1e9, hi = -1e9;
+
+            for (size_t i = c + from * ms; i < c + to * ms; i++)
+            {
+                lo = fmin(lo, 1200 * log2(s.hz[i] / whole));
+                hi = fmax(hi, 1200 * log2(s.hz[i] / whole));
+            }
+            return hi - lo;
+        };
+        const double before = on.eased[c - 1];
+        const struct { const char *what; bool good; string said; } rows[] = {
+            { "a slurred note lands past the note and is on it within 200 ms",
+              cents(still, 1) > 5 && fabs(cents(still, 200)) < 1 && fabs(cents(plain, 1)) < 0.1,
+              "at 1 ms " + std::to_string(cents(still, 1)) + " cents, at 200 ms " +
+              std::to_string(cents(still, 200)) + ", at Slur 0 " + std::to_string(cents(plain, 1)) },
+            { "a slur holds the vibrato off, and it comes back",
+              swing(on, 250, 450) < 1 && swing(off, 250, 450) > 10 && swing(on, 800, 1300) > 10,
+              "swings " + std::to_string(swing(on, 250, 450)) + " cents, at Slur 0 " +
+              std::to_string(swing(off, 250, 450)) + ", later " + std::to_string(swing(on, 800, 1300)) },
+            { "the bow eases at a slurred note and is back by 300 ms",
+              on.eased[c + 5 * ms] < 0.95 * before && fabs(on.eased[c + 300 * ms] / before - 1) < 0.01,
+              "at 5 ms " + std::to_string(on.eased[c + 5 * ms] / before) + " of before, at 300 ms " +
+              std::to_string(on.eased[c + 300 * ms] / before) },
+            { "a new stroke is the same at any Slur", apart.out == apart0.out && apart.out != on.out, "" },
+        };
+
+        for (const auto &row : rows)
+        {
+            if (row.good)
+                printf("ok    %s: %s\n", name.c_str(), row.what);
+            else
+            {
+                printf("FAIL  %s: %s\n  %s\n", name.c_str(), row.what, row.said.c_str());
                 failed++;
             }
         }
