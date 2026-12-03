@@ -2367,12 +2367,12 @@ static void checkLip (const string &pluginPath)
         {
             vector<double> notes;
 
-            for (double f = 2 * b.pedal * over * 1.0001; f <= b.top; f *= pow(2.0, 3 / 12.0))
+            for (double f = 2 * (double)b.pedal * over * 1.0001; f <= b.top; f *= pow(2.0, 3 / 12.0))
                 notes.push_back(f);
-            for (int n = 3; (n - 1) * b.pedal * over * 1.0001 <= b.top; n++)
+            for (int n = 3; (n - 1) * (double)b.pedal * over * 1.0001 <= b.top; n++)
             {
-                notes.push_back((n - 1) * b.pedal * over * 1.0001);
-                notes.push_back(fmin(n * b.pedal * over, b.top));
+                notes.push_back((n - 1) * (double)b.pedal * over * 1.0001);
+                notes.push_back(fmin(n * (double)b.pedal * over, b.top));
             }
 
             for (double f : notes)

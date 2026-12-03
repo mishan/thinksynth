@@ -404,7 +404,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                    two low-passes take at the note. */
                 const double w = 2 * M_PI * f / rate;
                 const double lp2 = (1 - pole) * (1 - pole) /
-                                   (1 - 2 * pole * cos(w) + (double)pole * pole);
+                                   (1 - 2.0 * pole * cos(w) + (double)pole * pole);
 
                 loss = (float)fmin(pow(1e-3, rate / f / dk) / lp2, BOW_LOSS_HI);
             }
