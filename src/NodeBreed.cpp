@@ -588,8 +588,8 @@ struct Breeding {
                 allowed.push_back(&e);
 
         /* An edit that sounds as the graph did -- an EQ left flat, an echo
-           with nothing in it -- is no edit found: it would end the tries
-           with nothing new to hear. */
+           with a ring of no length -- is no edit found: it would end the
+           tries with nothing new to hear. */
         double was, wasPeak;
 
         if (allowed.empty() || !ear.level(now, was, wasPeak))

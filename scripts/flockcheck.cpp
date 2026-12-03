@@ -422,7 +422,7 @@ int main (int argc, char **argv)
         }
 
         /* Every edit but a filter's sounding as the declared graph does --
-           an EQ left flat, an echo with nothing in it. */
+           an EQ left flat, an echo with a ring of no length. */
         const auto filtered = [] (const string &text)
         {
             return text.find("filt::") != string::npos;
