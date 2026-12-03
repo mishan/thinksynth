@@ -406,6 +406,11 @@ def flat_tree(cache):
     return root
 
 
+# Shared libraries as each platform names them; libthink.so.9 carries a
+# version after the suffix.
+SHARED = (".so", ".dylib", ".dll")
+
+
 @functools.lru_cache(maxsize=None)
 def made_from(build, tree):
     """A digest of everything a render reads, by content: genwav, the
@@ -413,10 +418,11 @@ def made_from(build, tree):
     from. A cached file named by it is never one made from other inputs."""
     h = hashlib.sha256()
     for root, keep in ((os.path.join(build, "scripts", "genwav"), None),
-                       (os.path.join(build, "libthink"), ".so"),
-                       (os.path.join(build, "plugins"), ".so"), (tree, "")):
+                       (os.path.join(build, "libthink"), SHARED),
+                       (os.path.join(build, "plugins"), SHARED), (tree, ("",))):
         files = [root] if keep is None else sorted(
-            os.path.join(d, n) for d, _, names in os.walk(root) for n in names if keep in n)
+            os.path.join(d, n) for d, _, names in os.walk(root) for n in names
+            if any(k in n for k in keep))
         for f in files:
             h.update(os.path.relpath(f, os.path.dirname(root)).encode())
             with open(f, "rb") as fh:
