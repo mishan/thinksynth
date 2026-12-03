@@ -94,6 +94,9 @@ MEMBERS = {
     "bass": ("MISdoublebass2012.html", "contrabass.dsp", "bass", 73.42, 0.28),
 }
 
+# Each member's lowest and highest note in the recordings, MIDI.
+PLAYABLE = {"violin": (55, 100), "viola": (48, 93), "cello": (36, 81), "bass": (24, 67)}
+
 # body.cpp's makers, and the four section players' sizes in bowed.dspt.
 MAKER_LOW, MAKER_HIGH, MAKER_DB = 0.04, 0.12, 6.0
 SECTION = ((1, 1.0), (2, 0.97), (3, 1.03), (4, 0.99))
@@ -263,7 +266,7 @@ def pitch(x, lo, hi):
     return int(round(m))
 
 
-def notes_of(x, lo, hi):
+def notes_of(x, lo, hi, playable):
     """Each held note of a chromatic file and its MIDI note. A file with as
     many notes as its name says is the scale, in order, where the detector
     agrees; otherwise each note is what the detector hears."""
@@ -274,9 +277,36 @@ def notes_of(x, lo, hi):
     else:
         named = heard
     # A note heard outside the name's range is a file the name is wrong
-    # about, as some on the site are.
-    return [(p, m) for p, m, h in zip(held_parts, named, heard)
-            if p is not None and m is not None and h == m and lo - 1 <= m <= hi + 1]
+    # about, as some on the site are. Most of the viola's are an octave
+    # over what they hold, which the detector, looking near the name,
+    # hears as the name: those are taken an octave down.
+    out = []
+    for p, m, h in zip(held_parts, named, heard):
+        if p is not None and m is not None and h == m and lo - 1 <= m <= hi + 1:
+            if octave_under(p, hz_of(m)):
+                under = pitch(p, m - 13, m - 11)
+                m = under if under is not None and 11 <= m - under <= 13 else None
+            if m is not None and playable[0] <= m <= playable[1]:
+                out.append((p, m))
+    return out
+
+
+def octave_under(x, f0):
+    """Whether `x' holds the note an octave under f0: its power halfway
+    between f0's harmonics within 10 dB of its power on them."""
+    n = 8192
+    frames = [x[s:s + n] * np.hanning(n) for s in range(0, len(x) - n, n // 2)]
+    if not frames:
+        return False
+    power = np.mean([np.abs(np.fft.rfft(f)) ** 2 for f in frames], axis=0)
+
+    def at(hz):
+        c = int(hz * n / RATE)
+        w = max(2, int(c * 0.02))
+        return power[max(0, c - w):c + w + 1].max()
+
+    ks = np.arange(1, int(5000 / f0) + 1)
+    return sum(at((k - 0.5) * f0) for k in ks) > 0.1 * sum(at(k * f0) for k in ks)
 
 
 def harmonics(x, f0, relative=True):
@@ -523,7 +553,7 @@ def imprint(member, build, cache, tree):
 def measure(member, build, cache, tree):
     labels, hz, db, note = [], [], [], []
     for wav, dyn, lo, hi in recordings(member, cache):
-        for part, midi in notes_of(read_wav(wav), lo, hi):
+        for part, midi in notes_of(read_wav(wav), lo, hi, PLAYABLE[member]):
             rec = harmonics(part, hz_of(midi))
             if len(rec) == 0:
                 continue
