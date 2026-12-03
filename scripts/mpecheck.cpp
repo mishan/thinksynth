@@ -380,7 +380,7 @@ static const int RELEASED_MS = 4000;
 static bool
 released (const string &plugins, const string &patch, int note, int rate,
           const std::vector< std::pair<double, double> > &spans,
-          std::vector<double> &rms)
+          std::vector<double> &rms, std::vector<double> &band)
 {
     thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, rate);
     gthMidiPlay midi(&synth);
@@ -389,8 +389,14 @@ released (const string &plugins, const string &patch, int note, int rate,
         return false;
 
     const int window = synth.getWindowlen();
-    std::vector<double> sum(spans.size()), n(spans.size());
+    std::vector<double> sum(spans.size()), bandSum(spans.size()), n(spans.size());
     long at = 0;
+
+    /* Two one-pole high-passes at half the note, so a tail of rumble or
+       DC is not taken for the string ringing. */
+    const double cornerHz = 440 * pow(2.0, (note - 69) / 12.0) / 2;
+    const double a = 1 / (1 + 2 * M_PI * cornerHz / rate);
+    double x[2][2] = {}, y[2][2] = {};
 
     midi.play(0x90, note, 0x50);
     for (int w = 0; w < (long)rate * RELEASED_MS / 1000 / window; w++)
@@ -402,17 +408,38 @@ released (const string &plugins, const string &patch, int note, int rate,
         const float *out = synth.getOutput();
 
         for (int k = 0; k < window; k++, at++)
+        {
+            double hp[2];
+
+            for (int c = 0; c < 2; c++)
+            {
+                double v = out[c * window + k];
+
+                for (int st = 0; st < 2; st++)
+                {
+                    y[c][st] = a * (y[c][st] + v - x[c][st]);
+                    x[c][st] = v;
+                    v = y[c][st];
+                }
+                hp[c] = v;
+            }
             for (size_t s = 0; s < spans.size(); s++)
                 if (at >= spans[s].first * rate && at < spans[s].second * rate)
                 {
                     sum[s] += (double)out[k] * out[k] +
                               (double)out[window + k] * out[window + k];
+                    bandSum[s] += hp[0] * hp[0] + hp[1] * hp[1];
                     n[s]++;
                 }
+        }
     }
     rms.clear();
+    band.clear();
     for (size_t s = 0; s < spans.size(); s++)
+    {
         rms.push_back(n[s] ? sqrt(sum[s] / n[s]) : 0);
+        band.push_back(n[s] ? sqrt(bandSum[s] / n[s]) : 0);
+    }
 
     return true;
 }
@@ -897,19 +924,19 @@ main (int argc, char *argv[])
         for (int rate : { 44100, 48000, 96000 })
         {
             const string at = " at " + std::to_string(rate) + " Hz";
-            std::vector<double> rms;
+            std::vector<double> rms, band;
 
             if (!released(plugins, patch, note, rate,
-                          { { 0.5, 1.0 }, { 1.2, 1.5 }, { 3.5, 4.0 } }, rms))
+                          { { 0.5, 1.0 }, { 1.2, 1.5 }, { 3.5, 4.0 } }, rms, band))
             {
                 report(name, "a released note plays", false, "it did not load" + at);
                 continue;
             }
 
-            const double ring = 20 * log10(rms[1] / rms[0] + 1e-30);
+            const double ring = 20 * log10(band[1] / band[0] + 1e-30);
 
             report(name, "a released note rings on, under 60 dB down at 200 to 500 ms",
-                   rms[0] > 0 && ring > -60, std::to_string(ring) + " dB" + at);
+                   band[0] > 0 && ring > -60, std::to_string(ring) + " dB" + at);
             report(name, "...and its voice has ended 2.5 s after the key",
                    rms[2] == 0, "RMS " + std::to_string(rms[2]) + at);
         }
