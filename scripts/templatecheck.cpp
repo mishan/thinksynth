@@ -3355,6 +3355,45 @@ unisonSounds (const string &plugins)
     }
 }
 
+/* The perc library's modalBank: the material named rings at its own
+   second ratio and not at another's, and its lowest partial falls 60 dB
+   in Decay (s), so 30 in half of it. */
+static void
+modalBankSounds (const string &plugins)
+{
+    struct { const char *material; double second, other; } rows[] = {
+        { "bar", 2.756539, 2.8284 },
+        { "glass", 2.8284, 2.756539 },
+        { "tine", 6.266893, 5.403918 },
+        { "bell", 1.2, 2.756539 },
+    };
+
+    for (const auto &row : rows)
+    {
+        vector<float> l, r;
+        const string m = row.material;
+        const bool ok = sides(plugins, stereoPatch("perc",
+            "node click env::ad { a = 0; d = 1; };\n"
+            "node ring modalBank { input = click->out; pitch = 440; material = \"" + m +
+            "\"; decaySeconds = 1; };\n", "ring->out", "ring->out"), 1, l, r);
+        const size_t block = TH_DEFAULT_SAMPLES / 50;
+        const double second = level(l, block, 4 * block, 440 * row.second);
+        const double other = level(l, block, 4 * block, 440 * row.other);
+        const double low = ok ? level(l, TH_DEFAULT_SAMPLES / 10, block, 440) : 0;
+        const double later = ok ? level(l, TH_DEFAULT_SAMPLES * 6 / 10, block, 440) : 0;
+        const double fallDb = 20 * log10(low / std::max(later, 1e-30));
+
+        report(ok && second > 10 * other,
+               "modalBank's \"" + m + "\" rings at its own second ratio",
+               num(second) + " there, " + num(other) +
+               " at another material's");
+        if (m != "bell")
+            report(ok && fabs(fallDb - 30) < 3,
+                   "modalBank's \"" + m + "\" lowest partial falls 30 dB in half of "
+                   "Decay (s)", num(fallDb) + " dB");
+    }
+}
+
 /* The effects library's words: each changes a sound and makes its two
    sides differ, and at its no-effect setting passes the sound untouched. */
 static void
@@ -4445,6 +4484,7 @@ main (int argc, char *argv[])
         librariesChange();
         librariesStandAlone();
         unisonSounds(plugins);
+        modalBankSounds(plugins);
         effectsSound(plugins);
         stringsNeverControls();
         prefixedKnobsEdit(plugins);

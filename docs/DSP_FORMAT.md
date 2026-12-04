@@ -261,7 +261,10 @@ tail a bore rings on with; the flute, clarinet and sax patches use the
 library directly. `dsp/templates/perc.dspt` is the parts of a synthesized
 drum: `sweptSine`, a sine falling to its pitch (`drop`, `sweep`);
 `noiseBurst`, a few milliseconds of noise; and `driveAmp`, saturation into
-a decaying envelope (`decay`, `drive`). `dsp/templates/drum808.dspt` builds
+a decaying envelope (`decay`, `drive`); and `modalBank`, a struck thing's
+ring on `filt::modal`, its partials at the ratios of a `material` named by a
+string (`bar`, `bell`, `plate`, `membrane`, `glass`, `tine`), with
+`decaySeconds`, `damping` and `tiltDb`. `dsp/templates/drum808.dspt` builds
 `tunedDrum` on them, the 808's kick, toms and congas.
 `dsp/templates/effects.dspt` is what a sound is played through, each a left
 and a right in (`in0`, `in1`) and out (`out0`, `out1`), in a voice or an
