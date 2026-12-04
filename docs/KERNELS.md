@@ -9,7 +9,8 @@ compiled patch plays are then the same arithmetic.
 `osc::fmop`, `osc::simple`, `osc::blep`, `osc::pd`, `osc::noise`, `env::ad`,
 `env::adsr`, `filt::allpass`, `filt::svf`, `filt::eq`, `dist::saturate`,
 `mixer::fade`, `mixer::pan`, `math::sin`, `misc::midi2freq`, `misc::latch`,
-`delay::allpass` and `delay::echo` have kernels, and the pattern is theirs:
+`misc::slew`, `misc::drift`, `delay::allpass`, `delay::echo` and
+`delay::chorus` have kernels, and the pattern is theirs:
 
 - **`plugins/<category>/<name>.h`** holds the kernel, `struct thk<Name>`.
   It includes `libthink/thKernel.h` and nothing else of the engine's: no
@@ -35,6 +36,8 @@ compiled patch plays are then the same arithmetic.
   only their position and filters, and take the line and its length,
   zeroed by the caller when the length changes. A firmware's memory is
   its own to find, and the plugin keeps resizing its state arg.
+  `thkChorus` grows its line as its taps reach further back, keeping
+  what it held, so it is handed what resizes it as well.
 - **Float throughout.** The FPUs of the small chips a compiled patch is
   for are single precision; a `double` there is a call into software,
   ten to twenty times slower. A plugin that kept a sum in float on

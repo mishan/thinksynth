@@ -51,20 +51,13 @@
 #include <math.h>
 
 #include "think.h"
-#include "plugins/dice.h"
+#include "drift.h"
 
 enum {IN_RATE, IN_DEPTH, IN_CENTER, IN_SEED, OUT_ARG, INOUT_STATE};
 std::atomic<int> args[INOUT_STATE + 1];
 
 static const char desc[] = "Drift (smoothed random)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
-
-/* A new target every millisecond is already a noise, and past that the
-   runs are shorter than the cosine's own shape can be heard in. */
-#define DRIFT_RATE_MAX 1000.0f
-
-/* Where each piece of the state lives. */
-enum { S_DICE0, S_DICE1, S_SEEDED, S_PHASE, S_FROM, S_TO, S_COUNT };
 
 void module_cleanup (thPlugin *plugin)
 {
@@ -112,42 +105,12 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     thArg *out_arg = mod->getArg(node, args[OUT_ARG]);
     thArg *inout_state = mod->getArg(node, args[INOUT_STATE]);
     float *out = out_arg->allocate(windowlen);
-    float *state = inout_state->allocate(S_COUNT);
+    float *state = inout_state->allocate(thkDrift::S_COUNT);
 
+    const uint32_t pieceSeed = mod->seed();
     for (unsigned int i = 0; i < windowlen; i++)
-    {
-        const float rate = thClampArg((*in_rate)[i], 0, DRIFT_RATE_MAX);
-        const float depth = thIsFinite((*in_depth)[i]) ? (*in_depth)[i] : 0;
-        const float center = thIsFinite((*in_center)[i])
-                                 ? (*in_center)[i] : 0;
-
-        if (state[S_SEEDED] == 0)
-        {
-            thDiceSeed(&state[S_DICE0], (*in_seed)[i], mod->seed());
-            state[S_FROM] = (float)(2 * thDiceNext(&state[S_DICE0]) - 1);
-            state[S_TO] = (float)(2 * thDiceNext(&state[S_DICE0]) - 1);
-            state[S_PHASE] = 0;
-            state[S_SEEDED] = 1;
-        }
-
-        const float t = state[S_PHASE];
-        const float bend = (float)(0.5 - 0.5 * cos(M_PI * t));
-        const float path = state[S_FROM] +
-                           (state[S_TO] - state[S_FROM]) * bend;
-
-        out[i] = center + depth * path;
-
-        /* In float and stepped in float, for delay::chorus's reason: a
-           window boundary is not an event. */
-        state[S_PHASE] += rate / (float)samples;
-
-        if (state[S_PHASE] >= 1.0f)
-        {
-            state[S_PHASE] -= floorf(state[S_PHASE]);
-            state[S_FROM] = state[S_TO];
-            state[S_TO] = (float)(2 * thDiceNext(&state[S_DICE0]) - 1);
-        }
-    }
+        out[i] = thkDrift::step(state, (*in_rate)[i], (*in_depth)[i], (*in_center)[i],
+                                (*in_seed)[i], samples, pieceSeed);
 
     return 0;
 }

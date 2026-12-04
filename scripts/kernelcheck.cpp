@@ -32,12 +32,15 @@
 
 #include "thKernel.h"
 #include "../plugins/delay/allpass.h"
+#include "../plugins/delay/chorus.h"
 #include "../plugins/delay/echo.h"
 #include "../plugins/env/ad.h"
 #include "../plugins/env/adsr.h"
 #include "../plugins/math/sin.h"
+#include "../plugins/misc/drift.h"
 #include "../plugins/misc/latch.h"
 #include "../plugins/misc/midi2freq.h"
+#include "../plugins/misc/slew.h"
 #include "../plugins/mixer/pan.h"
 #include "../plugins/dice.h"
 #include "../plugins/dist/saturate.h"
@@ -1517,6 +1520,96 @@ main ()
         for (int n = 0; n < 12; n++)
             wrong += l.tick((float)n, n == 3 || n == 4 || n == 10 ? 1 : 0) != WANT[n];
         report("misc::latch takes while its latch is up, and holds", wrong, 0);
+    }
+
+    /* misc::slew from 0 to a step of 1, against 1 - exp(-n / time); a
+       time under a sample passes the input. Its first input is where it
+       starts, a NaN is passed once, and it starts again at the next. */
+    {
+        worst = 0;
+        for (float time : { 0.5f, 1.0f, 7.0f, 2400.0f })
+        {
+            thkSlew s;
+            const float k = thkSlew::ctl(time);
+
+            s.tick(k, 0);
+            for (int n = 1; n <= 5000; n++)
+            {
+                const double want = time < 1 ? 1 : 1 - std::exp(-n / (double)time);
+
+                worst = std::max(worst, std::fabs(s.tick(k, 1) - want));
+            }
+        }
+        report("misc::slew's step against 1 - exp(-n / time)", worst, 1e-5);
+
+        thkSlew s;
+        const float k = thkSlew::ctl(10);
+
+        report("misc::slew starts at its input, passes a NaN once and starts again",
+               (s.tick(k, 0.5f) != 0.5f) + !std::isnan(s.tick(k, NAN)) +
+               (s.tick(k, 0.25f) != 0.25f), 0);
+    }
+
+    /* misc::drift against its half cosine from one target to the next,
+       within its depth of its center and no faster than the cosine can
+       move: pi * depth * rate a second. The same seeds
+       wander alike, and another piece seed elsewhere. */
+    {
+        const float rate = 3, depth = 2, center = 5, samples = 1000;
+        thkDrift a, b, c;
+        float last = center;
+        double far = 0, steep = 0, off = 0;
+        int alike = 0, apart = 0;
+
+        for (int n = 0; n < 20000; n++)
+        {
+            const double from = a.state[thkDrift::S_FROM], to = a.state[thkDrift::S_TO];
+            const double t = a.state[thkDrift::S_PHASE];
+            const float out = a.tick(rate, depth, center, 1, samples, 7);
+
+            if (n > 0)
+                off = std::max(off, std::fabs(out - (center + depth * (from + (to - from) *
+                                                     (1 - std::cos(M_PI * t)) / 2))));
+            far = std::max(far, (double)std::fabs(out - center) - depth);
+            if (n > 0)
+                steep = std::max(steep, std::fabs(out - last) -
+                                        M_PI * depth * rate / samples);
+            last = out;
+            alike += b.tick(rate, depth, center, 1, samples, 7) == out;
+            apart += c.tick(rate, depth, center, 1, samples, 8) == out;
+        }
+        report("misc::drift against center + depth * (a + (b - a) * (1 - cos(pi t)) / 2)",
+               off, 1e-6);
+        report("misc::drift stays within its depth", far, 1e-6);
+        report("misc::drift moves no faster than its half cosine", steep, 1e-5);
+        report("misc::drift wanders by its seeds", (alike != 20000) + (apart > 100), 0);
+    }
+
+    /* delay::chorus with no depth and all wet is its delay: the input
+       `delay' samples back, mixed in as the plugin mixes, across the line
+       growing for a longer one: what it held is still as far back, and
+       what it never held is silence. */
+    {
+        std::vector<float> line, in;
+        thkChorus ch;
+        uint32_t seed = 3;
+        int wrong = 0, oldest = 0;
+
+        for (int n = 0; n < 600; n++)
+        {
+            const int delay = n < 200 ? 5 : n < 400 ? 40 : 150;
+
+            seed = seed * 1664525u + 1013904223u;
+            in.push_back((float)(seed >> 8) / 16777216 - 0.5f);
+            if (line.size() > 1 && (size_t)delay + 3 > line.size())
+                oldest = n - (int)line.size();
+
+            const float out = ch.tick(line, in.back(), 2, 0, (float)delay, 1, 1, 0, 0, 44100);
+            const float wet = n - delay >= oldest ? in[n - delay] : 0;
+
+            wrong += out != in.back() + (wet - in.back());
+        }
+        report("delay::chorus at no depth is its delay as its line grows", wrong, 0);
     }
 
     checkPd();

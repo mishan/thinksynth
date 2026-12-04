@@ -86,6 +86,27 @@ static inline float thkBoundFreq (float freq, float rate)
            : freq > fastest ? fastest : freq;
 }
 
+/* sin(2 pi x), x in turns and not negative, to about 5e-8: an odd series
+ * on a quarter wave. An oscillator or an LFO calling libm's sin every sample
+ * spent most of its time there, and float audio has no use for its last
+ * bits. Written out rather than sinf, so that every libm gives the same
+ * answer.
+ */
+static inline double thSinTurns (double x)
+{
+    x -= (double)(long long)(x + 0.5);
+
+    if (x > 0.25)
+        x = 0.5 - x;
+    else if (x < -0.25)
+        x = -0.5 - x;
+
+    const double y = 2 * M_PI * x, y2 = y * y;
+
+    return y * (1 + y2 * (-1.0 / 6 + y2 * (1.0 / 120 + y2 * (-1.0 / 5040 +
+                y2 * (1.0 / 362880 + y2 * (-1.0 / 39916800))))));
+}
+
 /* sin(2 pi x), x in turns, from a table of 2048 to the turn and a line
    between neighbors: within 1.2e-6 of the sine (118 dB down), and a
    table read and one multiply-add, where a series is a dozen in a row --

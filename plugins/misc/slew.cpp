@@ -51,6 +51,7 @@
 #include <math.h>
 
 #include "think.h"
+#include "slew.h"
 
 enum {IN_ARG, IN_TIME, OUT_ARG, INOUT_LAST};
 std::atomic<int> args[INOUT_LAST + 1];
@@ -97,8 +98,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     thArg *out_arg;
     thArg *inout_last;
     unsigned int i;
-    float y;
-    bool primed;
+    thkSlew slew;
 
     /* The coefficient, and the `time' it was worked out from. `time' is a
        buffer like every other arg and may move every sample, but it usually
@@ -111,11 +111,11 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     out_arg = mod->getArg(node, args[OUT_ARG]);
     inout_last = mod->getArg(node, args[INOUT_LAST]);
 
-    y = (*inout_last)[0];
+    slew.y = (*inout_last)[0];
     /* [1] is whether [0] means anything yet. A state buffer arrives zeroed
        and 0 is a perfectly good lagged value, so there is no sentinel
        available in [0] itself. */
-    primed = (*inout_last)[1] != 0;
+    slew.primed = (*inout_last)[1] != 0;
     out_last = inout_last->allocate(2);
 
     out = out_arg->allocate(windowlen);
@@ -135,27 +135,15 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                1 copies the input. Above that, exp(-1/t) is in (0, 1) and so
                is k, which is the stability condition for the whole plugin:
                the pole sits at 1 - k. */
-            k = (t >= 1.0f) ? (float)(1.0 - exp(-1.0 / (double)t)) : 1.0f;
+            k = thkSlew::ctl(t);
             lastTime = t;
             haveK = true;
         }
 
-        /* The first sample of this voice, and the restart after a bad one:
-           both are a lag with no history, and a lag with no history has
-           caught up. Otherwise one non-finite sample would be read back for
-           ever, since here the state is the output. */
-        if (!primed || !thIsFinite(y))
-        {
-            y = thIsFinite(x) ? x : 0.0f;
-            primed = true;
-        }
-        else
-            y += (x - y) * k;
-
-        out[i] = y;
+        out[i] = slew.tick(k, x);
     }
 
-    out_last[0] = y;
+    out_last[0] = slew.y;
     out_last[1] = 1;
 
     return 0;
