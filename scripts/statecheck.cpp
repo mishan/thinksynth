@@ -16554,6 +16554,7 @@ struct Metal
     const char *name, *spelling;
     double ratios[6];
     double d;
+    const char *material = NULL;   /* filt::modal's name for it */
 };
 
 static void checkModal (const string &pluginPath, const Metal &mt)
@@ -16561,7 +16562,18 @@ static void checkModal (const string &pluginPath, const Metal &mt)
     const double *r = mt.ratios;
     const string name = mt.name;
     const char *sp = mt.spelling;
+    const auto graph = [&](const vector<Value> &set, float strike = 1,
+                           float hit = 1) {
+        vector<NodeSpec> spec = modalGraph(sp, set, strike, hit);
+
+        if (mt.material != NULL)
+            spec[1].texts.push_back(Text{ "material", mt.material });
+        return spec;
+    };
     const double rate = TH_DEFAULT_SAMPLES;
+    /* Low enough that the first six modes ring under the fade, which the
+       tine's do not at 440. */
+    const double f0 = std::min(440.0, 0.35 * rate / r[5]);
     const size_t fftn = 1 << 16;
     /* The lowest mode, which is the one `modes = 1' rings, and its decay
        for a `decay' of 1: below `freq' (the bell's hum) it lasts longer. */
@@ -16575,8 +16587,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         vector<float> out;
         string why;
 
-        if (!render1(pluginPath, modalGraph(sp, { { "freq", 440 }, { "damp", -1 },
-                                                  { "decay", 2 } }),
+        if (!render1(pluginPath, graph({ { "freq", (float)f0 }, { "damp", -1 },
+                                         { "decay", 2 }, { "modes", 16 } }),
                      "m", "out", 512, fftn, out, why))
             fail(name + " renders", why);
         else
@@ -16587,7 +16599,7 @@ static void checkModal (const string &pluginPath, const Metal &mt)
 
             for (int k = 0; k < 5; k++)
             {
-                const double want = 440 * r[k];
+                const double want = f0 * r[k];
                 size_t best = 0;
 
                 for (size_t b = (size_t)(want * 0.97 / perBin);
@@ -16598,8 +16610,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
                 if (fabs(best * perBin - want) > 1.5 * perBin)
                     bad += " " + num(want) + " Hz peaks at " + num(best * perBin);
             }
-            okOrFail(bad.empty(), name + ": a click rings at 440 Hz times the "
-                     "first five ratios, to a bin", bad);
+            okOrFail(bad.empty(), name + ": a click rings at " + num(f0) +
+                     " Hz times the first five ratios, to a bin", bad);
         }
     }
 
@@ -16608,8 +16620,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         vector<float> out;
         string why;
 
-        if (render1(pluginPath, modalGraph(sp, { { "freq", 440 }, { "modes", 1 },
-                                                 { "decay", 0.5f } }),
+        if (render1(pluginPath, graph({ { "freq", 440 }, { "modes", 1 },
+                                        { "decay", 0.5f } }),
                     "m", "out", 512, (unsigned)rate, out, why))
         {
             const double want = 0.5 * lowDecay, t = decayTime(out, 0.05, 0.45);
@@ -16625,9 +16637,9 @@ static void checkModal (const string &pluginPath, const Metal &mt)
            they are 132 apart, inside a 20 ms block's main lobe. */
         for (float damp : { -1.0f, 0.0f, 1.0f })
         {
-            if (!render1(pluginPath, modalGraph(sp, { { "freq", 1000 },
-                                                      { "damp", damp },
-                                                      { "decay", 2 } }),
+            if (!render1(pluginPath, graph({ { "freq", 1000 },
+                                             { "damp", damp },
+                                             { "decay", 2 } }),
                          "m", "out", 512, (unsigned)(2 * rate), out, why))
             {
                 fail(name + " renders", why);
@@ -16654,9 +16666,9 @@ static void checkModal (const string &pluginPath, const Metal &mt)
             vector<float> out;
             string why;
 
-            if (!render1(pluginPath, modalGraph(sp, { { "freq", 220 },
-                                                      { "modes", modes },
-                                                      { "tilt", tilt } }),
+            if (!render1(pluginPath, graph({ { "freq", 220 },
+                                             { "modes", modes },
+                                             { "tilt", tilt } }),
                          "m", "out", 512, (unsigned)(rate / 2), out, why))
             {
                 fail(name + " renders", why);
@@ -16675,8 +16687,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         string why;
         const double f = 0.46 * rate / r[1], at = f * r[0];
 
-        if (render1(pluginPath, modalGraph(sp, { { "freq", (float)f },
-                                                 { "modes", 16 } }),
+        if (render1(pluginPath, graph({ { "freq", (float)f },
+                                        { "modes", 16 } }),
                     "m", "out", 512, fftn, out, why))
         {
             const vector<double> power = powerSpectrum(out, 0, fftn);
@@ -16703,8 +16715,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         vector<float> out;
         string why;
 
-        if (render1(pluginPath, modalGraph(sp, { { "freq", 20 }, { "modes", 1 },
-                                                 { "decay", 60 } }),
+        if (render1(pluginPath, graph({ { "freq", 20 }, { "modes", 1 },
+                                        { "decay", 60 } }),
                     "m", "out", 512, (unsigned)(4 * rate), out, why))
         {
             const vector<double> ups = upCrossings(out);
@@ -16729,10 +16741,10 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         vector<float> left, zero;
         string why;
 
-        if (render1(pluginPath, modalGraph(sp, { { "freq", 440 } }), "m", "out",
+        if (render1(pluginPath, graph({ { "freq", 440 } }), "m", "out",
                     512, 8192, left, why) &&
-            render1(pluginPath, modalGraph(sp, { { "freq", 440 }, { "modes", 0 },
-                                                 { "decay", 0 } }),
+            render1(pluginPath, graph({ { "freq", 440 }, { "modes", 0 },
+                                        { "decay", 0 } }),
                     "m", "out", 512, 8192, zero, why))
             okOrFail(left == zero && peak(left, 0) > 0.1,
                      name + ": `modes' and `decay' of 0 are the material's own",
@@ -16744,8 +16756,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
     /* ---- a mode `modes' drops is let go, not held: it does not come
        back when `modes' rises again ---- */
     {
-        vector<NodeSpec> spec = modalGraph(sp, { { "freq", 440 }, { "decay", 2 },
-                                                 { "damp", -1 } });
+        vector<NodeSpec> spec = graph({ { "freq", (float)f0 }, { "decay", 2 },
+                                        { "damp", -1 } });
         NodeSpec sq, step;
 
         sq.name = "sq";
@@ -16778,7 +16790,7 @@ static void checkModal (const string &pluginPath, const Metal &mt)
                     rise = i;
             }
             const size_t block = (size_t)(0.05 * rate);
-            const double hz = 440 * r[5];
+            const double hz = f0 * r[5];
             const double before = drop > block ? hannBin(got[1], drop - block, block, hz) : 0;
             const double after = rise ? hannBin(got[1], rise, block, hz) : 1;
 
@@ -16795,7 +16807,7 @@ static void checkModal (const string &pluginPath, const Metal &mt)
     /* ---- a strike that is not a number rings as silence, not as NaN in
        every mode ---- */
     {
-        vector<NodeSpec> spec = modalGraph(sp, { { "freq", 440 } });
+        vector<NodeSpec> spec = graph({ { "freq", 440 } });
         NodeSpec nan;
 
         nan.name = "nan";
@@ -16821,8 +16833,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
         vector<float> out;
         string why;
 
-        if (render1(pluginPath, modalGraph(sp, { { "freq", 440 }, { "modes", 1 },
-                                                 { "decay", 0.3f } }),
+        if (render1(pluginPath, graph({ { "freq", 440 }, { "modes", 1 },
+                                        { "decay", 0.3f } }),
                     "m", "play", 512, (unsigned)(1.5 * rate), out, why))
         {
             /* -80 dBFS from a click's full scale is 4/3 of the 60 dB fall,
@@ -16862,7 +16874,7 @@ static void checkModal (const string &pluginPath, const Metal &mt)
             Value dp = { "damp", (float)draw(-1, 1) };
             Value t = { "tilt", (float)draw(-24, 24) };
 
-            if (!render(pluginPath, modalGraph(sp, { f, m, dc, dp, t },
+            if (!render(pluginPath, graph({ f, m, dc, dp, t },
                                                (float)floor(draw(1, 400)),
                                                (float)draw(0, 1)),
                         watch, 512, 8192, got, why))
@@ -16885,8 +16897,8 @@ static void checkModal (const string &pluginPath, const Metal &mt)
     }
 
     {
-        const vector<NodeSpec> spec = modalGraph(sp, { { "freq", 440 },
-                                                       { "decay", 0.5f } });
+        const vector<NodeSpec> spec = graph({ { "freq", 440 },
+                                              { "decay", 0.5f } });
 
         windowsAgree(pluginPath, spec, "m", "out",
                      name + ": the same ring at one sample a window and at "
@@ -16926,6 +16938,26 @@ static void checkMetals (const string &pluginPath)
        the first. */
     checkModal(pluginPath, { "filt::membrane", "filt/membrane",
                              { 1, 1.5933, 2.1355, 2.2954, 2.6531, 2.9173 }, 1 });
+
+    /* filt::modal, each material by name: the four above, a thin ring's
+       bending modes, n (n^2 - 1) / sqrt(n^2 + 1) over n = 2's, and a bar
+       clamped at one end, beta the roots of cos(b) cosh(b) = -1. */
+    checkModal(pluginPath, { "filt::modal bar", "filt/modal",
+                             { 1, 2.7565, 5.4039, 8.9330, 13.3443, 18.6379 }, 1,
+                             "bar" });
+    checkModal(pluginPath, { "filt::modal bell", "filt/modal",
+                             { 0.5, 1, 1.2, 1.5, 2, 2.5 }, 0.7, "bell" });
+    checkModal(pluginPath, { "filt::modal plate", "filt/modal",
+                             { 1, 2.5, 4, 5, 6.5, 8.5 }, 0.5, "plate" });
+    checkModal(pluginPath, { "filt::modal membrane", "filt/modal",
+                             { 1, 1.5933, 2.1355, 2.2954, 2.6531, 2.9173 }, 1,
+                             "membrane" });
+    checkModal(pluginPath, { "filt::modal glass", "filt/modal",
+                             { 1, 2.8284, 5.4233, 8.7706, 12.8663, 17.7088 }, 1,
+                             "glass" });
+    checkModal(pluginPath, { "filt::modal tine", "filt/modal",
+                             { 1, 6.2669, 17.5475, 34.3861, 56.8426, 84.9130 }, 0.5,
+                             "tine" });
 }
 
 int main (int argc, char **argv)

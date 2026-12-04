@@ -33,15 +33,7 @@
 
 #include "think.h"
 
-#include "modal.h"
-
-static const double ratios[] = { 0.5, 1, 1.2, 1.5, 2, 2.5, 8.0 / 3, 3, 4,
-                                 16.0 / 3, 6, 8 };
-
-static const thkModal::Material bell = {
-    ratios, (int)(sizeof ratios / sizeof ratios[0]), 12, 8, 0.7f, -3,
-    "The strike note: the bell's prime, an octave under its nominal"
-};
+#include "materials.h"
 
 std::atomic<int> args[MODAL_ARGS];
 
@@ -56,7 +48,7 @@ int module_init (thPlugin *plugin)
 {
     plugin->setDesc (desc);
     plugin->setState (mystate);
-    thModalInit(plugin, args, bell);
+    thModalInit(plugin, args, thkBell);
 
     return 0;
 }
@@ -70,5 +62,5 @@ void module_prepare (thNode *node, thSynthTree *mod, unsigned int samples,
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
-    return thModalCallback(node, mod, windowlen, samples, args, bell);
+    return thModalCallback(node, mod, windowlen, samples, args, thkBell);
 }

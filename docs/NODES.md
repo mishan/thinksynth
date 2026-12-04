@@ -696,6 +696,23 @@ A struck membrane: a drumhead's modes
 | `play` | out | 1 while the ring is heard, for the io node's play |  | 0 to 1 |  |  |
 | `last` | state |  |  |  |  |  |
 
+### filt::modal
+
+A struck material, chosen by name: bar, bell, plate, membrane, glass or tine
+
+| Arg | Dir | Description | Default | Range | Units | Values |
+|---|---|---|---|---|---|---|
+| `in` | in | The strike: a click, a burst of noise, a mallet. A longer strike rings louder |  | -1 to 1 | full scale |  |
+| `freq` | in | The pitch heard: the material's lowest mode, or the bell's prime |  |  | Hz |  |
+| `modes` | in | How many modes ring, lowest first; 0 is the material's own | 0 | 0 to 16 |  |  |
+| `decay` | in | Seconds for the `freq' mode to fall 60 dB, as a bare number; 0 is the material's own | 0 | 0 to 60 | seconds |  |
+| `damp` | in | How much faster the high modes die than the material's own; 0 is the material |  | -1 to 1 |  |  |
+| `tilt` | in | Brighter or darker than the material struck, per octave of mode; 0 is the material |  | -24 to 24 | dB/oct |  |
+| `out` | out | The modes summed |  |  | full scale |  |
+| `play` | out | 1 while the ring is heard, for the io node's play |  | 0 to 1 |  |  |
+| `last` | state |  |  |  |  |  |
+| `material` | in | What is struck, by name: bar, bell, plate, membrane, glass or tine. None is a bar; any other name rings nothing |  |  |  |  |
+
 ### filt::moog
 
 Moog Filter
