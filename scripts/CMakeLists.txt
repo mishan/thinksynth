@@ -334,16 +334,43 @@ target_include_directories(think_compiled PRIVATE "${THINK_ENGINE}"
                            "${PROJECT_SOURCE_DIR}/plugins")
 target_link_libraries(think_compiled PRIVATE think)
 
+# Graphs no program ships, each compiled/<name>.dsp lowercased, compiled
+# for the engine: think_checkunits, whose thCheckInstall() adds them, for
+# compiledcheck to hold against their nodes and fxbench --installed to time.
+set(THINK_CHECK_UNITS Expression)
+set(THINK_CHECK_HEADERS "")
+set(THINK_CHECK_INCLUDES "")
+set(THINK_CHECK_ADDS "")
+foreach(uname ${THINK_CHECK_UNITS})
+  string(TOLOWER "${uname}" ufile)
+  add_custom_command(
+      OUTPUT "${THINK_ENGINE}/thv${uname}.h"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_ENGINE}"
+      COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
+              "${CMAKE_CURRENT_SOURCE_DIR}/compiled/${ufile}.dsp" ${uname}
+              > "${THINK_ENGINE}/thv${uname}.h"
+      DEPENDS dspcompile plugins "${CMAKE_CURRENT_SOURCE_DIR}/compiled/${ufile}.dsp"
+      VERBATIM)
+  list(APPEND THINK_CHECK_HEADERS "${THINK_ENGINE}/thv${uname}.h")
+  string(APPEND THINK_CHECK_INCLUDES "#include \"thv${uname}.h\"\n")
+  string(APPEND THINK_CHECK_ADDS
+         "    thCompiledAdd(thv${uname}Engine::fingerprint(), thv${uname}Engine::make);\n")
+endforeach()
+file(CONFIGURE OUTPUT "${THINK_ENGINE}/thCheckInstall.cpp" CONTENT
+     "/* The check fixtures' compiled graphs, each added by its fingerprint. */\n\n\
+${THINK_CHECK_INCLUDES}\n#include \"thCompiled.h\"\n\n\
+void thCheckInstall (void)\n{\n${THINK_CHECK_ADDS}}\n")
+add_library(think_checkunits STATIC "${THINK_ENGINE}/thCheckInstall.cpp"
+            ${THINK_CHECK_HEADERS})
+target_include_directories(think_checkunits PRIVATE "${THINK_ENGINE}"
+                           "${PROJECT_SOURCE_DIR}/plugins")
+target_link_libraries(think_checkunits PRIVATE think)
+
+think_harness(fxbench)
+target_link_libraries(fxbench PRIVATE think_compiled think_checkunits)
+
 # The engine running compiled graphs: which graphs get one, and that a
 # video synth draws the same frames with them as without.
-add_custom_command(
-    OUTPUT "${THINK_ENGINE}/thvExpression.h"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_ENGINE}"
-    COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
-            "${CMAKE_CURRENT_SOURCE_DIR}/compiled/expression.dsp" Expression
-            > "${THINK_ENGINE}/thvExpression.h"
-    DEPENDS dspcompile plugins "${CMAKE_CURRENT_SOURCE_DIR}/compiled/expression.dsp"
-    VERBATIM)
 # And random graphs (dsprandom.cpp), each compiled: the mixes of what a
 # value depends on that no shipped patch has. More seeds find more.
 set(THINK_RANDOM_GRAPHS 48 CACHE STRING
@@ -375,11 +402,11 @@ file(CONFIGURE OUTPUT "${THINK_RANDOM}/thRandomInstall.cpp" CONTENT
 ${THINK_RANDOM_INCLUDES}\n#include \"thCompiled.h\"\n\n\
 extern const int thRandomGraphs = ${THINK_RANDOM_GRAPHS};\n\n\
 void thRandomInstall (void)\n{\n${THINK_RANDOM_ADDS}}\n")
-think_harness(compiledcheck EXTRA "${THINK_ENGINE}/thvExpression.h"
-              "${THINK_RANDOM}/thRandomInstall.cpp" ${THINK_RANDOM_HEADERS})
+think_harness(compiledcheck EXTRA "${THINK_RANDOM}/thRandomInstall.cpp"
+              ${THINK_RANDOM_HEADERS})
 target_include_directories(compiledcheck PRIVATE "${THINK_ENGINE}" "${THINK_RANDOM}"
                            "${PROJECT_SOURCE_DIR}/plugins")
-target_link_libraries(compiledcheck PRIVATE think_compiled)
+target_link_libraries(compiledcheck PRIVATE think_compiled think_checkunits)
 
 # A time in beats is refused, by name: it follows the tempo, which a
 # compiled voice is not given.

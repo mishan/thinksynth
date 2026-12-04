@@ -66,12 +66,12 @@
 #include "thVideoBridge.h"
 #include "thVideoSynth.h"
 
-#include "thvExpression.h"
-
 /* thRandomInstall.cpp, which the build writes: how many random graphs
    there are, and them added. */
 extern const int thRandomGraphs;
 void thRandomInstall (void);
+/* And thCheckInstall.cpp's, the check fixtures. */
+void thCheckInstall (void);
 
 using std::string;
 
@@ -403,7 +403,7 @@ main (int argc, char **argv)
     }
 
     thCompiledInstall();
-    thCompiledAdd(thvExpressionEngine::fingerprint(), thvExpressionEngine::make);
+    thCheckInstall();
     thRandomInstall();
 
     for (size_t i = 0; i < sounded.size(); i++)
