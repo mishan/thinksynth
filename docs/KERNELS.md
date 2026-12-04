@@ -7,9 +7,9 @@ patch compiled to a program inlines it. What plays live and what a
 compiled patch plays are then the same arithmetic.
 
 `osc::fmop`, `osc::simple`, `osc::blep`, `osc::pd`, `osc::noise`, `env::ad`,
-`env::adsr`, `filt::svf`, `filt::eq`, `dist::saturate`, `mixer::pan`,
-`math::sin`, `misc::midi2freq`, `misc::latch`, `delay::allpass` and
-`delay::echo` have kernels, and the pattern is theirs:
+`env::adsr`, `filt::allpass`, `filt::svf`, `filt::eq`, `dist::saturate`,
+`mixer::fade`, `mixer::pan`, `math::sin`, `misc::midi2freq`, `misc::latch`,
+`delay::allpass` and `delay::echo` have kernels, and the pattern is theirs:
 
 - **`plugins/<category>/<name>.h`** holds the kernel, `struct thk<Name>`.
   It includes `libthink/thKernel.h` and nothing else of the engine's: no
@@ -138,7 +138,7 @@ repeats nothing across a raster for the compiler to work out once, and
 the nodes already run a window at a time. `rhodes` alone renders 7%
 faster in `genwav`, and on the page a chord held over it takes a third
 less a quantum; it adds 14 KB to the module. The other instruments wait
-on kernels (`mixer::fade`, `env::map`, ...) and on `osc::noise` and a
+on kernels (`env::map`, ...) and on `osc::noise` and a
 knob's glide, which `dspcompile` refuses.
 
 - **Which graph.** A tree's fingerprint (`thSynthTree::fingerprint`) is

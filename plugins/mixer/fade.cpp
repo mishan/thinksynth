@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "think.h"
+#include "fade.h"
 
 enum {IN_0, IN_1, IN_FADE, OUT};
 std::atomic<int> args[OUT+1];
@@ -69,7 +70,6 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     thArg *out_arg;
     float buf_in0[windowlen], buf_in1[windowlen], buf_fade[windowlen];
     unsigned int i;
-    float val_fade;
 
     in_0 = mod->getArg(node, args[IN_0]);
     in_1 = mod->getArg(node, args[IN_1]);
@@ -83,9 +83,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     out = out_arg->allocate(windowlen);
 
     for(i = 0; i < windowlen; i++) {
-        val_fade = buf_fade[i];
-
-        out[i] = (buf_in0[i] * (1-val_fade)) + (buf_in1[i] * val_fade);
+        out[i] = thkFade(buf_in0[i], buf_in1[i], buf_fade[i]);
     }
 
     return 0;

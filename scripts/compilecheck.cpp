@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "think.h"
+#include "thChanEffect.h"
 
 #include "thhBox.h"
 #include "thhMapper.h"
@@ -59,6 +60,10 @@
 #include "thvPalette.h"
 #include "thvSoften.h"
 #include "thvFxdelays.h"
+#include "thvAmp.h"
+#include "thvFilter.h"
+#include "thvSignalFade.h"
+#include "thvAllpass.h"
 #include "../esp32/box/main/pool.h"
 
 #define WINDOW 128
@@ -524,12 +529,70 @@ checkNoise (const std::string &file, const std::string &plugins)
     }
 }
 
+/* A stereo audio effect against the engine's at `rate', 128 windows of
+   two inputs that cover -1 to 1, at its knobs' defaults. */
+template <class V>
+static void
+checkAudioEffect (const std::string &file, const std::string &plugins, int rate = V::rate)
+{
+    thSynth synth(plugins, WINDOW, rate);
+    thSynthTree *tree = synth.parseTree(file);
+
+    if (!tree)
+    {
+        fprintf(stderr, "FAIL  loading %s\n", file.c_str());
+        failed++;
+        return;
+    }
+    tree->prepare(true);
+    thChanEffect effect(tree, 2, WINDOW);
+    V voice;
+    typename V::Knobs knobs;
+
+    voice.bind(rate);
+    for (int w = 0; w < 128; w++)
+    {
+        float input[2][WINDOW], output[2][WINDOW], reference[2 * WINDOW];
+
+        for (int i = 0; i < WINDOW; i++)
+            for (int ch = 0; ch < 2; ch++)
+                reference[2 * i + ch] = input[ch][i] =
+                    ((w * WINDOW + i) * (ch ? 17 : 13) % 67 - 32) / 32.f;
+
+        const float *in[] = { input[0], input[1] };
+        float *out[] = { output[0], output[1] };
+
+        voice.render(knobs, in, out, WINDOW);
+        if (!effect.process(reference, 2, WINDOW))
+        {
+            fprintf(stderr, "FAIL  processing %s\n", file.c_str());
+            failed++;
+            return;
+        }
+        for (int i = 0; i < WINDOW; i++)
+            for (int ch = 0; ch < 2; ch++)
+                if (memcmp(&out[ch][i], &reference[2 * i + ch], sizeof(float)))
+                {
+                    fprintf(stderr, "FAIL  %s at %d Hz, frame %d, ch %d: %a, the engine's %a\n",
+                            file.c_str(), rate, w * WINDOW + i, ch, out[ch][i],
+                            reference[2 * i + ch]);
+                    failed++;
+                    return;
+                }
+    }
+    printf("ok    %s at %d Hz, as the engine's effect\n", file.c_str(), rate);
+}
+
 int
 main (int argc, char **argv)
 {
     const std::string plugins = argc > 2 && !strcmp(argv[1], "-p") ? argv[2] : "plugins/";
     const std::string dsp = argc > 3 ? argv[3] : "dsp/";
 
+    checkAudioEffect<thvAmp>(dsp + "/fx/amp.dsp", plugins);
+    checkAudioEffect<thvFilter>(dsp + "/fx/filter.dsp", plugins);
+    checkAudioEffect<thvSignalFade>(dsp + "/../scripts/compiled/signalfade.dsp", plugins);
+    checkAudioEffect<thvAllpass>(dsp + "/../scripts/compiled/allpass.dsp", plugins, 48000);
     check<thvDxbell>("dsp/dxbell.dsp, held then let go, to its end", dsp + "/dxbell.dsp",
                      plugins, 300, 1300, true);
     check<thvGrab>("dsp/grab.dsp, its gated envelope released", dsp + "/grab.dsp",

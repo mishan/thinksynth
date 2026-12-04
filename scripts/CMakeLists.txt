@@ -260,6 +260,10 @@ target_include_directories(dspcompile PRIVATE "${PROJECT_SOURCE_DIR}/game")
 # build time by dspcompile, whose plugins it loads to read the graph.
 set(THINK_COMPILED "${CMAKE_CURRENT_BINARY_DIR}/compiled")
 foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
+              "Amp;${PROJECT_SOURCE_DIR}/dsp/fx/amp.dsp"
+              "Filter;${PROJECT_SOURCE_DIR}/dsp/fx/filter.dsp"
+              "SignalFade;${CMAKE_CURRENT_SOURCE_DIR}/compiled/signalfade.dsp"
+              "Allpass;${CMAKE_CURRENT_SOURCE_DIR}/compiled/allpass.dsp"
               "Gate;${CMAKE_CURRENT_SOURCE_DIR}/compiled/gate.dsp"
               "Twice;${CMAKE_CURRENT_SOURCE_DIR}/compiled/twice.dsp"
               "Names;${CMAKE_CURRENT_SOURCE_DIR}/compiled/names.dsp"
@@ -427,6 +431,17 @@ add_test(NAME dspcompile.inpast
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/inpast.dsp" Inpast)
 set_tests_properties(dspcompile.inpast PROPERTIES
                      PASS_REGULAR_EXPRESSION "m.in0 reads in1, past the effect's 1 channel")
+# A filter's state, read by another node or started where the patch says.
+add_test(NAME dspcompile.stateread
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/stateread.dsp" StateRead)
+set_tests_properties(dspcompile.stateread PROPERTIES
+                     PASS_REGULAR_EXPRESSION "m.in1 reads ap.last, its state")
+add_test(NAME dspcompile.laststate
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/laststate.dsp" LastState)
+set_tests_properties(dspcompile.laststate PROPERTIES
+                     PASS_REGULAR_EXPRESSION "ap.last is a starting state")
 # What the engine does that a graph compiled for it can't: a knob's glide,
 # and the synth's noise.
 add_test(NAME dspcompile.glide

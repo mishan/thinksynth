@@ -113,6 +113,8 @@ static const Kernel KERNELS[] = {
     { "osc/pd", { "freq", "waveform", "amount", "reso" }, "thkPd::ctl", true,
       { "phase", "reset" }, false, "thkPd" },
     { "osc/noise", { "color", "amp" }, "thkNoise::ctl", false, {}, false, "thkNoise" },
+    { "filt/allpass", { "freq" }, "thkFilterAllpass::ctl", true, { "in" }, false,
+      "thkFilterAllpass" },
     { "filt/svf", { "cutoff", "res" }, "thkSvf::ctl", true, { "in" }, false, "thkSvf" },
     { "filt/eq", { "type", "freq", "gain", "q" }, "thkEq::ctl", true, { "in" }, false, "thkEq" },
     { "dist/saturate", {}, NULL, false, { "in", "factor" }, true, NULL },
@@ -122,6 +124,7 @@ static const Kernel KERNELS[] = {
     { "env/adsr", { "a", "d", "s", "r", "p" }, "thkAdsr", false, { "trigger", "reset" },
       false, NULL },
     { "misc/midi2freq", {}, NULL, false, { "note" }, true, NULL },
+    { "mixer/fade", {}, NULL, false, { "in0", "in1", "fade" }, true, NULL },
     { "mixer/pan", { "pan" }, "thkPan::ctl", false, { "in" }, true, NULL },
     { "math/clamp", {}, NULL, false, { "in", "lo", "hi" }, true, NULL },
     { "math/add", {}, NULL, false, { "in0", "in1" }, true, NULL },
@@ -372,9 +375,18 @@ struct Compiler
                             ", which it hasn't";
                     return false;
                 }
-                if (to != io && to->plugin() &&
-                    to->plugin()->getArgDir(to->getArg(name) ? to->getArg(name)->index() : -1) ==
-                    thPlugin::ARG_OUT)
+                const int dir = to != io && to->plugin() ?
+                    to->plugin()->getArgDir(to->getArg(name) ? to->getArg(name)->index() : -1) :
+                    -1;
+
+                /* The plugin's live state, where a voice's struct has its own. */
+                if (dir == thPlugin::ARG_STATE)
+                {
+                    error = n->name() + "." + a->name() + " reads " + to->name() + "." + name +
+                            ", its state, which isn't compiled";
+                    return false;
+                }
+                if (dir == thPlugin::ARG_OUT)
                 {
                     if (!place(to))
                         return false;
@@ -411,6 +423,19 @@ struct Compiler
         {
             error = n->name() + " is " + spelled(n) + ", which has no kernel yet";
             return false;
+        }
+
+        /* The kernel's state starts at zero, not at what the patch wrote. */
+        if (spelled(n) == "filt::allpass" || spelled(n) == "filt::svf")
+        {
+            thArg *last = n->getArg("last");
+
+            if (last && !(last->type() == thArg::ARG_VALUE && last->len() <= 1 &&
+                          (!last->len() || (*last)[0] == 0)))
+            {
+                error = n->name() + ".last is a starting state, which isn't compiled yet";
+                return false;
+            }
         }
 
         /* thkAd's tick, which a voice compiles to, does not loop; the
@@ -526,6 +551,9 @@ struct Compiler
         else if (p == "osc/noise")
             s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ");\n";
+        else if (p == "filt/allpass")
+            s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
+              << ", " << args(0) << ");\n";
         else if (p == "filt/svf")
             s << "        float " << var(n, "out_band") << ", " << var(n, "out_high") << ";\n"
               << "        const float " << var(n, "out_low") << " = " << self << ".tick("
@@ -568,6 +596,8 @@ struct Compiler
                 s << "        const float " << var(n, "cycle") << " = 0;\n"
                   << "        (void)" << var(n, "cycle") << ";\n";
         }
+        else if (p == "mixer/fade")
+            s << "        const float " << out << " = thkFade(" << args(0) << ");\n";
         else if (p == "mixer/pan")
             s << "        const float " << var(n, "out0") << " = " << v[0].text << " * "
               << var(n, "ctl") << ".left;\n"
