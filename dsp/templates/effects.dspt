@@ -4,15 +4,22 @@
 # and a right, out0 and out1; a mono voice gives both the same signal.
 #
 #   use "effects";
+#   node chime osc::simple { freq = freq->out * 4; waveform = 0; };
+#   node glint osc::simple { freq = freq->out * 11; waveform = 0; };
+#   node env env::adsr { a = 1 ms; d = 600 ms; s = 0; r = 150 ms; ... };
+#   node amp mixer::mul { in0 = chime->out + glint->out * 0.2;
+#                         in1 = env->out * 0.45; };
 #   node wide chorus { in0 = amp->out; in1 = amp->out; };
 #   node ionode { channels = 2; ...; out0 = wide->out0; out1 = wide->out1;
-#                 play = amp->play; };
+#                 play = env->play; };
 #
-# The others are used the same way, their knobs set for the sound:
+# The others are used the same way, their knobs set for the sound: an
+# ensemble on a plucked square, a vibraphone's tremolo on a struck sine,
+# a fast rotating speaker on a plucked triangle:
 #
 #   node wide ensemble { in0 = amp->out; in1 = amp->out; };
 #   node trem tremolo { in0 = amp->out; in1 = amp->out;
-#                       tremoloRateHz = 6; tremoloDepth = 0.6; };
+#                       tremoloRateHz = 5; tremoloDepth = 0.6; };
 #   node spin rotary { in0 = amp->out; in1 = amp->out; rotarySpeed = 1; };
 #
 # In a voice each note is played through its own. In an effect graph,

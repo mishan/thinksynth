@@ -11,15 +11,16 @@
 #
 # Velocity reaches both: how far the filter opens, and the amplifier's
 # peak and sustain. A unison stack is two sides, each its own filter and
-# amplifier, the knobs shared:
+# amplifier, the knobs shared -- here a short pulse stab an octave up:
 #
-#   node stack unison { pitch = freq->out; wave = 1; detuneCents = 18; };
+#   node stack unison { pitch = freq->out * 2; wave = 1; detuneCents = 14; };
+#   node fenv env::adsr { a = 0; d = 180 ms; s = 0; r = 50 ms; ... };
 #   node left vcf { input = stack->out0; env = fenv->out;
 #                   velocity = ionode->velocity; };
 #   node right vcf { input = stack->out1; env = fenv->out;
 #                    velocity = ionode->velocity; };
-#   node ampl vca { input = left->out; ...; };
-#   node ampr vca { input = right->out; ...; };
+#   node ampl vca { input = left->out; ...; d = 300 ms; s = 0; r = 120 ms; };
+#   node ampr vca { input = right->out; ...; d = 300 ms; s = 0; r = 120 ms; };
 #   node ionode { channels = 2; ...; out0 = ampl->out; out1 = ampr->out;
 #                 play = ampl->play; };
 
