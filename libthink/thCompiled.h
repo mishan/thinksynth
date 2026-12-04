@@ -78,6 +78,21 @@ struct THINK_API thCompiledGlide
     const float *prepare (float x, float ms, float rate, unsigned int n, bool inLoop);
 };
 
+/* An effect's osc::noise nodes, of numbers alone, run on their nodes for
+   the compiled graph to read. Each seeds itself from the synth's stream
+   the window it first runs, so they run in the order the tree runs them,
+   which bind() works out: false unless `names' are every noise node the
+   tree runs. render() runs them for `n' samples and points
+   `windows[slot]' at what the node named names[slot] wrote. */
+struct THINK_API thCompiledNoise
+{
+    struct Node { int node, out, slot; };
+    std::vector<Node> nodes;
+
+    bool bind (thSynthTree &tree, const std::vector<std::string> &names);
+    void render (thSynthTree &tree, unsigned int n, const float **windows) const;
+};
+
 typedef thCompiled *(*thCompiledMake) (void);
 
 /* What makes the compiled graph for `fingerprint', replacing any before

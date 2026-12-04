@@ -65,7 +65,8 @@
  * With --engine, thvName comes with thvNameEngine, what a tree runs in
  * its nodes' place (libthink/thCompiled.h), and a graph it couldn't run
  * as the engine does -- a knob's glide, but for an effect's svf or fade a
- * knob feeds directly, the synth's noise -- is refused.
+ * knob feeds directly, and the synth's noise, but an audio effect's with
+ * numbers for its color and amp -- is refused.
  */
 
 #include <algorithm>
@@ -140,6 +141,10 @@ static const Kernel KERNELS[] = {
     { "math/max", {}, NULL, false, { "in0", "in1" }, true, NULL },
     { "math/min", {}, NULL, false, { "in0", "in1" }, true, NULL },
     { "math/abs", {}, NULL, false, { "in" }, true, NULL },
+    { "misc/drift", {}, NULL, false, { "rate", "depth", "center", "seed" }, false, "thkDrift" },
+    { "misc/slew", { "time" }, "thkSlew::ctl", false, { "in" }, false, "thkSlew" },
+    { "delay/chorus", {}, NULL, false,
+      { "in", "rate", "depth", "delay", "mix", "taps", "phase", "feedback" }, false, "thkChorus" },
     { "misc/latch", {}, NULL, false, { "in", "latch" }, false, "thkLatch" },
     { "misc/scan", {}, NULL, false, {}, true, NULL },
     { "delay/allpass", {}, NULL, false, { "in", "delay", "gain" }, false, "thkAllpass" },
@@ -201,6 +206,7 @@ struct Compiler
     std::set<thNode *> fixedEchoes;         /* on a loop: ring sized at bind */
     using OutputPort = std::pair<int, string>;
     std::set<OutputPort> carries;           /* ordered, for the same header */
+    std::map<thNode *, int> noiseSlots;     /* an effect's noise: Knobs::noise[slot] */
     bool engine = false;
     /* An effect's input a knob feeds directly, glided by the engine's
        thCompiledGlide `field', toward `target', the knob as read. */
@@ -635,17 +641,21 @@ struct Compiler
         }
 
         /* The kernel's state starts at zero, not at what the patch wrote. */
-        if (spelled(n) == "filt::allpass" || spelled(n) == "filt::svf")
-        {
-            thArg *last = n->getArg("last");
-
-            if (last && !(last->type() == thArg::ARG_VALUE && last->len() <= 1 &&
-                          (!last->len() || (*last)[0] == 0)))
+        if (spelled(n) == "filt::allpass" || spelled(n) == "filt::svf" ||
+            spelled(n) == "misc::slew" || spelled(n) == "misc::drift" ||
+            spelled(n) == "delay::chorus")
+            for (const char *name : { "last", "state", "buffer" })
             {
-                error = n->name() + ".last is a starting state, which isn't compiled yet";
-                return false;
+                thArg *a = n->getArg(name);
+
+                if (a && !(a->type() == thArg::ARG_VALUE && a->len() <= 1 &&
+                           (!a->len() || (*a)[0] == 0)))
+                {
+                    error = n->name() + "." + name + " is a starting state, which isn't "
+                            "compiled yet";
+                    return false;
+                }
             }
-        }
 
         /* thkAd's tick, which a voice compiles to, does not loop; the
            plugin's tickLoop is a sample at a time. */
@@ -785,10 +795,14 @@ struct Compiler
               << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ", " << args(0) << ", " << var(n, "sync") << ", " << var(n, "edge")
               << ");\n";
+        else if (noiseSlots.count(n))
+            s << "        const float " << out << " = k.noise[" << noiseSlots.at(n)
+              << "] ? k.noise[" << noiseSlots.at(n) << "][i] : " << self << ".tick("
+              << var(n, "ctl") << ");\n";
         else if (p == "osc/noise")
             s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ");\n";
-        else if (p == "filt/allpass")
+        else if (p == "filt/allpass" || p == "misc/slew")
             s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ", " << args(0) << ");\n";
         else if (p == "filt/svf")
@@ -875,6 +889,12 @@ struct Compiler
               << "_line.data(), " << size << ", " << v[0].text << ", " << args(2)
               << ", runRate);\n";
         }
+        else if (p == "delay/chorus")
+            s << "        const float " << out << " = " << self << ".tick(" << self
+              << "_line, " << args(0) << ", boundRate);\n";
+        else if (p == "misc/drift")
+            s << "        const float " << out << " = " << self << ".tick(" << args(0)
+              << ", runRate, pieceSeed);\n";
         else if (p == "misc/latch")
             s << "        const float " << out << " = " << self << ".tick(" << args(0) << ");\n";
         else if (p == "filt/eq")
@@ -998,6 +1018,13 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
     {
         const string p = Compiler::kernelFor(n)->plugin;
 
+        if (p == "delay/chorus")
+        {
+            const string line = "n" + std::to_string(c.order[n]) + "_line";
+            prime << "        " << line << ".reserve(boundRate / 2 + 3);\n";
+            lines << "        e->v." << line << ".reserve(v." << line << ".capacity());\n";
+            continue;
+        }
         if ((p != "delay/echo" && p != "delay/allpass") || c.fixedEchoes.count(n))
             continue;
 
@@ -1032,6 +1059,8 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "    int note = -1, velocity = -1, trigger = -1, aux[4] = { -1, -1, -1, -1 };\n"
       << "    int outs[" << outs << "] = {};\n    bool writes[" << outs << "] = {};\n"
       << "    int play = -1;\n";
+    if (!c.noiseSlots.empty())
+        s << "    thCompiledNoise noise;\n";
     for (const auto &g : c.glides)
         s << "    thCompiledGlide " << g.field << ";\n";
     if (c.effect)
@@ -1047,6 +1076,14 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "channels != " << (c.effect ? c.width : 0)
       << ")\n            return false;\n"
       << "        v.bind(s->getSampleRate());\n";
+    if (!c.noiseSlots.empty())
+    {
+        s << "        if (!noise.bind(tree, {";
+        for (thNode *n : c.placed)
+            if (c.noiseSlots.count(n))
+                s << "\"" << n->name() << "\", ";
+        s << "})) return false;\n";
+    }
     if (c.scanned)
         s << "        v.raster(s->rasterWidth(), s->rasterHeight());\n";
     s << "        note = io->getArg(\"note\")->index();\n"
@@ -1092,12 +1129,22 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "        knobsOf(tree);\n        v.prime(k);\n        return true;\n    }\n\n"
       << "    void reset (void) override\n    {\n";
     /* A recycled voice starts at its declared seed. An effect's clearState
-       zeros ARG_STATE, but its feedback history lives in ARG_OUT. */
+       zeros ARG_STATE, but its feedback history lives in ARG_OUT, and it
+       zeros a chorus's line where it is, at the length it had grown to. */
     if (c.effect)
         for (const auto &port : c.carries)
             s << "        const float " << Compiler::carry(port) << " = v."
               << Compiler::carry(port) << ";\n";
+    if (c.effect)
+        for (thNode *n : c.placed)
+            if (string(Compiler::kernelFor(n)->plugin) == "delay/chorus")
+                s << "        const auto len" << c.order[n] << " = v.n" << c.order[n]
+                  << "_line.size();\n";
     s << "        v.start(0, 0);\n";
+    if (c.effect)
+        for (thNode *n : c.placed)
+            if (string(Compiler::kernelFor(n)->plugin) == "delay/chorus")
+                s << "        v.n" << c.order[n] << "_line.resize(len" << c.order[n] << ");\n";
     if (c.effect)
         for (const auto &port : c.carries)
             s << "        v." << Compiler::carry(port) << " = "
@@ -1125,6 +1172,14 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "        v.aux2 = aux[2] >= 0 ? (*io->getArg(aux[2]))[0] : 0;\n"
       << "        v.aux3 = aux[3] >= 0 ? (*io->getArg(aux[3]))[0] : 0;\n"
       << "        knobsOf(tree);\n";
+    if (!c.noiseSlots.empty())
+        s << "        noise.render(tree, n, k.noise);\n";
+    for (thNode *n : c.placed)
+        if (Compiler::stateType(n) == "thkDrift")
+        {
+            s << "        v.pieceSeed = tree.seed();\n";
+            break;
+        }
     for (const auto &g : c.glides)
         s << "        k." << g.field << " = " << g.field << ".prepare(" << g.target << ", "
           << Compiler::literal(g.ms) << ", v.runRate, n, " << (g.loop ? "true" : "false")
@@ -1224,14 +1279,22 @@ main (int argc, char **argv)
     }
 
     /* What the engine does that a graph compiled for it can't: draw from
-       the synth's noise, and glide an arg a knob moves, but for an effect's
-       svf and fade a knob feeds directly. */
+       the synth's noise, but for an audio effect's noise of numbers alone,
+       which the engine's own node draws a window of before the graph runs
+       (thCompiledNoise); and glide an arg a knob moves, but for an
+       effect's svf and fade a knob feeds directly. */
     for (thNode *n : c.placed)
         if (engine && !strcmp(Compiler::kernelFor(n)->plugin, "osc/noise"))
         {
-            fprintf(stderr, "%s: %s is an osc::noise, which a compiled graph can't draw from "
-                    "the synth's stream\n", argv[at], n->name().c_str());
-            return 1;
+            if (!c.effect || c.scanned || n->getArg("color")->type() != thArg::ARG_VALUE ||
+                n->getArg("amp")->type() != thArg::ARG_VALUE)
+            {
+                fprintf(stderr, "%s: %s is an osc::noise, which a compiled graph can't draw from "
+                        "the synth's stream but in an audio effect, with numbers for its "
+                        "color and amp\n", argv[at], n->name().c_str());
+                return 1;
+            }
+            c.noiseSlots.emplace(n, c.noiseSlots.size());
         }
         else
             for (const thNode::Smooth &sm : n->smoothing())
@@ -1355,6 +1418,9 @@ main (int argc, char **argv)
            "    static constexpr int RUN = 64;    /* an envelope's samples a run() */\n"
            "    static constexpr int channels = %zu;\n\n"
            "    struct Knobs\n    {\n", name.c_str(), rate, outs.size());
+    if (!c.noiseSlots.empty())
+        printf("        const float *noise[%zu] = {};    /* the engine's, or the voice's own */\n",
+               c.noiseSlots.size());
     for (const auto &g : c.glides)
         printf("        const float *%s = NULL;    /* the engine's glide */\n",
                g.field.c_str());
@@ -1389,6 +1455,8 @@ main (int argc, char **argv)
     printf("        } };\n    };\n\n"
            "    float note = 0, velocity = 0, trigger = 0;\n"
            "    float aux0 = 0, aux1 = 0, aux2 = 0, aux3 = 0;\n");
+    if (headers.count("misc/drift"))
+        printf("    uint32_t pieceSeed = 0;\n");
     for (thNode *n : c.placed)
         if (!Compiler::stateType(n).empty())
         {
@@ -1459,9 +1527,11 @@ main (int argc, char **argv)
     /* start() keeps the raster, and the memory of its tables and its
        delays' lines: a note-on that allocates isn't one a firmware can
        take. render() fills a table before reading it, and a line is
-       zeroed here as a new voice's is. */
+       zeroed here as a new voice's is: a chorus's emptied, since it grows
+       its own from nothing as the plugin's does. */
     string keep, restore;
     std::vector<string> kept;
+    std::set<string> chorusLines;
 
     if (c.scanned)
     {
@@ -1472,12 +1542,19 @@ main (int argc, char **argv)
     }
     for (thNode *n : c.placed)
         if (!strncmp(Compiler::kernelFor(n)->plugin, "delay/", 6))
-            kept.push_back("n" + std::to_string(c.order[n]) + "_line");
+        {
+            const string line = "n" + std::to_string(c.order[n]) + "_line";
+            kept.push_back(line);
+            if (string(Compiler::kernelFor(n)->plugin) == "delay/chorus")
+                chorusLines.insert(line);
+        }
     for (const string &v : kept)
     {
         keep += "        std::vector<float> keep_" + v + " = std::move(" + v + ");\n";
         restore += "        " + v + " = std::move(keep_" + v + ");\n";
-        if (v.compare(0, 4, "tab_"))
+        if (chorusLines.count(v))
+            restore += "        " + v + ".clear();\n";
+        else if (v.compare(0, 4, "tab_"))
             restore += "        std::fill(" + v + ".begin(), " + v + ".end(), 0.0f);\n";
     }
 
@@ -1495,6 +1572,8 @@ main (int argc, char **argv)
     for (thNode *n : c.placed)
         if (Compiler::stateType(n) == "thkNoise")
             printf("        n%d.seed(seed * 2654435761u + %du);\n", c.order[n], c.order[n] + 1);
+    if (headers.count("misc/drift"))
+        printf("        pieceSeed = seed;\n");
     printf("        (void)seed;\n    }\n\n"
            "    void release () { trigger = 0; }\n\n");
     /* An effect's signal in, a buffer a channel, read as out is written. */

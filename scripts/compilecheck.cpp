@@ -72,6 +72,7 @@
 #include "thvFeedbackDispersion.h"
 #include "thvFeedbackPorts.h"
 #include "thvSpring.h"
+#include "thvCassette.h"
 #include "../esp32/box/main/pool.h"
 
 #define WINDOW 128
@@ -650,11 +651,13 @@ checkFeedbackEcho (void)
 }
 
 /* A stereo audio effect against the engine's at `rate', at its knobs'
-   defaults: four windows of zeros, every third one negative, then 124 of
-   two inputs that cover -1 to 1. */
+   defaults but `silent' at 0, a knob for noise, which a voice draws from
+   a stream of its own: four windows of zeros, every third one negative,
+   then 124 of two inputs that cover -1 to 1. */
 template <class V>
 static void
-checkAudioEffect (const std::string &file, const std::string &plugins, int rate = V::rate)
+checkAudioEffect (const std::string &file, const std::string &plugins, int rate = V::rate,
+                  const char *silent = NULL)
 {
     thSynth synth(plugins, WINDOW, rate);
     thSynthTree *tree = synth.parseTree(file);
@@ -670,6 +673,11 @@ checkAudioEffect (const std::string &file, const std::string &plugins, int rate 
     V voice;
     typename V::Knobs knobs;
 
+    if (silent != NULL)
+    {
+        knobs.set(silent, 0);
+        effect.getArg(silent)->setValue(0);
+    }
     voice.bind(rate);
     for (int w = 0; w < 128; w++)
     {
@@ -712,6 +720,7 @@ main (int argc, char **argv)
     const std::string dsp = argc > 3 ? argv[3] : "dsp/";
 
     checkAudioEffect<thvAmp>(dsp + "/fx/amp.dsp", plugins);
+    checkAudioEffect<thvCassette>(dsp + "/fx/cassette.dsp", plugins, 48000, "hiss");
     checkAudioEffect<thvFilter>(dsp + "/fx/filter.dsp", plugins);
     checkAudioEffect<thvSignalFade>(dsp + "/../scripts/compiled/signalfade.dsp", plugins);
     checkAudioEffect<thvAllpass>(dsp + "/../scripts/compiled/allpass.dsp", plugins, 48000);

@@ -327,23 +327,39 @@ feedbackPlayback (const string &plugins, const string &dir, const string &effect
     return "";
 }
 
-/* dsp/fx/spring.dsp the master effect at `rate' for 400 windows of a
-   signal with silent stretches, -0 among their zeros, all five knobs
-   moved again before their glides arrive but held from 200 to 250 while
-   it sounds, a stop at 120 and 300, and the effect replaced at 250. With
-   `extremes', the knobs on the svfs and the fade also go infinite, NaN,
-   and from -3e38 to 3e38, a step whose glide overflows on the loop. Into
-   `samples', both sides interleaved. */
+/* Five of an effect's knobs and the ends each is moved between. */
+struct EffectKnobs
+{
+    const char *file;
+    const char *name[5];
+    float hi[5], lo[5];
+};
+
+/* Ends a glide arrives at, which not every pair does in float, so the
+   svfs go back to their coefficients worked out once a window. */
+static const EffectKnobs SPRING = { "fx/spring.dsp", { "tone", "low", "mix", "chirp", "decay" },
+                                    { 8000, 500, 0.9f, 1800, 0.95f },
+                                    { 1900, 60, 0.1f, 150, 0.2f } };
+/* Age and Wow move together, so the wow's line grows by far after a stop
+   has left it short; and the hiss sounds throughout. */
+static const EffectKnobs CASSETTE = { "fx/cassette.dsp",
+                                      { "age", "flutterrate", "wow", "hiss", "tone" },
+                                      { 1, 11, 585, 0.15f, 15000 },
+                                      { 0.1f, 2, 20, 0.01f, 1700 } };
+
+/* An effect the master effect at `rate' for 400 windows of a signal with
+   silent stretches, -0 among their zeros, its five `knobs' moved again
+   before their glides arrive but held from 200 to 250 while it sounds, a
+   new piece seed at 180, a stop at 120 and 300, and the effect replaced
+   at 250. With `extremes', Spring's knobs on the svfs and the fade also go
+   infinite, NaN, and from -3e38 to 3e38, a step whose glide overflows on
+   the loop. Into `samples', both sides interleaved. */
 static string
-springPlayback (const string &plugins, const string &path, int rate, bool compiled,
-                bool extremes, std::vector<float> &samples)
+effectPlayback (const string &plugins, const string &dsp, const EffectKnobs &knobs, int rate,
+                bool compiled, bool extremes, std::vector<float> &samples)
 {
     const int frames = 128, windows = 400;
     thSynth synth(plugins, frames, rate);
-    const char *const knobs[] = { "tone", "low", "mix", "chirp", "decay" };
-    /* Ends a glide arrives at, which not every pair does in float, so the
-       svfs go back to their coefficients worked out once a window. */
-    const float hi[] = { 8000, 500, 0.9f, 1800, 0.95f }, lo[] = { 1900, 60, 0.1f, 150, 0.2f };
     const auto other = thSynthTree::windowsRun(!compiled);
     const auto selected = thSynthTree::windowsRun(compiled);
     float peak = 0;
@@ -352,17 +368,20 @@ springPlayback (const string &plugins, const string &path, int rate, bool compil
     {
         if (w == 0 || w == 250)
         {
-            thSynthTree *tree = synth.loadMasterEffect(path);
+            thSynthTree *tree = synth.loadMasterEffect(dsp + knobs.file);
 
             if (!tree || tree->compiled() != compiled)
-                return "Spring did not select the expected backend";
+                return "it did not select the expected backend";
         }
 
         thChanEffect *fx = synth.getMasterEffect();
 
         if ((w < 200 || w >= 250) && (w % 7 == 0 || w % 11 == 3))
             for (int k = 0; k < 5; k++)
-                fx->getArg(knobs[k])->setValue((w / 7 + k) & 1 ? hi[k] : lo[k]);
+                fx->getArg(knobs.name[k])->setValue((w / 7 + k) & 1 ? knobs.hi[k]
+                                                                    : knobs.lo[k]);
+        if (w == 0 || w == 180)
+            synth.setSeed(w ? 925 : 391);
         if (extremes && (w == 30 || w == 31 || w == 140))
         {
             fx->getArg("tone")->setValue(w == 31 ? 1e38f : INFINITY);
@@ -531,7 +550,8 @@ main (int argc, char **argv)
                              { "signalfade.dsp", 48000, {}, {} },
                              { "feedbackports.dsp", 48000, {}, {} },
                              { "feedbackdispersion.dsp", 44100, {}, {} },
-                             { "feedbackdispersion.dsp", 48000, {}, {} } };
+                             { "feedbackdispersion.dsp", 48000, {}, {} },
+                             { "feedbacknoise.dsp", 48000, {}, {} } };
 
     for (auto &c : cases)
         c.error = feedbackPlayback(plugins, compiled, c.effect, c.rate, false, c.reference);
@@ -560,37 +580,39 @@ main (int argc, char **argv)
                g.prepare(1, TH_SMOOTH_MS, 48000, 8, false) ? "it glided" : "");
     }
 
-    struct SpringCase
+    struct EffectCase
     {
+        const EffectKnobs &knobs;
         int rate;
         bool extremes;
         std::vector<float> reference;
         string error;
     };
-    SpringCase springs[] = { { 44100, false, {}, {} }, { 48000, false, {}, {} },
-                             { 44100, true, {}, {} }, { 48000, true, {}, {} } };
+    EffectCase effects[] = { { SPRING, 44100, false, {}, {} }, { SPRING, 48000, false, {}, {} },
+                             { SPRING, 44100, true, {}, {} }, { SPRING, 48000, true, {}, {} },
+                             { CASSETTE, 44100, false, {}, {} },
+                             { CASSETTE, 48000, false, {}, {} } };
 
-    for (auto &c : springs)
-        c.error = springPlayback(plugins, dsp + "fx/spring.dsp", c.rate, false, c.extremes,
-                                 c.reference);
+    for (auto &c : effects)
+        c.error = effectPlayback(plugins, dsp, c.knobs, c.rate, false, c.extremes, c.reference);
     thCompiledInstall();
     thRandomInstall();
 
-    for (auto &c : springs)
+    for (auto &c : effects)
     {
         std::vector<float> out;
 
         if (c.error.empty())
-            c.error = springPlayback(plugins, dsp + "fx/spring.dsp", c.rate, true, c.extremes,
-                                     out);
+            c.error = effectPlayback(plugins, dsp, c.knobs, c.rate, true, c.extremes, out);
         if (c.error.empty() && out.size() != c.reference.size())
             c.error = "render lengths differ";
         for (size_t k = 0; c.error.empty() && k < out.size(); k++)
             if (memcmp(&out[k], &c.reference[k], sizeof(float)))
                 c.error = "first difference at output sample " + std::to_string(k);
-        report("fx/spring.dsp at " + std::to_string(c.rate) + " Hz with its five knobs moving" +
+        report(string(c.knobs.file) + " at " + std::to_string(c.rate) +
+               " Hz with five knobs moving" +
                (c.extremes ? " and its glided ones past float's range" : "") +
-               ", silences, stops and a replacement", c.error);
+               ", a new seed, silences, stops and a replacement", c.error);
     }
 
     for (size_t i = 0; i < sounded.size(); i++)

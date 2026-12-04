@@ -20,6 +20,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 
 #include "think.h"
 #include "thCompiled.h"
@@ -89,4 +90,63 @@ bool thCompiledWrites (thSynthTree &tree, const std::string &name)
     return a != NULL && a->type() == thArg::ARG_VALUE && node != tree.IONode() &&
            node->plugin() != NULL &&
            node->plugin()->getArgDir(a->index()) == thPlugin::ARG_OUT;
+}
+
+bool thCompiledNoise::bind (thSynthTree &tree, const std::vector<std::string> &names)
+{
+    std::map<thNode *, int> slots;
+
+    for (const std::string &name : names)
+    {
+        thNode *node = tree.findNode(name);
+
+        if (node == NULL || node->plugin() == NULL || node->getArg("out") == NULL)
+            return false;
+        slots.emplace(node, (int)slots.size());
+    }
+    if (slots.empty())
+        return false;
+
+    const thPlugin *noise = slots.begin()->first->plugin();
+    std::set<thNode *> seen;
+
+    nodes.clear();
+    /* As process() runs them: each node after its children, in their
+       order, and a loop after what it reads from outside, member by
+       member (runLoop), wherever the walk enters it. */
+    const auto walk = [&](const auto &self, thNode *node) -> bool {
+        if (node == NULL || !seen.insert(node).second)
+            return true;
+
+        const auto *loop = tree.feedbackComponent(node);
+
+        if (loop != NULL)
+            seen.insert(loop->begin(), loop->end());
+        for (thNode *member : loop != NULL ? *loop : std::vector<thNode *>{ node })
+            for (thNode *child : member->children())
+                if (!self(self, child))
+                    return false;
+        if (node->plugin() == noise)
+        {
+            const auto slot = slots.find(node);
+
+            if (slot == slots.end())
+                return false;
+            nodes.push_back({ node->id(), node->getArg("out")->index(), slot->second });
+        }
+        return true;
+    };
+
+    return walk(walk, tree.IONode()) && nodes.size() == names.size();
+}
+
+void thCompiledNoise::render (thSynthTree &tree, unsigned int n, const float **windows) const
+{
+    for (const Node &at : nodes)
+    {
+        thNode *node = tree.nodeAt(at.node);
+
+        node->plugin()->fire(node, &tree, n, tree.synth()->getSampleRate());
+        windows[at.slot] = node->getArg(at.out)->values();
+    }
 }
