@@ -64,6 +64,7 @@
 #include "thvFilter.h"
 #include "thvSignalFade.h"
 #include "thvAllpass.h"
+#include "thvSvfZero.h"
 #include "../esp32/box/main/pool.h"
 
 #define WINDOW 128
@@ -529,8 +530,9 @@ checkNoise (const std::string &file, const std::string &plugins)
     }
 }
 
-/* A stereo audio effect against the engine's at `rate', 128 windows of
-   two inputs that cover -1 to 1, at its knobs' defaults. */
+/* A stereo audio effect against the engine's at `rate', at its knobs'
+   defaults: four windows of zeros, every third one negative, then 124 of
+   two inputs that cover -1 to 1. */
 template <class V>
 static void
 checkAudioEffect (const std::string &file, const std::string &plugins, int rate = V::rate)
@@ -557,6 +559,7 @@ checkAudioEffect (const std::string &file, const std::string &plugins, int rate 
         for (int i = 0; i < WINDOW; i++)
             for (int ch = 0; ch < 2; ch++)
                 reference[2 * i + ch] = input[ch][i] =
+                    w < 4 ? (i % 3 == 1 ? -0.f : 0.f) :
                     ((w * WINDOW + i) * (ch ? 17 : 13) % 67 - 32) / 32.f;
 
         const float *in[] = { input[0], input[1] };
@@ -593,6 +596,7 @@ main (int argc, char **argv)
     checkAudioEffect<thvFilter>(dsp + "/fx/filter.dsp", plugins);
     checkAudioEffect<thvSignalFade>(dsp + "/../scripts/compiled/signalfade.dsp", plugins);
     checkAudioEffect<thvAllpass>(dsp + "/../scripts/compiled/allpass.dsp", plugins, 48000);
+    checkAudioEffect<thvSvfZero>(dsp + "/../scripts/compiled/svfzero.dsp", plugins);
     check<thvDxbell>("dsp/dxbell.dsp, held then let go, to its end", dsp + "/dxbell.dsp",
                      plugins, 300, 1300, true);
     check<thvGrab>("dsp/grab.dsp, its gated envelope released", dsp + "/grab.dsp",

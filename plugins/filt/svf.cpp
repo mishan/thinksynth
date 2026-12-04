@@ -190,7 +190,8 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     in_arg->getBuffer(in, windowlen);
 
     /* Silence in and none left ringing is silence out, with no
-       coefficients to work out. */
+       coefficients to work out. The high output is the input, a -0 too,
+       as tick() writes it, so a window's length never changes a bit. */
     bool quiet = f.ic1 == 0 && f.ic2 == 0;
 
     for (unsigned int i = 0; quiet && i < windowlen; i++)
@@ -199,7 +200,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     {
         memset(out_low, 0, windowlen * sizeof(float));
         memset(out_band, 0, windowlen * sizeof(float));
-        memset(out_high, 0, windowlen * sizeof(float));
+        memcpy(out_high, in, windowlen * sizeof(float));
         return 0;
     }
 
