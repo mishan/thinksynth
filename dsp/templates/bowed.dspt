@@ -73,6 +73,12 @@ template bowed {
     @maker = 0;
     @maker.description = "Which instrument of the member, filt::body's maker: 0 the table's";
 
+    @decay = 1 s;
+    @decay.widget = 1;
+    @decay.min = 100 ms;
+    @decay.max = 10 s;
+    @decay.label = "Decay";
+
     node arm bowing {
         pitch = @pitch;
         trigger = @trigger;
@@ -88,7 +94,11 @@ template bowed {
         position = arm->position;
         noise = arm->noise;
         finger = arm->finger;
+        decay = free->out;
     };
+    # Once the bow is off, the string rings for Decay; under it, the
+    # bow's own loss.
+    node free math::mul { in0 = @decay; in1 = 1 - clamp(arm->contact * 1000, 0, 1); };
     node body filt::body {
         in = string->out;
         member = @member;
@@ -96,7 +106,11 @@ template bowed {
         radiation = 1;
         maker = @maker;
     };
-    node ring ring { trigger = @trigger; };
+    # The voice lasts while the string rings, half of Decay, or longer
+    # for a long Release.
+    node ringFade math::mul { in0 = @decay; in1 = 1 / 6; };
+    node fade math::max { in0 = @release; in1 = ringFade->out; };
+    node ring ring { trigger = @trigger; release = fade->out; };
     node mix math::mul {
         in0 = body->out;
         in1 = @level * @gain * ring->out;

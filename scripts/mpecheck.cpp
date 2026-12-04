@@ -27,8 +27,8 @@
  * the line, played two ways a row, for what each controller does to them,
  * and slurred, for what the bow arm does at a new note on the same bow; a
  * section of them (NAME_section.dsp) for its players against each other
- * and against NAME.dsp beside it; and their pizzicato (NAME_pizz.dsp)
- * for its pluck and its ring.
+ * and against NAME.dsp beside it; each let go, for its ring; and their
+ * pizzicato (NAME_pizz.dsp) for its pluck and its ring.
  *
  *     scripts/mpecheck -p build/plugins/ dsp/violin.dsp dsp/cello.dsp
  */
@@ -366,6 +366,79 @@ take (const string &plugins, const string &patch, int note, int velocity,
             got.left.push_back(out[k]);
             got.right.push_back(out[window + k]);
         }
+    }
+
+    return true;
+}
+
+/* A bowed patch's note on at `note' held for RELEASED_HELD_MS and let
+   go, at `rate': both sides' RMS over each of `spans', from and to in
+   seconds. */
+static const int RELEASED_HELD_MS = 1000;
+static const int RELEASED_MS = 4000;
+
+static bool
+released (const string &plugins, const string &patch, int note, int rate,
+          const std::vector< std::pair<double, double> > &spans,
+          std::vector<double> &rms, std::vector<double> &band)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, rate);
+    gthMidiPlay midi(&synth);
+
+    if (!synth.loadTree(patch, 0, 100))
+        return false;
+
+    const int window = synth.getWindowlen();
+    std::vector<double> sum(spans.size()), bandSum(spans.size()), n(spans.size());
+    long at = 0;
+
+    /* Two one-pole high-passes at half the note, so a tail of rumble or
+       DC is not taken for the string ringing. */
+    const double cornerHz = 440 * pow(2.0, (note - 69) / 12.0) / 2;
+    const double a = 1 / (1 + 2 * M_PI * cornerHz / rate);
+    double x[2][2] = {}, y[2][2] = {};
+
+    midi.play(0x90, note, 0x50);
+    for (int w = 0; w < (long)rate * RELEASED_MS / 1000 / window; w++)
+    {
+        if (w == (long)rate * RELEASED_HELD_MS / 1000 / window)
+            midi.play(0x80, note, 0);
+        synth.process();
+
+        const float *out = synth.getOutput();
+
+        for (int k = 0; k < window; k++, at++)
+        {
+            double hp[2];
+
+            for (int c = 0; c < 2; c++)
+            {
+                double v = out[c * window + k];
+
+                for (int st = 0; st < 2; st++)
+                {
+                    y[c][st] = a * (y[c][st] + v - x[c][st]);
+                    x[c][st] = v;
+                    v = y[c][st];
+                }
+                hp[c] = v;
+            }
+            for (size_t s = 0; s < spans.size(); s++)
+                if (at >= spans[s].first * rate && at < spans[s].second * rate)
+                {
+                    sum[s] += (double)out[k] * out[k] +
+                              (double)out[window + k] * out[window + k];
+                    bandSum[s] += hp[0] * hp[0] + hp[1] * hp[1];
+                    n[s]++;
+                }
+        }
+    }
+    rms.clear();
+    band.clear();
+    for (size_t s = 0; s < spans.size(); s++)
+    {
+        rms.push_back(n[s] ? sqrt(sum[s] / n[s]) : 0);
+        band.push_back(n[s] ? sqrt(bandSum[s] / n[s]) : 0);
     }
 
     return true;
@@ -842,6 +915,30 @@ main (int argc, char *argv[])
                        row.name, ra, rb);
                 failed++;
             }
+        }
+
+        /* The bow lifts off at the key and the string rings on, as a
+           real one does: 20 dB (a bass) to 52 dB (a violin played loud)
+           under its held level 0.2 to 0.5 s after the bow, in its own
+           band. A bow stopped on the string leaves it over 70 dB down. */
+        for (int rate : { 44100, 48000, 96000 })
+        {
+            const string at = " at " + std::to_string(rate) + " Hz";
+            std::vector<double> rms, band;
+
+            if (!released(plugins, patch, note, rate,
+                          { { 0.5, 1.0 }, { 1.2, 1.5 }, { 3.5, 4.0 } }, rms, band))
+            {
+                report(name, "a released note plays", false, "it did not load" + at);
+                continue;
+            }
+
+            const double ring = 20 * log10(band[1] / band[0] + 1e-30);
+
+            report(name, "a released note rings on, under 60 dB down at 200 to 500 ms",
+                   band[0] > 0 && ring > -60, std::to_string(ring) + " dB" + at);
+            report(name, "...and its voice has ended 2.5 s after the key",
+                   rms[2] == 0, "RMS " + std::to_string(rms[2]) + at);
         }
 
         /* A slur up a whole tone, on the one arm a solo patch has. */

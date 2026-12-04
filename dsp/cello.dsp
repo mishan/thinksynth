@@ -30,6 +30,7 @@ use "bowed";
     @Pressure = -1;
     @Expression = -1;
     @ModWheel = -1;
+    @decay = 1500 ms;
 
     @slide = 0;
     @slide.widget = 1;

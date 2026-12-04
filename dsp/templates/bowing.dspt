@@ -14,7 +14,7 @@
 # when they first move (docs/DSP_FORMAT.md, "The io node").
 
 template bowing {
-    description "A player's bow arm: the bow's speed from expression, else the mod wheel, else the key's velocity; its force from channel pressure, else Force, held to the speed so the string catches at any dynamic; a stroke slow enough for a low string to catch; a late vibrato; and a slurred note's finger landing, the bow easing and the vibrato starting again.";
+    description "A player's bow arm: the bow's speed from expression, else the mod wheel, else the key's velocity; its force from channel pressure, else Force, held to the speed so the string catches at any dynamic and heavier as it grows; the bow lifted off as the note ends; a stroke slow enough for a low string to catch; a late vibrato; and a slurred note's finger landing, the bow easing and the vibrato starting again.";
     tags "bow, strings, expression, aftertouch, vibrato";
 
     @pitch;
@@ -84,10 +84,18 @@ template bowing {
 
     @strokePeriods = 40;
     @strokePeriods.description = "The fewest periods of the note the bow takes to come up to speed: a stroke quicker than that skates on a low string before it catches";
-    @floor = 0.4;
+    @floor = 0.15;
     @floor.description = "The bow's speed at velocity 0, a fraction of Bow Speed";
-    @swell = 0.6;
+    @swell = 0.85;
     @swell.description = "What full velocity adds to the bow's speed, a fraction of Bow Speed";
+    @forceSoft = 0.7;
+    @forceSoft.description = "The bow's force at the softest dynamic, a multiple of Force";
+    @forceLoud = 1.3;
+    @forceLoud.description = "The bow's force at the loudest dynamic, a multiple of Force";
+    @grainSoft = 1.5;
+    @grainSoft.description = "The rosin's grain at the softest dynamic, a multiple of Rosin";
+    @grainLoud = 0.6;
+    @grainLoud.description = "The rosin's grain at the loudest dynamic, a multiple of Rosin";
     @delay = 350 ms;
     @delay.description = "How long after the note the vibrato starts";
     @rise = 400 ms;
@@ -140,13 +148,21 @@ template bowing {
         trigger = @trigger;
     };
 
-    # The speed the bow is drawn at once it is up: each controller once it
-    # has moved, -1 + 1 being 0 until then, the velocity before them.
-    node drawn math::add {
+    # The dynamic, 0 to 1: each controller once it has moved, -1 + 1
+    # being 0 until then, the velocity before them.
+    node dynamic math::add {
         in0 = clamp(@expression + 1, 0, 1) * @expression / 127;
         in1 = (1 - clamp(@expression + 1, 0, 1)) *
               (clamp(@modwheel + 1, 0, 1) * @modwheel / 127 +
-               (1 - clamp(@modwheel + 1, 0, 1)) * @speed * (@floor + @swell * @velocity));
+               (1 - clamp(@modwheel + 1, 0, 1)) * @velocity);
+    };
+
+    # The speed the bow is drawn at once it is up: a controller's dynamic
+    # as it is, the velocity's between Floor and Floor + Swell.
+    node drawn math::add {
+        in0 = clamp(@expression + @modwheel + 2, 0, 1) * dynamic->out;
+        in1 = (1 - clamp(@expression + @modwheel + 2, 0, 1)) *
+              @speed * (@floor + @swell * dynamic->out);
     };
 
     # The arm eases off the string as the finger goes down: a semitone
@@ -169,18 +185,34 @@ template bowing {
 
     # The string's window moves with the bow's speed, so the force follows
     # where the stroke is going, not where it is: the bow sits heavy on the
-    # string while it speeds up, and a string catches from heavy.
+    # string while it speeds up, and a string catches from heavy. Louder,
+    # the force grows faster than the speed, which is what makes a loud
+    # note brighter and not only louder.
     node pressed mixer::mul {
         in0 = eased->out;
         in1 = clamp(@pressure + 1, 0, 1) * (0.1 + 1.2 * @pressure / 127) +
-              (1 - clamp(@pressure + 1, 0, 1)) * @force;
+              (1 - clamp(@pressure + 1, 0, 1)) * @force *
+              (@forceSoft + (@forceLoud - @forceSoft) * dynamic->out);
     };
 
-    port force = pressed->out * 2;
+    # A slow, light bow speaks less cleanly than a fast, heavy one.
+    node grain mixer::mul {
+        in0 = @rosin;
+        in1 = @grainSoft + (@grainLoud - @grainSoft) * dynamic->out;
+    };
+
+    # The bow comes off the string before it stops: one stopped on the
+    # string would damp it, and a string let go rings.
+    node liftTime math::mul { in0 = @release; in1 = 0.25; };
+    node lift env::adsr { a = 0; d = 0; s = 1; r = liftTime->out; trigger = @trigger; };
+
+    port force = pressed->out * 2 * lift->out;
     port force.description = "The bow's force, for osc::bow";
 
     port position = @position;
-    port noise = @rosin;
+    port noise = grain->out;
+    port contact = lift->out;
+    port contact.description = "1 while the bow is on the string, 0 once it is off";
     port finger = fingerTime->out;
     port finger.units = "samples";
     port finger.description = "How long a finger takes to stop the string at a slurred note, for osc::bow";
