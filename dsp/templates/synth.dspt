@@ -282,8 +282,8 @@ template unison {
         pan = @spread * [0, -0.4, 0.4, 0.75, -0.75, -1, 1];
     };
 
-    # sqrt(2 / 7): seven uncorrelated copies panned by constant power sum
-    # to one copy's power across the two sides.
+    # sqrt(2 / 7): seven uncorrelated copies panned by constant power
+    # leave each side one copy's power, the two sides together two.
     node left math::mul { in0 = sum(pan[]->out0); in1 = 0.5345; };
     node right math::mul { in0 = sum(pan[]->out1); in1 = 0.5345; };
 
