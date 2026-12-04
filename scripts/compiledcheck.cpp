@@ -39,6 +39,10 @@
  * same samples compiled as on the nodes, no window after on the nodes,
  * and none of them silent.
  *
+ * The effects in scripts/compiled/ that run a loop, each the master effect
+ * under a voice on a loop: notes from the pool, the effect replaced while
+ * its loop carries, and a stop. The same samples compiled as on the nodes.
+ *
  * And which graphs fall back to their nodes: an edited one, one on a synth
  * with no raster, an effect narrower than it was compiled, one changed in
  * place after it loaded, and one a probe reads inside.
@@ -66,12 +70,12 @@
 #include "thVideoBridge.h"
 #include "thVideoSynth.h"
 
-#include "thvExpression.h"
-
 /* thRandomInstall.cpp, which the build writes: how many random graphs
    there are, and them added. */
 extern const int thRandomGraphs;
 void thRandomInstall (void);
+/* And thCheckInstall.cpp's, the check fixtures. */
+void thCheckInstall (void);
 
 using std::string;
 
@@ -278,6 +282,49 @@ playAudio (const string &plugins, const string &file, std::vector<uint64_t> &win
     return most < 1e-3f ? "silent: the loudest sample is " + std::to_string(most) : "";
 }
 
+/* A master effect on a loop under a voice on one, 100 windows at `rate':
+   notes overlap and their voices go back to the pool and sound again, the
+   effect is replaced at window 12 while its loop still carries, and a
+   stop at 68 clears it. Into `samples', both sides interleaved. */
+static string
+feedbackPlayback (const string &plugins, const string &dir, const string &effect, int rate,
+                  bool compiled, std::vector<float> &samples)
+{
+    const int frames = 64;
+    thSynth synth(plugins, frames, rate);
+    thSynthTree *voice = synth.loadTree(dir + "feedbackvoice.dsp", 0, MIDIVALMAX);
+    if (!voice || voice->compiled() != compiled)
+        return "voice did not select the expected backend";
+    const auto other = thSynthTree::windowsRun(!compiled);
+    const auto selected = thSynthTree::windowsRun(compiled);
+    float peak = 0;
+    for (int w = 0; w < 100; ++w)
+    {
+        if (w == 0 || w == 12)
+        {
+            thSynthTree *fx = synth.loadMasterEffect(dir + effect);
+            if (!fx || fx->compiled() != compiled)
+                return "master effect did not select the expected backend";
+        }
+        if (w < 68 && (w % 20 == 0 || w % 20 == 2))
+            synth.addNote(0, w % 20 ? 67 : 60, 100);
+        if (w < 68 && (w % 20 == 4 || w % 20 == 6))
+            synth.delNote(0, w % 20 == 4 ? 60 : 67);
+        if (w == 68)
+            synth.silence();
+        synth.process();
+        const float *out = synth.getOutput();
+        samples.insert(samples.end(), out, out + 2 * frames);
+        for (int i = 0; i < 2 * frames; ++i)
+            peak = std::max(peak, fabsf(out[i]));
+    }
+    if (peak < 0.01f || !synth.getChannel(0)->restarts())
+        return "expected audible output and a reused voice";
+    if (thSynthTree::windowsRun(!compiled) != other || thSynthTree::windowsRun(compiled) == selected)
+        return "windows ran on the wrong backend";
+    return "";
+}
+
 /* How `dsp' on a fresh thSynth of `w' x `h' (0 x 0, none) runs, or `fx'
    as its effect does: "compiled", "on its nodes" or "not at all", so that a
    check of a fallback fails when what it edits stops loading. */
@@ -402,8 +449,40 @@ main (int argc, char **argv)
             report(r.name + " plays", why);
     }
 
+    struct FeedbackCase
+    {
+        string effect;
+        int rate;
+        std::vector<float> reference;
+        string error;
+    };
+    FeedbackCase cases[] = { { "feedbackhold.dsp", 48000, {}, {} },
+                             { "feedbackecho.dsp", 44100, {}, {} },
+                             { "feedbackecho.dsp", 48000, {}, {} },
+                             { "signalfade.dsp", 48000, {}, {} },
+                             { "feedbackports.dsp", 48000, {}, {} },
+                             { "feedbackdispersion.dsp", 44100, {}, {} },
+                             { "feedbackdispersion.dsp", 48000, {}, {} } };
+
+    for (auto &c : cases)
+        c.error = feedbackPlayback(plugins, compiled, c.effect, c.rate, false, c.reference);
+    thCheckInstall();
+    for (auto &c : cases)
+    {
+        std::vector<float> out;
+
+        if (c.error.empty())
+            c.error = feedbackPlayback(plugins, compiled, c.effect, c.rate, true, out);
+        if (c.error.empty() && out.size() != c.reference.size())
+            c.error = "render lengths differ";
+        for (size_t k = 0; c.error.empty() && k < out.size(); k++)
+            if (memcmp(&out[k], &c.reference[k], sizeof(float)))
+                c.error = "first difference at output sample " + std::to_string(k);
+        report(c.effect + " at " + std::to_string(c.rate) +
+               " Hz across effect replacement, pooled notes and transport stop", c.error);
+    }
+
     thCompiledInstall();
-    thCompiledAdd(thvExpressionEngine::fingerprint(), thvExpressionEngine::make);
     thRandomInstall();
 
     for (size_t i = 0; i < sounded.size(); i++)

@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "think.h"
+#include "thChanEffect.h"
 
 #include "thhBox.h"
 #include "thhMapper.h"
@@ -59,6 +60,18 @@
 #include "thvPalette.h"
 #include "thvSoften.h"
 #include "thvFxdelays.h"
+#include "thvAmp.h"
+#include "thvFilter.h"
+#include "thvSignalFade.h"
+#include "thvAllpass.h"
+#include "thvSvfZero.h"
+#include "thvSvfZeroLoop.h"
+#include "thvChildOrder.h"
+#include "thvScalarFeedback.h"
+#include "thvFeedbackEcho.h"
+#include "thvFeedbackDispersion.h"
+#include "thvFeedbackPorts.h"
+#include "thvSpring.h"
 #include "../esp32/box/main/pool.h"
 
 #define WINDOW 128
@@ -524,12 +537,194 @@ checkNoise (const std::string &file, const std::string &plugins)
     }
 }
 
+/* Two loops of arithmetic, one voice restarted for each way of cutting the
+   same 64 frames into calls, against a fresh tree's nodes every time. */
+static void
+checkScalarFeedback (const std::string &file, const std::string &plugins)
+{
+    thSynth synth(plugins, 64, 32000);
+    thvScalarFeedback voice;
+    thvScalarFeedback::Knobs knobs;
+    for (const auto &blocks : {std::vector<int>{64}, std::vector<int>(64, 1),
+                               std::vector<int>{5, 1, 17, 41}})
+    {
+        thSynthTree *tree = synth.parseTree(file);
+        if (!tree || !tree->feedback())
+        {
+            delete tree;
+            failed++;
+            fprintf(stderr, "FAIL  loading scalar feedback fixture\n");
+            return;
+        }
+        voice.start(0, 1);
+        int frame = 0;
+        for (int n : blocks)
+        {
+            float input[2][64], output[2][64];
+            const float *in[] = {input[0], input[1]};
+            float *out[] = {output[0], output[1]};
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                float *buffer = tree->IONode()->getArg("in" + std::to_string(ch))->allocate(n);
+                for (int i = 0; i < n; ++i)
+                    buffer[i] = input[ch][i] = frame + i == 0 ? (ch ? 0.f : 1.f) :
+                                               frame + i == 5 ? -0.25f :
+                                               frame + i == 23 ? 0.75f : 0.f;
+            }
+            tree->markAllNodes();
+            tree->process(n);
+            voice.render(knobs, in, out, n);
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                thArg *ref = tree->findNode(ch ? "held" : "acc")->getArg("out");
+                for (int i = 0; i < n; ++i)
+                {
+                    const float expected = (*ref)[i];
+                    if (memcmp(&expected, &out[ch][i], sizeof(float)))
+                    {
+                        fprintf(stderr, "FAIL  feedback ch %d sample %d: %a expected %a\n",
+                                ch, frame + i, out[ch][i], expected);
+                        delete tree;
+                        failed++;
+                        return;
+                    }
+                }
+            }
+            frame += n;
+        }
+        delete tree;
+    }
+    printf("ok    compiled scalar feedback across block sizes and restart\n");
+}
+
+/* An impulse reaches the tap after D samples, and comes back round the
+   loop through its carry, so the repeats are D + 1 apart: across the
+   ring's wrap, calls of uneven lengths, three rates and a restart. */
+static void
+checkFeedbackEcho (void)
+{
+    thvFeedbackEcho voice;
+    thvFeedbackEcho::Knobs knobs;
+    for (int rate : {32000, 96000, 48000})
+    {
+        voice.bind(rate);
+        for (int restart = 0; restart < 2; ++restart)
+        {
+            voice.start(60, 100);
+            int block = 0;
+            float amp[] = {1, 1};
+            const int delay[] = {33 * rate / 1000, 41 * rate / 1000};
+            int next[] = {delay[0], delay[1]};
+            for (int frame = 0; frame < rate / 3;)
+            {
+                const int sizes[] = {1, 64, 127, 5};
+                const int n = sizes[block++ % 4];
+                float input[127] = {}, left[127], right[127];
+                const float *in[] = {input, input};
+                float *out[] = {left, right};
+                input[0] = frame == 0 ? 1.f : 0.f;
+                voice.render(knobs, in, out, n);
+                for (int i = 0; i < n; ++i)
+                    for (int ch = 0; ch < 2; ++ch)
+                    {
+                        const bool tap = frame + i == next[ch];
+                        const float expected = tap ? amp[ch] : 0.f;
+                        if (out[ch][i] != expected)
+                        {
+                            fprintf(stderr, "FAIL  echo at %d Hz, frame %d, ch %d: %a expected %a\n",
+                                    rate, frame + i, ch, out[ch][i], expected);
+                            ++failed;
+                            return;
+                        }
+                        if (tap)
+                        {
+                            amp[ch] *= ch ? 0.75f : 0.8f;
+                            next[ch] += delay[ch] + 1;
+                        }
+                    }
+                frame += n;
+            }
+        }
+    }
+    printf("ok    fixed echo wraps and graph carry across calls, rates and restart\n");
+}
+
+/* A stereo audio effect against the engine's at `rate', at its knobs'
+   defaults: four windows of zeros, every third one negative, then 124 of
+   two inputs that cover -1 to 1. */
+template <class V>
+static void
+checkAudioEffect (const std::string &file, const std::string &plugins, int rate = V::rate)
+{
+    thSynth synth(plugins, WINDOW, rate);
+    thSynthTree *tree = synth.parseTree(file);
+
+    if (!tree)
+    {
+        fprintf(stderr, "FAIL  loading %s\n", file.c_str());
+        failed++;
+        return;
+    }
+    tree->prepare(true);
+    thChanEffect effect(tree, 2, WINDOW);
+    V voice;
+    typename V::Knobs knobs;
+
+    voice.bind(rate);
+    for (int w = 0; w < 128; w++)
+    {
+        float input[2][WINDOW], output[2][WINDOW], reference[2 * WINDOW];
+
+        for (int i = 0; i < WINDOW; i++)
+            for (int ch = 0; ch < 2; ch++)
+                reference[2 * i + ch] = input[ch][i] =
+                    w < 4 ? (i % 3 == 1 ? -0.f : 0.f) :
+                    ((w * WINDOW + i) * (ch ? 17 : 13) % 67 - 32) / 32.f;
+
+        const float *in[] = { input[0], input[1] };
+        float *out[] = { output[0], output[1] };
+
+        voice.render(knobs, in, out, WINDOW);
+        if (!effect.process(reference, 2, WINDOW))
+        {
+            fprintf(stderr, "FAIL  processing %s\n", file.c_str());
+            failed++;
+            return;
+        }
+        for (int i = 0; i < WINDOW; i++)
+            for (int ch = 0; ch < 2; ch++)
+                if (memcmp(&out[ch][i], &reference[2 * i + ch], sizeof(float)))
+                {
+                    fprintf(stderr, "FAIL  %s at %d Hz, frame %d, ch %d: %a, the engine's %a\n",
+                            file.c_str(), rate, w * WINDOW + i, ch, out[ch][i],
+                            reference[2 * i + ch]);
+                    failed++;
+                    return;
+                }
+    }
+    printf("ok    %s at %d Hz, as the engine's effect\n", file.c_str(), rate);
+}
+
 int
 main (int argc, char **argv)
 {
     const std::string plugins = argc > 2 && !strcmp(argv[1], "-p") ? argv[2] : "plugins/";
     const std::string dsp = argc > 3 ? argv[3] : "dsp/";
 
+    checkAudioEffect<thvAmp>(dsp + "/fx/amp.dsp", plugins);
+    checkAudioEffect<thvFilter>(dsp + "/fx/filter.dsp", plugins);
+    checkAudioEffect<thvSignalFade>(dsp + "/../scripts/compiled/signalfade.dsp", plugins);
+    checkAudioEffect<thvAllpass>(dsp + "/../scripts/compiled/allpass.dsp", plugins, 48000);
+    checkAudioEffect<thvSvfZero>(dsp + "/../scripts/compiled/svfzero.dsp", plugins);
+    checkAudioEffect<thvSvfZeroLoop>(dsp + "/../scripts/compiled/svfzeroloop.dsp", plugins);
+    checkAudioEffect<thvChildOrder>(dsp + "/../scripts/compiled/childorder.dsp", plugins);
+    checkAudioEffect<thvFeedbackPorts>(dsp + "/../scripts/compiled/feedbackports.dsp", plugins);
+    checkAudioEffect<thvFeedbackDispersion>(dsp + "/../scripts/compiled/feedbackdispersion.dsp",
+                                            plugins);
+    for (int rate : { 32000, 44100, 48000 })
+        checkAudioEffect<thvSpring>(dsp + "/fx/spring.dsp", plugins, rate);
+    checkFeedbackEcho();
+    checkScalarFeedback(dsp + "/../scripts/compiled/scalarfeedback.dsp", plugins);
     check<thvDxbell>("dsp/dxbell.dsp, held then let go, to its end", dsp + "/dxbell.dsp",
                      plugins, 300, 1300, true);
     check<thvGrab>("dsp/grab.dsp, its gated envelope released", dsp + "/grab.dsp",

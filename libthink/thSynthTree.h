@@ -318,6 +318,11 @@ public:
        a delay of one sample at any window length, as in any feedback loop
        on paper, rather than of one window. */
     bool feedback (void) const { return !loops_.empty(); }
+    /* The nodes of the loop `node' is on, or NULL off every loop. */
+    const std::vector<thNode *> *feedbackComponent (const thNode *node) const {
+        const int index = loopOf(node);
+        return index < 0 ? NULL : &loops_[index].nodes;
+    }
     void setActiveNodes(void);
 
     /* Every node runs this window, whether or not anything in the graph

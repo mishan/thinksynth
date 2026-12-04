@@ -260,6 +260,18 @@ target_include_directories(dspcompile PRIVATE "${PROJECT_SOURCE_DIR}/game")
 # build time by dspcompile, whose plugins it loads to read the graph.
 set(THINK_COMPILED "${CMAKE_CURRENT_BINARY_DIR}/compiled")
 foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
+              "Amp;${PROJECT_SOURCE_DIR}/dsp/fx/amp.dsp"
+              "Filter;${PROJECT_SOURCE_DIR}/dsp/fx/filter.dsp"
+              "SignalFade;${CMAKE_CURRENT_SOURCE_DIR}/compiled/signalfade.dsp"
+              "Allpass;${CMAKE_CURRENT_SOURCE_DIR}/compiled/allpass.dsp"
+              "SvfZero;${CMAKE_CURRENT_SOURCE_DIR}/compiled/svfzero.dsp"
+              "SvfZeroLoop;${CMAKE_CURRENT_SOURCE_DIR}/compiled/svfzeroloop.dsp"
+              "ChildOrder;${CMAKE_CURRENT_SOURCE_DIR}/compiled/childorder.dsp"
+              "ScalarFeedback;${CMAKE_CURRENT_SOURCE_DIR}/compiled/scalarfeedback.dsp"
+              "FeedbackEcho;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackecho.dsp"
+              "FeedbackDispersion;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackdispersion.dsp"
+              "FeedbackPorts;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackports.dsp"
+              "Spring;${PROJECT_SOURCE_DIR}/dsp/fx/spring.dsp"
               "Gate;${CMAKE_CURRENT_SOURCE_DIR}/compiled/gate.dsp"
               "Twice;${CMAKE_CURRENT_SOURCE_DIR}/compiled/twice.dsp"
               "Names;${CMAKE_CURRENT_SOURCE_DIR}/compiled/names.dsp"
@@ -334,16 +346,44 @@ target_include_directories(think_compiled PRIVATE "${THINK_ENGINE}"
                            "${PROJECT_SOURCE_DIR}/plugins")
 target_link_libraries(think_compiled PRIVATE think)
 
+# Graphs no program ships, each compiled/<name>.dsp lowercased, compiled
+# for the engine: think_checkunits, whose thCheckInstall() adds them, for
+# compiledcheck to hold against their nodes and fxbench --installed to time.
+set(THINK_CHECK_UNITS Expression FeedbackHold FeedbackVoice FeedbackEcho SignalFade
+                      FeedbackDispersion FeedbackPorts)
+set(THINK_CHECK_HEADERS "")
+set(THINK_CHECK_INCLUDES "")
+set(THINK_CHECK_ADDS "")
+foreach(uname ${THINK_CHECK_UNITS})
+  string(TOLOWER "${uname}" ufile)
+  add_custom_command(
+      OUTPUT "${THINK_ENGINE}/thv${uname}.h"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_ENGINE}"
+      COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
+              "${CMAKE_CURRENT_SOURCE_DIR}/compiled/${ufile}.dsp" ${uname}
+              > "${THINK_ENGINE}/thv${uname}.h"
+      DEPENDS dspcompile plugins "${CMAKE_CURRENT_SOURCE_DIR}/compiled/${ufile}.dsp"
+      VERBATIM)
+  list(APPEND THINK_CHECK_HEADERS "${THINK_ENGINE}/thv${uname}.h")
+  string(APPEND THINK_CHECK_INCLUDES "#include \"thv${uname}.h\"\n")
+  string(APPEND THINK_CHECK_ADDS
+         "    thCompiledAdd(thv${uname}Engine::fingerprint(), thv${uname}Engine::make);\n")
+endforeach()
+file(CONFIGURE OUTPUT "${THINK_ENGINE}/thCheckInstall.cpp" CONTENT
+     "/* The check fixtures' compiled graphs, each added by its fingerprint. */\n\n\
+${THINK_CHECK_INCLUDES}\n#include \"thCompiled.h\"\n\n\
+void thCheckInstall (void)\n{\n${THINK_CHECK_ADDS}}\n")
+add_library(think_checkunits STATIC "${THINK_ENGINE}/thCheckInstall.cpp"
+            ${THINK_CHECK_HEADERS})
+target_include_directories(think_checkunits PRIVATE "${THINK_ENGINE}"
+                           "${PROJECT_SOURCE_DIR}/plugins")
+target_link_libraries(think_checkunits PRIVATE think)
+
+think_harness(fxbench)
+target_link_libraries(fxbench PRIVATE think_compiled think_checkunits)
+
 # The engine running compiled graphs: which graphs get one, and that a
 # video synth draws the same frames with them as without.
-add_custom_command(
-    OUTPUT "${THINK_ENGINE}/thvExpression.h"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_ENGINE}"
-    COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
-            "${CMAKE_CURRENT_SOURCE_DIR}/compiled/expression.dsp" Expression
-            > "${THINK_ENGINE}/thvExpression.h"
-    DEPENDS dspcompile plugins "${CMAKE_CURRENT_SOURCE_DIR}/compiled/expression.dsp"
-    VERBATIM)
 # And random graphs (dsprandom.cpp), each compiled: the mixes of what a
 # value depends on that no shipped patch has. More seeds find more.
 set(THINK_RANDOM_GRAPHS 48 CACHE STRING
@@ -375,11 +415,11 @@ file(CONFIGURE OUTPUT "${THINK_RANDOM}/thRandomInstall.cpp" CONTENT
 ${THINK_RANDOM_INCLUDES}\n#include \"thCompiled.h\"\n\n\
 extern const int thRandomGraphs = ${THINK_RANDOM_GRAPHS};\n\n\
 void thRandomInstall (void)\n{\n${THINK_RANDOM_ADDS}}\n")
-think_harness(compiledcheck EXTRA "${THINK_ENGINE}/thvExpression.h"
-              "${THINK_RANDOM}/thRandomInstall.cpp" ${THINK_RANDOM_HEADERS})
+think_harness(compiledcheck EXTRA "${THINK_RANDOM}/thRandomInstall.cpp"
+              ${THINK_RANDOM_HEADERS})
 target_include_directories(compiledcheck PRIVATE "${THINK_ENGINE}" "${THINK_RANDOM}"
                            "${PROJECT_SOURCE_DIR}/plugins")
-target_link_libraries(compiledcheck PRIVATE think_compiled)
+target_link_libraries(compiledcheck PRIVATE think_compiled think_checkunits)
 
 # A time in beats is refused, by name: it follows the tempo, which a
 # compiled voice is not given.
@@ -400,6 +440,29 @@ add_test(NAME dspcompile.inpast
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/inpast.dsp" Inpast)
 set_tests_properties(dspcompile.inpast PROPERTIES
                      PASS_REGULAR_EXPRESSION "m.in0 reads in1, past the effect's 1 channel")
+# A loop the compiler can't carry: an echo whose ring follows a chanarg,
+# and one entered at two nodes.
+add_test(NAME dspcompile.feedbackechosize
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackechosize.dsp" Echo)
+set_tests_properties(dspcompile.feedbackechosize PROPERTIES
+                     PASS_REGULAR_EXPRESSION "tank.size: feedback echo needs a fixed ring size")
+add_test(NAME dspcompile.multientry
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/multientry.dsp" Effect)
+set_tests_properties(dspcompile.multientry PROPERTIES
+                     PASS_REGULAR_EXPRESSION "feedback has multiple entries")
+# A filter's state, read by another node or started where the patch says.
+add_test(NAME dspcompile.stateread
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/stateread.dsp" StateRead)
+set_tests_properties(dspcompile.stateread PROPERTIES
+                     PASS_REGULAR_EXPRESSION "m.in1 reads ap.last, its state")
+add_test(NAME dspcompile.laststate
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/laststate.dsp" LastState)
+set_tests_properties(dspcompile.laststate PROPERTIES
+                     PASS_REGULAR_EXPRESSION "ap.last is a starting state")
 # What the engine does that a graph compiled for it can't: a knob's glide,
 # and the synth's noise.
 add_test(NAME dspcompile.glide

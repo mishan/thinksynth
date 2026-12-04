@@ -7,9 +7,9 @@ patch compiled to a program inlines it. What plays live and what a
 compiled patch plays are then the same arithmetic.
 
 `osc::fmop`, `osc::simple`, `osc::blep`, `osc::pd`, `osc::noise`, `env::ad`,
-`env::adsr`, `filt::svf`, `filt::eq`, `dist::saturate`, `mixer::pan`,
-`math::sin`, `misc::midi2freq`, `misc::latch`, `delay::allpass` and
-`delay::echo` have kernels, and the pattern is theirs:
+`env::adsr`, `filt::allpass`, `filt::svf`, `filt::eq`, `dist::saturate`,
+`mixer::fade`, `mixer::pan`, `math::sin`, `misc::midi2freq`, `misc::latch`,
+`delay::allpass` and `delay::echo` have kernels, and the pattern is theirs:
 
 - **`plugins/<category>/<name>.h`** holds the kernel, `struct thk<Name>`.
   It includes `libthink/thKernel.h` and nothing else of the engine's: no
@@ -77,13 +77,25 @@ call, as the engine works it out once a window. Times are samples at the
 rate it is given, as the engine folds them at load, and `bind(rate)`
 folds a node's times again for a voice to run at another rate, as the
 engine at that rate would; a knob's default and range stay at the
-compiled rate. A patch using a
-plugin with no kernel, or a loop, is refused with the node named. An
-effect compiles too: its `render()` takes `in[channel]`, the io's `in<N>`,
-and one that reads anything else the engine hands an effect is refused.
-A delay's line is the voice's, sized and zeroed as the plugin's state is
-when its length changes. `start()` makes the voice
-new again, so a firmware can keep a pool of them, and seeds its noises:
+compiled rate. A patch using a plugin with no kernel is refused with the
+node named.
+
+A loop compiles if it is entered at one node and runs through
+`math::add`, `math::mul`, `math::max`, `filt::allpass`, `filt::svf` and
+`delay::echo` alone, back into their signal inputs. The engine runs a
+loop a sample at a time in its nodes' child order, and the voice runs it
+in the same order: an output read before its node runs is a float carried
+from the sample before, which starts at the value the patch gives that
+output. An echo on a loop needs a ring of a fixed size, which `bind()`
+allocates. A recycled engine voice starts its carries again; an effect
+reset by a stop keeps them, as its nodes keep their outputs, and clears
+the rest of its state. A video patch's loop is refused.
+
+An effect compiles too: its `render()` takes `in[channel]`, the io's
+`in<N>`, and one that reads anything else the engine hands an effect is
+refused. A delay's line is the voice's, sized and zeroed as the plugin's
+state is when its length changes. `start()` makes the voice new again,
+so a firmware can keep a pool of them, and seeds its noises:
 `start(note, velocity, seed)`, the seed 0 if none is given, so a
 firmware passes each voice a seed of its own or every voice's noise is
 the same stream. A knob's member is its name after `k_` (`k_bright`),
@@ -138,7 +150,7 @@ repeats nothing across a raster for the compiler to work out once, and
 the nodes already run a window at a time. `rhodes` alone renders 7%
 faster in `genwav`, and on the page a chord held over it takes a third
 less a quantum; it adds 14 KB to the module. The other instruments wait
-on kernels (`mixer::fade`, `env::map`, ...) and on `osc::noise` and a
+on kernels (`env::map`, ...) and on `osc::noise` and a
 knob's glide, which `dspcompile` refuses.
 
 - **Which graph.** A tree's fingerprint (`thSynthTree::fingerprint`) is

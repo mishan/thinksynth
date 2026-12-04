@@ -27,10 +27,12 @@
  * note's, or another node's output. What depends on nothing but numbers,
  * knobs and the note is worked out once a call, as the engine works it out
  * once a window; the rest runs every sample. A plugin with no kernel here
- * is refused, by name, as is a loop in the graph. An effect's render()
- * takes its signal in, in[channel], as its io's in<N>; an effect reading
- * anything else the engine hands one (a sidechain, the pedal) is
- * refused.
+ * is refused, by name. A loop in the graph compiles if it runs through
+ * FEEDBACK's plugins alone and is entered at one node: an output read
+ * before its node runs is carried from the sample before, as the engine
+ * runs a loop a sample at a time. An effect's render() takes its signal
+ * in, in[channel], as its io's in<N>; an effect reading anything else the
+ * engine hands one (a sidechain, the pedal) is refused.
  *
  * The rate is the compiler's, as it is the engine's at load: times written
  * in ms are samples at that rate by the time the graph can be read. The
@@ -66,6 +68,7 @@
  */
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -113,6 +116,8 @@ static const Kernel KERNELS[] = {
     { "osc/pd", { "freq", "waveform", "amount", "reso" }, "thkPd::ctl", true,
       { "phase", "reset" }, false, "thkPd" },
     { "osc/noise", { "color", "amp" }, "thkNoise::ctl", false, {}, false, "thkNoise" },
+    { "filt/allpass", { "freq" }, "thkFilterAllpass::ctl", true, { "in" }, false,
+      "thkFilterAllpass" },
     { "filt/svf", { "cutoff", "res" }, "thkSvf::ctl", true, { "in" }, false, "thkSvf" },
     { "filt/eq", { "type", "freq", "gain", "q" }, "thkEq::ctl", true, { "in" }, false, "thkEq" },
     { "dist/saturate", {}, NULL, false, { "in", "factor" }, true, NULL },
@@ -122,6 +127,7 @@ static const Kernel KERNELS[] = {
     { "env/adsr", { "a", "d", "s", "r", "p" }, "thkAdsr", false, { "trigger", "reset" },
       false, NULL },
     { "misc/midi2freq", {}, NULL, false, { "note" }, true, NULL },
+    { "mixer/fade", {}, NULL, false, { "in0", "in1", "fade" }, true, NULL },
     { "mixer/pan", { "pan" }, "thkPan::ctl", false, { "in" }, true, NULL },
     { "math/clamp", {}, NULL, false, { "in", "lo", "hi" }, true, NULL },
     { "math/add", {}, NULL, false, { "in0", "in1" }, true, NULL },
@@ -139,6 +145,24 @@ static const Kernel KERNELS[] = {
     { "delay/echo", {}, NULL, false,
       { "in", "size", "delay", "feedback", "dry", "tone", "low", "drive", "boost" }, false,
       "thkEcho" },
+};
+
+/* What a loop in the graph may run through, and each one's inputs the
+   loop may come back into: those whose one-sample delay is the plugin's
+   own arithmetic run a frame at a time. */
+struct Feedback
+{
+    const char *plugin;
+    std::vector<string> signal;
+};
+
+static const Feedback FEEDBACK[] = {
+    { "math::add", { "in0", "in1" } },
+    { "math::mul", { "in0", "in1" } },
+    { "math::max", { "in0", "in1" } },
+    { "filt::allpass", { "in" } },
+    { "filt::svf", { "in" } },
+    { "delay::echo", { "in" } },
 };
 
 /* What a value changes with, past the call: where on the raster it is
@@ -172,6 +196,10 @@ struct Compiler
     std::map<thNode *, bool> ctlOnce;       /* its control struct, once a call */
     std::map<thNode *, std::vector<Value> > ctls, ins;
     std::vector<thNodeFold> times;          /* each one bind() folds, t<i> */
+    std::map<thNode *, size_t> feedbackRank;    /* where on its loop it runs */
+    std::set<thNode *> fixedEchoes;         /* on a loop: ring sized at bind */
+    using OutputPort = std::pair<int, string>;
+    std::set<OutputPort> carries;           /* ordered, for the same header */
     string error;
 
     /* By the plugin's path, less where it was found and its suffix. */
@@ -246,6 +274,7 @@ struct Compiler
        output, the node placed first. */
     bool value (thNode *n, thArg *a, Value &v)
     {
+        thNode *consumer = n;
         for (int hops = 0; a && hops < 64; hops++)
         {
             switch (a->type())
@@ -372,10 +401,35 @@ struct Compiler
                             ", which it hasn't";
                     return false;
                 }
-                if (to != io && to->plugin() &&
-                    to->plugin()->getArgDir(to->getArg(name) ? to->getArg(name)->index() : -1) ==
-                    thPlugin::ARG_OUT)
+                const int dir = to != io && to->plugin() ?
+                    to->plugin()->getArgDir(to->getArg(name) ? to->getArg(name)->index() : -1) :
+                    -1;
+
+                /* The plugin's live state, where a voice's struct has its own. */
+                if (dir == thPlugin::ARG_STATE)
                 {
+                    error = n->name() + "." + a->name() + " reads " + to->name() + "." + name +
+                            ", its state, which isn't compiled";
+                    return false;
+                }
+                if (dir == thPlugin::ARG_OUT)
+                {
+                    const auto *component = tree->feedbackComponent(to);
+                    if (component && tree->feedbackComponent(consumer) == component)
+                    {
+                        if (hops)
+                        {
+                            error = consumer->name() + ": indirect feedback read";
+                            return false;
+                        }
+                        if (feedbackRank.at(to) >= feedbackRank.at(consumer))
+                        {
+                            const OutputPort port(to->id(), name);
+                            carries.insert(port);
+                            v = { carry(port), false, D_SAMPLE };
+                            return true;
+                        }
+                    }
                     if (!place(to))
                         return false;
                     v = { var(to, name), control[to], deps[to] };
@@ -394,8 +448,131 @@ struct Compiler
         return false;
     }
 
-    /* The node after every node it reads, numbered in that order. */
+    static string carry (const OutputPort &port)
+    {
+        return "carry" + std::to_string(port.first) + "_" + port.second;
+    }
+
+    /* The engine runs a loop's node after its children, in the order of
+       its child list rather than of the plugin's inputs; each node's rank
+       is where it runs, so a read of one ranked at or after the reader is
+       of the sample before. */
+    void feedbackWalk (thNode *node, const std::vector<thNode *> *component,
+                       std::set<thNode *> &seen, std::vector<thNode *> &schedule)
+    {
+        if (!seen.insert(node).second)
+            return;
+        for (thNode *child : node->children())
+            if (child && tree->feedbackComponent(child) == component)
+                feedbackWalk(child, component, seen, schedule);
+        feedbackRank[node] = schedule.size();
+        schedule.push_back(node);
+    }
+
     bool place (thNode *n)
+    {
+        if (order.count(n))
+            return true;
+        const auto *component = tree->feedbackComponent(n);
+        if (!component)
+            return placeNode(n);
+
+        for (thNode *member : *component)
+        {
+            const string plugin = spelled(member);
+            const Feedback *kind = std::find_if(std::begin(FEEDBACK), std::end(FEEDBACK),
+                                                [&](const Feedback &f) { return plugin == f.plugin; });
+            if (kind == std::end(FEEDBACK))
+            {
+                error = member->name() + ": unsupported feedback kernel " + plugin;
+                return false;
+            }
+            if (plugin == "delay::echo")
+            {
+                thArg *size = member->getArg("size");
+                if (!size || size->type() != thArg::ARG_VALUE || size->len() != 1 ||
+                    !std::isfinite((*size)[0]))
+                {
+                    error = member->name() + ".size: feedback echo needs a fixed ring size";
+                    return false;
+                }
+                for (const char *name : {"buffer", "bufpos", "loop"})
+                {
+                    thArg *a = member->getArg(name);
+                    if (!a || a->type() != thArg::ARG_VALUE || a->len() > 1 ||
+                        (a->len() && (*a)[0] != 0))
+                    {
+                        error = member->name() + "." + name + ": unsupported echo state initializer";
+                        return false;
+                    }
+                }
+                fixedEchoes.insert(member);
+            }
+            for (thNode *parent : member->parents())
+                if (member != n && tree->feedbackComponent(parent) != component)
+                {
+                    error = member->name() + ": feedback has multiple entries or an indirect read";
+                    return false;
+                }
+            /* The child walk includes pointers on extra patch arguments too.
+               Only feedback into a signal input has a lowering. */
+            for (const auto &arg : member->args())
+            {
+                thArg *a = arg.second;
+                if (!a || a->type() != thArg::ARG_POINTER)
+                    continue;
+                thNode *source = tree->nodeAt(a->nodePtrId());
+                if (!source || tree->feedbackComponent(source) != component)
+                    continue;
+                const bool signal = std::find(kind->signal.begin(), kind->signal.end(),
+                                              a->name()) != kind->signal.end();
+                thArg *port = source->getArg(a->argPtrName());
+                if (!signal || !port || !source->plugin() ||
+                    source->plugin()->getArgDir(port->index()) != thPlugin::ARG_OUT)
+                {
+                    error = member->name() + "." + a->name() + ": unsupported feedback edge";
+                    return false;
+                }
+            }
+            for (int i = 0; i < member->plugin()->argCount(); ++i)
+            {
+                thArg *out = member->getArg(i);
+                if (member->plugin()->getArgDir(i) != thPlugin::ARG_OUT)
+                    continue;
+                if (!out || out->type() != thArg::ARG_VALUE || out->len() > 1 ||
+                    (out->len() && !std::isfinite((*out)[0])))
+                {
+                    error = member->name() + ": feedback needs a scalar output";
+                    return false;
+                }
+                for (auto f = tree->nodeFolds().rbegin(); f != tree->nodeFolds().rend(); ++f)
+                    if (f->node == member->name() && f->arg == out->name())
+                    {
+                        if (f->units == "ms" || f->units == "s" || f->units == "beats")
+                        {
+                            error = member->name() + ": feedback seed depends on rate or tempo";
+                            return false;
+                        }
+                        break;
+                    }
+            }
+        }
+        std::set<thNode *> seen;
+        std::vector<thNode *> schedule;
+        feedbackWalk(n, component, seen, schedule);
+        if (schedule.size() != component->size())
+        {
+            error = n->name() + ": indirect feedback read";
+            return false;
+        }
+        for (thNode *member : schedule)
+            if (!placeNode(member))
+                return false;
+        return true;
+    }
+
+    /* The node after every node it reads, numbered in that order. */
+    bool placeNode (thNode *n)
     {
         if (order.count(n))
             return true;
@@ -411,6 +588,19 @@ struct Compiler
         {
             error = n->name() + " is " + spelled(n) + ", which has no kernel yet";
             return false;
+        }
+
+        /* The kernel's state starts at zero, not at what the patch wrote. */
+        if (spelled(n) == "filt::allpass" || spelled(n) == "filt::svf")
+        {
+            thArg *last = n->getArg("last");
+
+            if (last && !(last->type() == thArg::ARG_VALUE && last->len() <= 1 &&
+                          (!last->len() || (*last)[0] == 0)))
+            {
+                error = n->name() + ".last is a starting state, which isn't compiled yet";
+                return false;
+            }
         }
 
         /* thkAd's tick, which a voice compiles to, does not loop; the
@@ -526,6 +716,9 @@ struct Compiler
         else if (p == "osc/noise")
             s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
               << ");\n";
+        else if (p == "filt/allpass")
+            s << "        const float " << out << " = " << self << ".tick(" << var(n, "ctl")
+              << ", " << args(0) << ");\n";
         else if (p == "filt/svf")
             s << "        float " << var(n, "out_band") << ", " << var(n, "out_high") << ";\n"
               << "        const float " << var(n, "out_low") << " = " << self << ".tick("
@@ -568,6 +761,8 @@ struct Compiler
                 s << "        const float " << var(n, "cycle") << " = 0;\n"
                   << "        (void)" << var(n, "cycle") << ";\n";
         }
+        else if (p == "mixer/fade")
+            s << "        const float " << out << " = thkFade(" << args(0) << ");\n";
         else if (p == "mixer/pan")
             s << "        const float " << var(n, "out0") << " = " << v[0].text << " * "
               << var(n, "ctl") << ".left;\n"
@@ -595,13 +790,19 @@ struct Compiler
               << "_line.data(), " << var(n, "len") << ", " << v[0].text << ", " << v[2].text
               << ");\n";
         else if (p == "delay/echo")
-            s << "        const unsigned int " << var(n, "size") << " = thkEchoRing("
-              << v[1].text << ", runRate);\n"
-              << "        if (" << var(n, "size") << " != " << self << "_line.size())\n"
-              << "            " << self << "_line.assign(" << var(n, "size") << ", 0);\n"
-              << "        const float " << out << " = " << self << ".tick(" << self
-              << "_line.data(), " << var(n, "size") << ", " << v[0].text << ", " << args(2)
+        {
+            string size = var(n, "size");
+            if (fixedEchoes.count(n))
+                size = "(unsigned int)" + self + "_line.size()";
+            else
+                s << "        const unsigned int " << size << " = thkEchoRing("
+                  << v[1].text << ", runRate);\n"
+                  << "        if (" << size << " != " << self << "_line.size())\n"
+                  << "            " << self << "_line.assign(" << size << ", 0);\n";
+            s << "        const float " << out << " = " << self << ".tick(" << self
+              << "_line.data(), " << size << ", " << v[0].text << ", " << args(2)
               << ", runRate);\n";
+        }
         else if (p == "misc/latch")
             s << "        const float " << out << " = " << self << ".tick(" << args(0) << ");\n";
         else if (p == "filt/eq")
@@ -725,7 +926,7 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
     {
         const string p = Compiler::kernelFor(n)->plugin;
 
-        if (p != "delay/echo" && p != "delay/allpass")
+        if ((p != "delay/echo" && p != "delay/allpass") || c.fixedEchoes.count(n))
             continue;
 
         const string line = "n" + std::to_string(c.order[n]) + "_line";
@@ -753,7 +954,8 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "    static const char *fingerprint (void)\n    {\n"
       << "        return R\"thfp(" << fingerprint << ")thfp\";\n    }\n\n"
       << "    static thCompiled *make (void) { return new " << self << "Engine; }\n\n"
-      << "    " << self << " v;\n    " << self << "::Knobs k;\n"
+      << "    " << self << " v" << (c.fixedEchoes.empty() ? "" : "{" + self + "::Unbound{}}")
+      << ";\n    " << self << "::Knobs k;\n"
       << "    int knobNode[" << knobs << "] = {}, knobArg[" << knobs << "] = {};\n"
       << "    int note = -1, velocity = -1, trigger = -1, aux[4] = { -1, -1, -1, -1 };\n"
       << "    int outs[" << outs << "] = {};\n    bool writes[" << outs << "] = {};\n"
@@ -807,7 +1009,19 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
     }
     s << "        scratch.assign((size_t)s->getWindowlen() * " << outs << ", 0);\n"
       << "        knobsOf(tree);\n        v.prime(k);\n        return true;\n    }\n\n"
-      << "    void reset (void) override { v.start(0, 0); }\n\n"
+      << "    void reset (void) override\n    {\n";
+    /* A recycled voice starts at its declared seed. An effect's clearState
+       zeros ARG_STATE, but its feedback history lives in ARG_OUT. */
+    if (c.effect)
+        for (const auto &port : c.carries)
+            s << "        const float " << Compiler::carry(port) << " = v."
+              << Compiler::carry(port) << ";\n";
+    s << "        v.start(0, 0);\n";
+    if (c.effect)
+        for (const auto &port : c.carries)
+            s << "        v." << Compiler::carry(port) << " = "
+              << Compiler::carry(port) << ";\n";
+    s << "    }\n\n"
       << "    void knobsOf (thSynthTree &tree)\n    {\n";
     i = 0;
     for (const auto &k : c.knobs)
@@ -914,6 +1128,12 @@ main (int argc, char **argv)
     if (!c.effect && c.io->getArg("play") && !c.value(c.io, c.io->getArg("play"), play))
     {
         fprintf(stderr, "%s: %s\n", argv[at], c.error.c_str());
+        return 1;
+    }
+
+    if (!c.carries.empty() && c.scanned)
+    {
+        fprintf(stderr, "%s: a loop in a video patch, which isn't compiled yet\n", argv[at]);
         return 1;
     }
 
@@ -1034,6 +1254,10 @@ main (int argc, char **argv)
             pixel += indent(e, 4);
     }
 
+    for (const auto &port : c.carries)
+        pixel += "            " + Compiler::carry(port) + " = " +
+                 c.var(c.tree->nodeAt(port.first), port.second) + ";\n";
+
     if (!profiles.empty())
         printf("#include \"thHidBlock.h\"\n");
     if (engine)
@@ -1095,6 +1319,12 @@ main (int argc, char **argv)
     printf("\n    /* The rate the voice runs at, rate unless bind() says otherwise,\n"
            "       and each time the patch wrote, in samples at it. */\n"
            "    long boundRate = (long)rate;\n    float runRate = rate;\n");
+    for (const auto &port : c.carries)
+    {
+        thArg *out = c.tree->nodeAt(port.first)->getArg(port.second);
+        printf("    float %s = %s;\n", Compiler::carry(port).c_str(),
+               Compiler::literal(out->len() ? (*out)[0] : 0).c_str());
+    }
     for (size_t i = 0; i < c.times.size(); i++)
         printf("    float t%zu = %s;    /* %s.%s, %g %s */\n", i,
                fold(c.times[i], "(long)rate").c_str(), c.times[i].node.c_str(),
@@ -1105,7 +1335,20 @@ main (int argc, char **argv)
            "        boundRate = r;\n        runRate = (float)r;\n");
     for (size_t i = 0; i < c.times.size(); i++)
         printf("        t%zu = %s;\n", i, fold(c.times[i], "r").c_str());
+    for (thNode *n : c.placed)
+        if (c.fixedEchoes.count(n))
+            printf("        {\n            const auto size = thkEchoRing(%s, runRate);\n"
+                   "            if (n%d_line.size() != size) n%d_line.assign(size, 0);\n        }\n",
+                   c.ins[n][1].text.c_str(), c.order[n], c.order[n]);
     printf("    }\n");
+
+    if (!c.fixedEchoes.empty())
+    {
+        if (engine)
+            printf("    friend struct thv%sEngine;\n", name.c_str());
+        printf("private:\n    struct Unbound {};\n    explicit thv%s(Unbound) {}\n"
+               "public:\n    thv%s() { bind((long)rate); }\n", name.c_str(), name.c_str());
+    }
 
     if (c.scanned)
     {
@@ -1152,10 +1395,10 @@ main (int argc, char **argv)
            "       seed, so a firmware gives each voice its own. */\n"
            "    void start (float n, float v, uint32_t seed = 0)\n    {\n"
            "        const long r = boundRate;\n%s\n"
-           "        *this = thv%s();\n"
-           "        bind(r);\n%s"
+           "        *this = thv%s(%s);\n"
+           "%s        bind(r);\n"
            "        note = n;\n        velocity = v * %s / %d;\n        trigger = 1;\n",
-           keep.c_str(), name.c_str(), restore.c_str(),
+           keep.c_str(), name.c_str(), c.fixedEchoes.empty() ? "" : "Unbound{}", restore.c_str(),
            Compiler::literal(TH_MAX).c_str(), MIDIVALMAX);
     for (thNode *n : c.placed)
         if (Compiler::stateType(n) == "thkNoise")
