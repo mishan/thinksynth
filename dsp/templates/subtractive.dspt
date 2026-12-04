@@ -31,7 +31,7 @@ template sawSquare {
 };
 
 template snapLow {
-    description "A low-pass that opens at once on the key and snaps shut over Filter Decay, holding nothing: the pluck's and the stab's filter.";
+    description "A low-pass that opens at once on the key and snaps shut over Filter Decay, holding nothing: a bright edge gone in a moment, for plucked and short, punchy notes.";
     tags "filter, envelope, pluck, subtractive";
 
     @input;
