@@ -3303,6 +3303,17 @@ rmsOf (const vector<float> &a, const vector<float> &b = vector<float>())
     return a.empty() ? 0 : sqrt(sum / (double)a.size());
 }
 
+static double
+meanOf (const vector<float> &v)
+{
+    double sum = 0;
+
+    for (float x : v)
+        sum += x;
+
+    return v.empty() ? 0 : sum / (double)v.size();
+}
+
 /* The synth library's unison: its outer copies Detune cents either side
    of the note and none further, and the sides apart by Spread. */
 static void
@@ -3395,7 +3406,8 @@ modalBankSounds (const string &plugins)
 }
 
 /* The effects library's words: each changes a sound and makes its two
-   sides differ, and at its no-effect setting passes the sound untouched. */
+   sides differ, adds no DC, and at its no-effect setting passes the sound
+   untouched. */
 static void
 effectsSound (const string &plugins)
 {
@@ -3431,6 +3443,10 @@ effectsSound (const string &plugins)
                word + " changes the sound and makes its sides differ",
                "changed by " + num(rmsOf(l, dl) / d) + ", sides apart by " +
                num(rmsOf(l, r) / d));
+        const double dc = std::max(fabs(meanOf(l) - meanOf(dl)), fabs(meanOf(r) - meanOf(dr)));
+
+        report(wet && dc < 1e-3 * d, word + " adds no DC to a sound with none",
+               "the mean moved by " + num(dc / d) + " of the sound's RMS");
         report(dry && rmsOf(ul, dl) < 1e-6 * d && rmsOf(ur, dr) < 1e-6 * d,
                word + " with " + row.dry + " passes the sound untouched",
                "changed by " + num(rmsOf(ul, dl) / d));
