@@ -320,6 +320,7 @@ if(NOT THINK_FAST_MATH)
                "Moire;video/moire.dsp" "Pond;video/pond.dsp" "Rings;video/rings.dsp"
                "Wells;video/wells.dsp" "Feedback;video/fx/feedback.dsp"
                "Palette;video/fx/palette.dsp" "Soften;video/fx/soften.dsp"
+               "Spring;dsp/fx/spring.dsp"
                "Dxbell;dsp/dxbell.dsp" "Glass;dsp/glass.dsp" "Rhodes;dsp/rhodes.dsp")
     list(GET unit 0 uname)
     list(GET unit 1 ufile)
@@ -470,6 +471,11 @@ add_test(NAME dspcompile.glide
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/glide.dsp" Glide)
 set_tests_properties(dspcompile.glide PROPERTIES
                      PASS_REGULAR_EXPRESSION "vca.in1 glides when its knob moves")
+add_test(NAME dspcompile.derivedglide
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/derivedfade.dsp" DerivedFade)
+set_tests_properties(dspcompile.derivedglide PROPERTIES
+                     PASS_REGULAR_EXPRESSION "mix.fade glides when its knob moves")
 add_test(NAME dspcompile.noise
          COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/noise.dsp" Noise)

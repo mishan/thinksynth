@@ -24,6 +24,33 @@
 #include "think.h"
 #include "thCompiled.h"
 
+const float *thCompiledGlide::prepare (float x, float ms, float rate, unsigned int n,
+                                       bool inLoop)
+{
+    if (n == 0 || n > ramp.size())
+        return NULL;
+    thPrimeGlide(primed, y, x);
+    if (y == x)
+        return NULL;
+    /* A finite step stays between its ends, so a sample at a time glides
+       as a window does; one that overflows leaves `y' infinite, which the
+       loop's next sample starts over from. */
+    if (!inLoop || thkFinite(x - y))
+    {
+        thGlide(ramp.data(), n, y, x, ms, rate);
+        return ramp.data();
+    }
+    for (unsigned int i = 0; i < n; i++)
+    {
+        thPrimeGlide(primed, y, x);
+        if (y == x)
+            ramp[i] = x;
+        else
+            thGlide(&ramp[i], 1, y, x, ms, rate);
+    }
+    return ramp.data();
+}
+
 static std::mutex registryLock;
 
 static std::map<std::string, thCompiledMake> &

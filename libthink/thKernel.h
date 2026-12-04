@@ -139,6 +139,17 @@ static inline float thkSin2pi (float x)
    the step off. */
 #define TH_SMOOTH_MS 5
 
+/* Whether a glide starts over at `x', as it does for a voice's first
+   window and where either end is not finite; `y' is then `x'. */
+static inline bool thPrimeGlide (bool &primed, float &y, float x)
+{
+    if (primed && thkFinite(x) && thkFinite(y))
+        return false;
+    y = x;
+    primed = true;
+    return true;
+}
+
 /* A window of a one-pole glide from `y' toward `x', `ms' its time constant:
  * what a knob's step is smoothed with. `y' is left where the glide got to,
  * and set to `x' once within a hair of it, so a glide ends rather than

@@ -137,10 +137,11 @@ for the BOX through a mapper.
 
 With `--engine`, a voice comes with `thv<Name>Engine`, which a tree runs
 in place of its nodes (`libthink/thCompiled.h`). The build compiles the
-patches in `video/` and `video/fx/`, and `dxbell`, `glass` and `rhodes`
-from `dsp/`, into `think_compiled`, whose `thCompiledInstall()` a
-program calls to have them; `genwav` does, and `--interpret` keeps it
-from, and its summary says which way the picture ran. The browser
+patches in `video/` and `video/fx/`, `dxbell`, `glass` and `rhodes`
+from `dsp/`, and `dsp/fx/spring`, into `think_compiled`, whose
+`thCompiledInstall()` a program calls to have them; `genwav` does, and
+`--interpret` keeps it from, and its summary says which way the picture
+ran. The browser
 module's worklet and video worker do too, built from the native tree's
 `think_compiled` sources (`THINK_NATIVE_BUILD`, `build/` by default);
 without them their graphs run on their nodes.
@@ -168,7 +169,11 @@ knob's glide, which `dspcompile` refuses.
   `play`, so everything above the tree -- mixing, a voice's end, a
   stolen voice's fade, the effect chain -- is as it was.
 - **Refused:** an `osc::noise`, since the engine's noise is the synth's
-  stream, and an arg the engine glides because a knob feeds it.
+  stream, and an arg the engine glides because a knob feeds it -- but for
+  an effect's `filt::svf` cutoff and res and `mixer::fade` fade with a
+  knob wired straight to them. Those glide as `smoothArgs` glides them
+  (`thCompiledGlide`), each in a window's room `bind` makes, and on a loop
+  as the engine's sample at a time does.
 - **A value changed in place** (the node editor's live edit, a piece's
   `reshape`), or a probe armed on the channel, drops the tree's compiled
   graph, and voices made after it run on their nodes.
@@ -180,6 +185,9 @@ each effect in `video/fx/`, and `scripts/compiled/expression.dsp` for what
 none of those read, at 160x120 and 80x60, before anything is installed
 and after. Every frame is the same bits, and no window after runs on the
 nodes. It also checks the fingerprint and each way a graph falls back.
+`fx/spring` plays as the master effect at 44.1 and 48 kHz with all five
+knobs moving, silences, stops and a replacement, and its glided knobs
+also sent past float's range: the same samples compiled as on its nodes.
 The same goes for random graphs from `scripts/dsprandom`, at 80x60:
 every kernel above wired to the raster, the note and the knobs and to
 each other, so that what a value depends on is mixed in ways no shipped

@@ -36,6 +36,7 @@
 #define TH_COMPILED_H 1
 
 #include <string>
+#include <vector>
 
 #include "thExport.h"
 
@@ -60,6 +61,21 @@ public:
 
     /* Audio thread: `n' samples into `tree''s io outputs and its play. */
     virtual void render (thSynthTree &tree, unsigned int n) = 0;
+};
+
+/* A knob's glide on one input of a compiled effect, as smoothArgs glides
+   it for the input's node: bind() sizes `ramp' to the window, since the
+   audio thread can't allocate. prepare() is the window's glide toward `x',
+   or NULL where the input reads the knob as it is: no glide under way, or
+   a window longer than `ramp'. `inLoop' for a node on a feedback loop,
+   which the engine runs a sample at a time. */
+struct THINK_API thCompiledGlide
+{
+    std::vector<float> ramp;
+    bool primed = false;
+    float y = 0;
+
+    const float *prepare (float x, float ms, float rate, unsigned int n, bool inLoop);
 };
 
 typedef thCompiled *(*thCompiledMake) (void);

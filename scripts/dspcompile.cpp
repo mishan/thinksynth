@@ -64,7 +64,8 @@
  *
  * With --engine, thvName comes with thvNameEngine, what a tree runs in
  * its nodes' place (libthink/thCompiled.h), and a graph it couldn't run
- * as the engine does -- a knob's glide, the synth's noise -- is refused.
+ * as the engine does -- a knob's glide, but for an effect's svf or fade a
+ * knob feeds directly, the synth's noise -- is refused.
  */
 
 #include <algorithm>
@@ -200,6 +201,12 @@ struct Compiler
     std::set<thNode *> fixedEchoes;         /* on a loop: ring sized at bind */
     using OutputPort = std::pair<int, string>;
     std::set<OutputPort> carries;           /* ordered, for the same header */
+    bool engine = false;
+    /* An effect's input a knob feeds directly, glided by the engine's
+       thCompiledGlide `field', toward `target', the knob as read. */
+    struct Glide { thArg *arg; string field, target; float ms; bool loop; };
+    std::vector<Glide> glides;
+    std::map<thNode *, string> heldCtl;     /* a gliding svf's still ctl */
     string error;
 
     /* By the plugin's path, less where it was found and its suffix. */
@@ -571,6 +578,43 @@ struct Compiler
         return true;
     }
 
+    const Glide *glideFor (const thArg *arg) const
+    {
+        for (const Glide &g : glides)
+            if (g.arg == arg)
+                return &g;
+        return NULL;
+    }
+
+    /* An input of `n' as value() reads it, or, where the engine glides it
+       and the engine's compiled effect can too, its glide while one is
+       under way. */
+    bool operand (thNode *n, const string &name, Value &v)
+    {
+        thArg *a = n->getArg(name);
+
+        if (!value(n, a, v))
+            return false;
+        if (!engine || !effect || a->type() != thArg::ARG_CHANNEL)
+            return true;
+
+        const string p = kernelFor(n)->plugin;
+
+        if (p != "filt/svf" && p != "mixer/fade")
+            return true;
+        for (const thNode::Smooth &sm : n->smoothing())
+            if (sm.control && sm.index == a->index())
+            {
+                const string field = "glide_" + std::to_string(n->id()) + "_" + name;
+
+                glides.push_back({ a, field, v.text, sm.ms, tree->feedbackComponent(n) != NULL });
+                v = { "(k." + field + " ? k." + field + "[i] : " + v.text + ")", false,
+                      D_SAMPLE };
+                break;
+            }
+        return true;
+    }
+
     /* The node after every node it reads, numbered in that order. */
     bool placeNode (thNode *n)
     {
@@ -630,7 +674,7 @@ struct Compiler
         {
             Value v;
 
-            if (!value(n, n->getArg(in), v))
+            if (!operand(n, in, v))
                 return false;
             once = once && v.control;
             d |= dep(v);
@@ -640,7 +684,7 @@ struct Compiler
         {
             Value v;
 
-            if (!value(n, n->getArg(in), v))
+            if (!operand(n, in, v))
                 return false;
             ctl = ctl && v.control;
             d |= dep(v);
@@ -665,6 +709,30 @@ struct Compiler
         deps[n] = control[n] ? 0 : k->pure ? d : (int)D_SAMPLE;
         ctlOnce[n] = once;
         order[n] = (int)placed.size();
+        /* A tanf a sample would be most of the filter: while no glide is
+           under way its ctl is worked out once a call, as the plugin works
+           it out once a window. */
+        if (!once && string(k->plugin) == "filt/svf")
+        {
+            string moving, args;
+            size_t i = 0;
+
+            for (; i < cs.size(); i++)
+            {
+                const Glide *g = glideFor(n->getArg(k->ctl[i]));
+
+                if (!g && !cs[i].control)
+                    break;
+                if (g)
+                    moving += (moving.empty() ? "k." : " || k.") + g->field;
+                args += (i ? ", " : "") + (g ? g->target : cs[i].text);
+            }
+            if (i == cs.size() && !moving.empty())
+                heldCtl[n] = "        const bool " + var(n, "moving") + " = " + moving +
+                             ";\n        const auto " + var(n, "held") + " = " +
+                             var(n, "moving") + " ? thkSvf::Ctl{} : thkSvf::ctl(" + args +
+                             ", runRate);\n";
+        }
         placed.push_back(n);
         return true;
     }
@@ -679,7 +747,11 @@ struct Compiler
             a += (i ? ", " : "") + ctls[n][i].text;
         if (k->ctlRate)
             a += ", runRate";
-        return "        const auto " + var(n, "ctl") + " = " + k->ctlCall + "(" + a + ");\n";
+        string call = string(k->ctlCall) + "(" + a + ")";
+
+        if (heldCtl.count(n))
+            call = var(n, "moving") + " ? " + call + " : " + var(n, "held");
+        return "        const auto " + var(n, "ctl") + " = " + call + ";\n";
     }
 
     /* The node's work, as statements; its outputs n<i>_out (and _play). */
@@ -960,6 +1032,8 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "    int note = -1, velocity = -1, trigger = -1, aux[4] = { -1, -1, -1, -1 };\n"
       << "    int outs[" << outs << "] = {};\n    bool writes[" << outs << "] = {};\n"
       << "    int play = -1;\n";
+    for (const auto &g : c.glides)
+        s << "    thCompiledGlide " << g.field << ";\n";
     if (c.effect)
         s << "    int ins[" << c.width << "] = {};\n";
     s << "    std::vector<float> scratch;     /* what an out nobody reads is written to */\n\n"
@@ -1002,11 +1076,18 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
 
         s << "        {\n            thNode *n = tree.findNode(\"" << at.first << "\");\n"
           << "            thArg *a = n ? n->getArg(\"" << at.second << "\") : NULL;\n\n"
-          << "            if (a == NULL)\n                return false;\n"
-          << "            knobNode[" << i << "] = n->id();\n"
+          << "            if (a == NULL)\n                return false;\n";
+        /* smoothArgs glides a knob of one value alone. */
+        if (!c.glides.empty())
+            s << "            if (tree.getArg(n, a->index()) == NULL ||\n"
+              << "                tree.getArg(n, a->index())->len() != 1)\n"
+              << "                return false;\n";
+        s << "            knobNode[" << i << "] = n->id();\n"
           << "            knobArg[" << i << "] = a->index();\n        }\n";
         i++;
     }
+    for (const auto &g : c.glides)
+        s << "        " << g.field << ".ramp.resize(s->getWindowlen());\n";
     s << "        scratch.assign((size_t)s->getWindowlen() * " << outs << ", 0);\n"
       << "        knobsOf(tree);\n        v.prime(k);\n        return true;\n    }\n\n"
       << "    void reset (void) override\n    {\n";
@@ -1043,8 +1124,12 @@ engineCode (Compiler &c, const string &name, const string &once, size_t outs,
       << "        v.aux1 = aux[1] >= 0 ? (*io->getArg(aux[1]))[0] : 0;\n"
       << "        v.aux2 = aux[2] >= 0 ? (*io->getArg(aux[2]))[0] : 0;\n"
       << "        v.aux3 = aux[3] >= 0 ? (*io->getArg(aux[3]))[0] : 0;\n"
-      << "        knobsOf(tree);\n"
-      << "        for (int c = 0; c < " << outs << "; c++)\n"
+      << "        knobsOf(tree);\n";
+    for (const auto &g : c.glides)
+        s << "        k." << g.field << " = " << g.field << ".prepare(" << g.target << ", "
+          << Compiler::literal(g.ms) << ", v.runRate, n, " << (g.loop ? "true" : "false")
+          << ");\n";
+    s << "        for (int c = 0; c < " << outs << "; c++)\n"
       << "            out[c] = writes[c] ? tree.resolveIOArg(outs[c])->allocate(n)\n"
       << "                               : &scratch[(size_t)c * scratch.size() / " << outs
       << "];\n";
@@ -1098,6 +1183,7 @@ main (int argc, char **argv)
     }
     Compiler c = { tree, tree->IONode() };
 
+    c.engine = engine;
     c.effect = tree->takesInput();
     /* The engine runs an effect on the fewer of its declared channels and
        its channel's; its outputs, here, stand in for the channel's. */
@@ -1138,7 +1224,8 @@ main (int argc, char **argv)
     }
 
     /* What the engine does that a graph compiled for it can't: draw from
-       the synth's noise, and glide an arg a knob moves. */
+       the synth's noise, and glide an arg a knob moves, but for an effect's
+       svf and fade a knob feeds directly. */
     for (thNode *n : c.placed)
         if (engine && !strcmp(Compiler::kernelFor(n)->plugin, "osc/noise"))
         {
@@ -1148,7 +1235,7 @@ main (int argc, char **argv)
         }
         else
             for (const thNode::Smooth &sm : n->smoothing())
-                if (engine && sm.control)
+                if (engine && sm.control && (c.scanned || !c.glideFor(n->getArg(sm.index))))
                 {
                     fprintf(stderr, "%s: %s.%s glides when its knob moves, which a compiled "
                             "graph doesn't\n", argv[at], n->name().c_str(),
@@ -1229,6 +1316,8 @@ main (int argc, char **argv)
         const int d = c.deps[n];
         const string e = c.emit(n);
 
+        if (c.heldCtl.count(n))
+            once += c.heldCtl.at(n);
         if (Compiler::kernelFor(n)->ctlCall && c.ctlOnce[n])
             once += c.emitCtl(n);
         if (c.control[n])
@@ -1266,6 +1355,9 @@ main (int argc, char **argv)
            "    static constexpr int RUN = 64;    /* an envelope's samples a run() */\n"
            "    static constexpr int channels = %zu;\n\n"
            "    struct Knobs\n    {\n", name.c_str(), rate, outs.size());
+    for (const auto &g : c.glides)
+        printf("        const float *%s = NULL;    /* the engine's glide */\n",
+               g.field.c_str());
     for (const auto &k : c.knobs)
         printf("        float %s = %s;\n", Compiler::knobField(k.first).c_str(),
                Compiler::literal(k.second).c_str());

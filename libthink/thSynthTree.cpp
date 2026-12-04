@@ -1204,12 +1204,8 @@ void thSynthTree::smoothArgs (thNode *node, unsigned int windowlen)
 
         const float x = (*raw)[0];
 
-        if (!s.primed || !thIsFinite(x) || !thIsFinite(s.y))
-        {
-            s.y = x;
-            s.primed = true;
+        if (thPrimeGlide(s.primed, s.y, x))
             s.ramp->allocate(windowlen);
-        }
 
         if (s.y == x)
             continue;

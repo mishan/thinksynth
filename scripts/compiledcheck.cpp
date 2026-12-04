@@ -42,6 +42,7 @@
  * The effects in scripts/compiled/ that run a loop, each the master effect
  * under a voice on a loop: notes from the pool, the effect replaced while
  * its loop carries, and a stop. The same samples compiled as on the nodes.
+ * And fx/spring.dsp with its knobs moving, as the engine glides them.
  *
  * And which graphs fall back to their nodes: an edited one, one on a synth
  * with no raster, an effect narrower than it was compiled, one changed in
@@ -63,6 +64,7 @@
 #include <vector>
 
 #include "think.h"
+#include "thChanEffect.h"
 #include "thCompiled.h"
 #include "thMidiChan.h"
 #include "thSynth.h"
@@ -325,6 +327,73 @@ feedbackPlayback (const string &plugins, const string &dir, const string &effect
     return "";
 }
 
+/* dsp/fx/spring.dsp the master effect at `rate' for 400 windows of a
+   signal with silent stretches, -0 among their zeros, all five knobs
+   moved again before their glides arrive but held from 200 to 250 while
+   it sounds, a stop at 120 and 300, and the effect replaced at 250. With
+   `extremes', the knobs on the svfs and the fade also go infinite, NaN,
+   and from -3e38 to 3e38, a step whose glide overflows on the loop. Into
+   `samples', both sides interleaved. */
+static string
+springPlayback (const string &plugins, const string &path, int rate, bool compiled,
+                bool extremes, std::vector<float> &samples)
+{
+    const int frames = 128, windows = 400;
+    thSynth synth(plugins, frames, rate);
+    const char *const knobs[] = { "tone", "low", "mix", "chirp", "decay" };
+    /* Ends a glide arrives at, which not every pair does in float, so the
+       svfs go back to their coefficients worked out once a window. */
+    const float hi[] = { 8000, 500, 0.9f, 1800, 0.95f }, lo[] = { 1900, 60, 0.1f, 150, 0.2f };
+    const auto other = thSynthTree::windowsRun(!compiled);
+    const auto selected = thSynthTree::windowsRun(compiled);
+    float peak = 0;
+
+    for (int w = 0; w < windows; w++)
+    {
+        if (w == 0 || w == 250)
+        {
+            thSynthTree *tree = synth.loadMasterEffect(path);
+
+            if (!tree || tree->compiled() != compiled)
+                return "Spring did not select the expected backend";
+        }
+
+        thChanEffect *fx = synth.getMasterEffect();
+
+        if ((w < 200 || w >= 250) && (w % 7 == 0 || w % 11 == 3))
+            for (int k = 0; k < 5; k++)
+                fx->getArg(knobs[k])->setValue((w / 7 + k) & 1 ? hi[k] : lo[k]);
+        if (extremes && (w == 30 || w == 31 || w == 140))
+        {
+            fx->getArg("tone")->setValue(w == 31 ? 1e38f : INFINITY);
+            fx->getArg("mix")->setValue(w == 140 ? -INFINITY : NAN);
+            fx->getArg("low")->setValue(w == 30 ? -3e38f : 3e38f);
+        }
+        if (w == 120 || w == 300)
+            synth.silence();
+
+        float in[2 * frames];
+        const bool quiet = (w >= 60 && w < 100) || (w >= 160 && w < 200);
+
+        for (int i = 0; i < 2 * frames; i++)
+            in[i] = quiet ? (i & 1 ? -0.0f : 0.0f) : ((w * 2 * frames + i) % 71 - 35) / 128.0f;
+        synth.process(in);
+
+        const float *out = synth.getOutput();
+
+        samples.insert(samples.end(), out, out + 2 * frames);
+        for (int i = 0; i < 2 * frames; i++)
+            if (std::isfinite(out[i]))
+                peak = std::max(peak, fabsf(out[i]));
+    }
+    if (peak < 0.01f)
+        return "silent: the loudest sample is " + std::to_string(peak);
+    if (thSynthTree::windowsRun(!compiled) != other ||
+        thSynthTree::windowsRun(compiled) - selected != (unsigned long)windows)
+        return "windows ran on the wrong backend";
+    return "";
+}
+
 /* How `dsp' on a fresh thSynth of `w' x `h' (0 x 0, none) runs, or `fx'
    as its effect does: "compiled", "on its nodes" or "not at all", so that a
    check of a fallback fails when what it edits stops loading. */
@@ -482,8 +551,47 @@ main (int argc, char **argv)
                " Hz across effect replacement, pooled notes and transport stop", c.error);
     }
 
+    {
+        thCompiledGlide g;
+
+        g.ramp.resize(4);
+        g.prepare(0, TH_SMOOTH_MS, 48000, 4, false);
+        report("a glide over a window longer than bind() made room for is none",
+               g.prepare(1, TH_SMOOTH_MS, 48000, 8, false) ? "it glided" : "");
+    }
+
+    struct SpringCase
+    {
+        int rate;
+        bool extremes;
+        std::vector<float> reference;
+        string error;
+    };
+    SpringCase springs[] = { { 44100, false, {}, {} }, { 48000, false, {}, {} },
+                             { 44100, true, {}, {} }, { 48000, true, {}, {} } };
+
+    for (auto &c : springs)
+        c.error = springPlayback(plugins, dsp + "fx/spring.dsp", c.rate, false, c.extremes,
+                                 c.reference);
     thCompiledInstall();
     thRandomInstall();
+
+    for (auto &c : springs)
+    {
+        std::vector<float> out;
+
+        if (c.error.empty())
+            c.error = springPlayback(plugins, dsp + "fx/spring.dsp", c.rate, true, c.extremes,
+                                     out);
+        if (c.error.empty() && out.size() != c.reference.size())
+            c.error = "render lengths differ";
+        for (size_t k = 0; c.error.empty() && k < out.size(); k++)
+            if (memcmp(&out[k], &c.reference[k], sizeof(float)))
+                c.error = "first difference at output sample " + std::to_string(k);
+        report("fx/spring.dsp at " + std::to_string(c.rate) + " Hz with its five knobs moving" +
+               (c.extremes ? " and its glided ones past float's range" : "") +
+               ", silences, stops and a replacement", c.error);
+    }
 
     for (size_t i = 0; i < sounded.size(); i++)
     {
