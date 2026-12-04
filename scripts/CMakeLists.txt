@@ -265,6 +265,13 @@ foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
               "SignalFade;${CMAKE_CURRENT_SOURCE_DIR}/compiled/signalfade.dsp"
               "Allpass;${CMAKE_CURRENT_SOURCE_DIR}/compiled/allpass.dsp"
               "SvfZero;${CMAKE_CURRENT_SOURCE_DIR}/compiled/svfzero.dsp"
+              "SvfZeroLoop;${CMAKE_CURRENT_SOURCE_DIR}/compiled/svfzeroloop.dsp"
+              "ChildOrder;${CMAKE_CURRENT_SOURCE_DIR}/compiled/childorder.dsp"
+              "ScalarFeedback;${CMAKE_CURRENT_SOURCE_DIR}/compiled/scalarfeedback.dsp"
+              "FeedbackEcho;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackecho.dsp"
+              "FeedbackDispersion;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackdispersion.dsp"
+              "FeedbackPorts;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackports.dsp"
+              "Spring;${PROJECT_SOURCE_DIR}/dsp/fx/spring.dsp"
               "Gate;${CMAKE_CURRENT_SOURCE_DIR}/compiled/gate.dsp"
               "Twice;${CMAKE_CURRENT_SOURCE_DIR}/compiled/twice.dsp"
               "Names;${CMAKE_CURRENT_SOURCE_DIR}/compiled/names.dsp"
@@ -342,7 +349,8 @@ target_link_libraries(think_compiled PRIVATE think)
 # Graphs no program ships, each compiled/<name>.dsp lowercased, compiled
 # for the engine: think_checkunits, whose thCheckInstall() adds them, for
 # compiledcheck to hold against their nodes and fxbench --installed to time.
-set(THINK_CHECK_UNITS Expression)
+set(THINK_CHECK_UNITS Expression FeedbackHold FeedbackVoice FeedbackEcho SignalFade
+                      FeedbackDispersion FeedbackPorts)
 set(THINK_CHECK_HEADERS "")
 set(THINK_CHECK_INCLUDES "")
 set(THINK_CHECK_ADDS "")
@@ -432,6 +440,18 @@ add_test(NAME dspcompile.inpast
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/inpast.dsp" Inpast)
 set_tests_properties(dspcompile.inpast PROPERTIES
                      PASS_REGULAR_EXPRESSION "m.in0 reads in1, past the effect's 1 channel")
+# A loop the compiler can't carry: an echo whose ring follows a chanarg,
+# and one entered at two nodes.
+add_test(NAME dspcompile.feedbackechosize
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackechosize.dsp" Echo)
+set_tests_properties(dspcompile.feedbackechosize PROPERTIES
+                     PASS_REGULAR_EXPRESSION "tank.size: feedback echo needs a fixed ring size")
+add_test(NAME dspcompile.multientry
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/multientry.dsp" Effect)
+set_tests_properties(dspcompile.multientry PROPERTIES
+                     PASS_REGULAR_EXPRESSION "feedback has multiple entries")
 # A filter's state, read by another node or started where the patch says.
 add_test(NAME dspcompile.stateread
          COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"

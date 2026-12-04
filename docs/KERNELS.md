@@ -77,13 +77,25 @@ call, as the engine works it out once a window. Times are samples at the
 rate it is given, as the engine folds them at load, and `bind(rate)`
 folds a node's times again for a voice to run at another rate, as the
 engine at that rate would; a knob's default and range stay at the
-compiled rate. A patch using a
-plugin with no kernel, or a loop, is refused with the node named. An
-effect compiles too: its `render()` takes `in[channel]`, the io's `in<N>`,
-and one that reads anything else the engine hands an effect is refused.
-A delay's line is the voice's, sized and zeroed as the plugin's state is
-when its length changes. `start()` makes the voice
-new again, so a firmware can keep a pool of them, and seeds its noises:
+compiled rate. A patch using a plugin with no kernel is refused with the
+node named.
+
+A loop compiles if it is entered at one node and runs through
+`math::add`, `math::mul`, `math::max`, `filt::allpass`, `filt::svf` and
+`delay::echo` alone, back into their signal inputs. The engine runs a
+loop a sample at a time in its nodes' child order, and the voice runs it
+in the same order: an output read before its node runs is a float carried
+from the sample before, which starts at the value the patch gives that
+output. An echo on a loop needs a ring of a fixed size, which `bind()`
+allocates. A recycled engine voice starts its carries again; an effect
+reset by a stop keeps them, as its nodes keep their outputs, and clears
+the rest of its state. A video patch's loop is refused.
+
+An effect compiles too: its `render()` takes `in[channel]`, the io's
+`in<N>`, and one that reads anything else the engine hands an effect is
+refused. A delay's line is the voice's, sized and zeroed as the plugin's
+state is when its length changes. `start()` makes the voice new again,
+so a firmware can keep a pool of them, and seeds its noises:
 `start(note, velocity, seed)`, the seed 0 if none is given, so a
 firmware passes each voice a seed of its own or every voice's noise is
 the same stream. A knob's member is its name after `k_` (`k_bright`),
