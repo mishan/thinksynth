@@ -3230,6 +3230,229 @@ num (double v)
     return s;
 }
 
+/* One note of `text', A4, for `seconds': each side. False if it does not
+   load. */
+static bool
+sides (const string &plugins, const string &text, double seconds,
+       vector<float> &left, vector<float> &right)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    if (synth.loadTreeText("templatecheck.dsp", text, 0, 100) == NULL)
+        return false;
+
+    const int window = synth.getWindowlen();
+
+    left.clear();
+    right.clear();
+    synth.addNote(0, 69, 100);
+    while (left.size() < seconds * TH_DEFAULT_SAMPLES)
+    {
+        synth.process();
+
+        const float *out = synth.getOutput();
+
+        left.insert(left.end(), out, out + window);
+        right.insert(right.end(), out + window, out + 2 * window);
+    }
+
+    return true;
+}
+
+/* A patch of one stereo io node over `nodes', its sides `out0' and `out1'. */
+static string
+stereoPatch (const string &use, const string &nodes, const string &out0,
+             const string &out1)
+{
+    return "name \"w\";\nuse \"" + use + "\";\n" + nodes +
+           "node ionode { channels = 2; out0 = " + out0 + "; out1 = " + out1 +
+           "; play = 1; };\nio ionode;\n";
+}
+
+/* The level of `hz' in `n' samples from `from', through a Hann window. */
+static double
+level (const vector<float> &v, size_t from, size_t n, double hz)
+{
+    double re = 0, im = 0;
+
+    for (size_t i = 0; i < n && from + i < v.size(); i++)
+    {
+        const double w = 2 * M_PI * hz * (double)i / TH_DEFAULT_SAMPLES;
+        const double hann = 0.5 - 0.5 * cos(2 * M_PI * (double)i / (double)n);
+
+        re += hann * v[from + i] * cos(w);
+        im -= hann * v[from + i] * sin(w);
+    }
+
+    return 4 * sqrt(re * re + im * im) / (double)n;
+}
+
+/* The RMS of a - b, or of a alone with b empty. */
+static double
+rmsOf (const vector<float> &a, const vector<float> &b = vector<float>())
+{
+    double sum = 0;
+
+    for (size_t i = 0; i < a.size(); i++)
+    {
+        const double d = a[i] - (b.empty() ? 0 : b[i]);
+
+        sum += d * d;
+    }
+
+    return a.empty() ? 0 : sqrt(sum / (double)a.size());
+}
+
+static double
+meanOf (const vector<float> &v)
+{
+    double sum = 0;
+
+    for (float x : v)
+        sum += x;
+
+    return v.empty() ? 0 : sum / (double)v.size();
+}
+
+/* The synth library's unison: its outer copies Detune cents either side
+   of the note and none further, and the sides apart by Spread. */
+static void
+unisonSounds (const string &plugins)
+{
+    for (double cents : { 40.0, 100.0 })
+    {
+        const string at = num(cents);
+        vector<float> l, r;
+
+        if (!sides(plugins, stereoPatch("synth", "node u unison { pitch = 880; detuneCents = " +
+                                        at + "; };\n", "u->out0", "u->out1"),
+                   2, l, r))
+        {
+            report(false, "unison at " + at + " cents plays", "it does not load");
+            continue;
+        }
+
+        vector<float> mono(l.size());
+
+        for (size_t i = 0; i < l.size(); i++)
+            mono[i] = l[i] + r[i];
+
+        const size_t from = TH_DEFAULT_SAMPLES / 10, n = TH_DEFAULT_SAMPLES * 3 / 2;
+        const auto at880 = [&](double c) {
+            return level(mono, from, n, 880 * exp2(c / 1200));
+        };
+        const double low = at880(-cents), high = at880(cents);
+        const double past = std::max(at880(-cents * 1.5), at880(cents * 1.5));
+
+        report(low > 0.05 && high > 0.05 && past < 0.01 * std::min(low, high),
+               "unison at " + at + " cents rings that far either side of the note "
+               "and no further",
+               "at -" + at + " " + num(low) + ", at +" + at + " " +
+               num(high) + ", at half again " + num(past));
+    }
+
+    for (double spread : { 0.0, 1.0 })
+    {
+        vector<float> l, r;
+        const bool ok = sides(plugins, stereoPatch("synth", "node u unison { pitch = 220; spread = " +
+                                                   num(spread) + "; };\n",
+                                                   "u->out0", "u->out1"), 1, l, r);
+        const double apart = rmsOf(l, r) / std::max(rmsOf(l), 1e-30);
+
+        report(ok && rmsOf(l) > 0.1 && (spread == 0 ? apart < 1e-5 : apart > 0.3),
+               spread == 0 ? "unison at Spread 0 is the same on both sides"
+                           : "unison at Spread 1 is two different sides",
+               "the sides differ by " + num(apart) + " of the left");
+    }
+}
+
+/* The perc library's modalBank: the material named rings at its own
+   second ratio and not at another's, and its lowest partial falls 60 dB
+   in Decay (s), so 30 in half of it. */
+static void
+modalBankSounds (const string &plugins)
+{
+    struct { const char *material; double second, other; } rows[] = {
+        { "bar", 2.756539, 2.8284 },
+        { "glass", 2.8284, 2.756539 },
+        { "tine", 6.266893, 5.403918 },
+        { "bell", 1.2, 2.756539 },
+    };
+
+    for (const auto &row : rows)
+    {
+        vector<float> l, r;
+        const string m = row.material;
+        const bool ok = sides(plugins, stereoPatch("perc",
+            "node click env::ad { a = 0; d = 1; };\n"
+            "node ring modalBank { input = click->out; pitch = 440; material = \"" + m +
+            "\"; decaySeconds = 1; };\n", "ring->out", "ring->out"), 1, l, r);
+        const size_t block = TH_DEFAULT_SAMPLES / 50;
+        const double second = level(l, block, 4 * block, 440 * row.second);
+        const double other = level(l, block, 4 * block, 440 * row.other);
+        const double low = ok ? level(l, TH_DEFAULT_SAMPLES / 10, block, 440) : 0;
+        const double later = ok ? level(l, TH_DEFAULT_SAMPLES * 6 / 10, block, 440) : 0;
+        const double fallDb = 20 * log10(low / std::max(later, 1e-30));
+
+        report(ok && second > 10 * other,
+               "modalBank's \"" + m + "\" rings at its own second ratio",
+               num(second) + " there, " + num(other) +
+               " at another material's");
+        if (m != "bell")
+            report(ok && fabs(fallDb - 30) < 3,
+                   "modalBank's \"" + m + "\" lowest partial falls 30 dB in half of "
+                   "Decay (s)", num(fallDb) + " dB");
+    }
+}
+
+/* The effects library's words: each changes a sound and makes its two
+   sides differ, adds no DC, and at its no-effect setting passes the sound
+   untouched. */
+static void
+effectsSound (const string &plugins)
+{
+    struct { const char *word, *wet, *dry; } rows[] = {
+        { "chorus", "", "chorusMix = 0;" },
+        { "ensemble", "", "ensembleMix = 0;" },
+        { "tremolo", "tremoloPan = 1;", "tremoloDepth = 0;" },
+        { "rotary", "", "rotaryMix = 0;" },
+    };
+    const string src = "node src osc::simple { freq = 440; waveform = 3; };\n";
+    vector<float> dl, dr;
+
+    if (!sides(plugins, stereoPatch("effects", src, "src->out", "src->out"), 1, dl, dr))
+    {
+        report(false, "the effects library's input plays", "it does not load");
+        return;
+    }
+
+    for (const auto &row : rows)
+    {
+        const string word = row.word;
+        const auto use = [&](const string &set) {
+            return stereoPatch("effects", src + "node fx " + word +
+                               " { in0 = src->out; in1 = src->out; " + set + " };\n",
+                               "fx->out0", "fx->out1");
+        };
+        vector<float> l, r, ul, ur;
+        const bool wet = sides(plugins, use(row.wet), 1, l, r);
+        const bool dry = sides(plugins, use(row.dry), 1, ul, ur);
+        const double d = rmsOf(dl);
+
+        report(wet && rmsOf(l, dl) > 0.05 * d && rmsOf(l, r) > 0.05 * d,
+               word + " changes the sound and makes its sides differ",
+               "changed by " + num(rmsOf(l, dl) / d) + ", sides apart by " +
+               num(rmsOf(l, r) / d));
+        const double dc = std::max(fabs(meanOf(l) - meanOf(dl)), fabs(meanOf(r) - meanOf(dr)));
+
+        report(wet && dc < 1e-3 * d, word + " adds no DC to a sound with none",
+               "the mean moved by " + num(dc / d) + " of the sound's RMS");
+        report(dry && rmsOf(ul, dl) < 1e-6 * d && rmsOf(ur, dr) < 1e-6 * d,
+               word + " with " + row.dry + " passes the sound untouched",
+               "changed by " + num(rmsOf(ul, dl) / d));
+    }
+}
+
 /* Each control's fields by name, as the patch shows them. */
 static Knobs
 knobFields (const string &plugins, const string &text)
@@ -4276,6 +4499,9 @@ main (int argc, char *argv[])
         librariesFound(plugins);
         librariesChange();
         librariesStandAlone();
+        unisonSounds(plugins);
+        modalBankSounds(plugins);
+        effectsSound(plugins);
         stringsNeverControls();
         prefixedKnobsEdit(plugins);
         warningsSay(plugins);

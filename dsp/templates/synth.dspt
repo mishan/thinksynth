@@ -1,6 +1,6 @@
 # Synth -- the parts of a subtractive voice around its oscillators:
-# low-passes an envelope opens, amplifiers an envelope plays, and the
-# blend of two oscillators.
+# low-passes an envelope opens, amplifiers an envelope plays, the blend
+# of two oscillators, and one oscillator as a detuned stereo stack.
 #
 #   use "synth";
 #   node tone vcf { input = osc->out; env = fenv->out;
@@ -10,7 +10,19 @@
 #   node ionode { ...; out0 = amp->out; play = amp->play; };
 #
 # Velocity reaches both: how far the filter opens, and the amplifier's
-# peak and sustain.
+# peak and sustain. A unison stack is two sides, each its own filter and
+# amplifier, the knobs shared -- here a short pulse stab an octave up:
+#
+#   node stack unison { pitch = freq->out * 2; wave = 1; detuneCents = 14; };
+#   node fenv env::adsr { a = 0; d = 180 ms; s = 0; r = 50 ms; ... };
+#   node left vcf { input = stack->out0; env = fenv->out;
+#                   velocity = ionode->velocity; };
+#   node right vcf { input = stack->out1; env = fenv->out;
+#                    velocity = ionode->velocity; };
+#   node ampl vca { input = left->out; ...; d = 300 ms; s = 0; r = 120 ms; };
+#   node ampr vca { input = right->out; ...; d = 300 ms; s = 0; r = 120 ms; };
+#   node ionode { channels = 2; ...; out0 = ampl->out; out1 = ampr->out;
+#                 play = ampl->play; };
 
 template vcf {
     description "A low-pass whose cutoff an envelope opens: Cutoff, and Envelope Depth more at the envelope's top and full velocity.";
@@ -231,4 +243,50 @@ template oscFade {
 
     port pitch2 = freqmul->out;
     port out = fade->out;
+};
+
+template unison {
+    description "Seven copies of one oscillator, the outer two Detune cents either side of the note and the rest between, spread across the stereo field by Spread: the supersaw, a string machine's or a pad's thickness. Wave is a saw, a pulse or a triangle; out0 and out1 are the left and the right.";
+    tags "oscillator, unison, detune, stereo";
+
+    @pitch;
+    @pitch.description = "The note's frequency, Hz";
+
+    @wave = 0;
+    @wave.widget = 1;
+    @wave.values = "Saw,Pulse,Triangle";
+    @wave.label = "Wave";
+
+    @detuneCents = 20;
+    @detuneCents.widget = 1;
+    @detuneCents.min = 0;
+    @detuneCents.max = 100;
+    @detuneCents.label = "Detune (cents)";
+
+    @spread = 0.8;
+    @spread.widget = 1;
+    @spread.min = 0;
+    @spread.max = 1;
+    @spread.label = "Spread";
+
+    # Uneven inner steps and starting phases, so the copies never beat
+    # or start in step; each pair split between the sides, so neither
+    # side is the sharp one.
+    node osc[7] osc::blep {
+        freq = @pitch * exp2(@detuneCents * [0, -0.31, 0.3, -0.64, 0.66, -1, 1] / 1200);
+        waveform = @wave;
+        phase = [0, 0.618, 0.236, 0.854, 0.472, 0.09, 0.708];
+    };
+    node pan[7] mixer::pan {
+        in = osc[]->out;
+        pan = @spread * [0, -0.4, 0.4, 0.75, -0.75, -1, 1];
+    };
+
+    # sqrt(2 / 7): seven uncorrelated copies panned by constant power
+    # leave each side one copy's power, the two sides together two.
+    node left math::mul { in0 = sum(pan[]->out0); in1 = 0.5345; };
+    node right math::mul { in0 = sum(pan[]->out1); in1 = 0.5345; };
+
+    port out0 = left->out;
+    port out1 = right->out;
 };

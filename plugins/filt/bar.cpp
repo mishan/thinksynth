@@ -32,17 +32,7 @@
 
 #include "think.h"
 
-#include "modal.h"
-
-static const double ratios[] = { 1, 2.756539, 5.403918, 8.932950, 13.344287,
-                                 18.637888, 24.813756, 31.871891, 39.812293,
-                                 48.634962, 58.339898, 68.927100, 80.396570,
-                                 92.748306, 105.982309, 120.098579 };
-
-static const thkModal::Material bar = {
-    ratios, (int)(sizeof ratios / sizeof ratios[0]), 8, 1, 1, -6,
-    "The pitch heard: the bar's lowest mode"
-};
+#include "materials.h"
 
 std::atomic<int> args[MODAL_ARGS];
 
@@ -57,7 +47,7 @@ int module_init (thPlugin *plugin)
 {
     plugin->setDesc (desc);
     plugin->setState (mystate);
-    thModalInit(plugin, args, bar);
+    thModalInit(plugin, args, thkBar);
 
     return 0;
 }
@@ -71,5 +61,5 @@ void module_prepare (thNode *node, thSynthTree *mod, unsigned int samples,
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
-    return thModalCallback(node, mod, windowlen, samples, args, bar);
+    return thModalCallback(node, mod, windowlen, samples, args, thkBar);
 }

@@ -1,6 +1,7 @@
 # Percussion -- the parts of a synthesized drum: a sine whose pitch falls
 # as the head slackens, a burst of noise for the beater, and the drive and
-# envelope the sum is played through.
+# envelope the sum is played through; and a struck thing's ring, which
+# the beater sets going.
 #
 #   use "perc";
 #   node body sweptSine { pitch = @tune; };
@@ -9,7 +10,13 @@
 #                       velocity = ionode->velocity; attack = 0.5 ms; };
 #   node ionode { ...; out0 = amp->out; play = amp->play; };
 #
-# Nothing here sustains: a drum is over when its envelope says so.
+# Nothing here sustains: a drum is over when its envelope says so, and a
+# ring when it has died away:
+#
+#   node strike noiseBurst { length = 1 ms; };
+#   node ring modalBank { input = strike->out * ionode->velocity;
+#                         pitch = freq->out; material = "tine"; };
+#   node ionode { ...; out0 = ring->out; play = ring->play; };
 
 template sweptSine {
     description "A sine that starts Pitch Drop above its pitch, as a ratio, and falls to it over Sweep: a struck head.";
@@ -79,4 +86,46 @@ template driveAmp {
 
     port out = vca->out;
     port play = env->play;
+};
+
+template modalBank {
+    description "What a struck thing rings with: partials at the ratios of `material', none a harmonic, each dying at its own rate, the high ones first and sooner still with Damping, and Brightness tilting them louder or softer. `bar' a glockenspiel, wind chimes or a triangle; `bell' a church bell; `plate' a gong or sheet metal; `membrane' a drumhead; `glass' a wine glass or a singing bowl; `tine' a kalimba or a music box. Strike it with a click or a short burst of noise.";
+    tags "percussion, modal, resonator, bell, mallet";
+
+    @input;
+    @input.description = "The strike: a click, a burst of noise, a mallet";
+    @pitch;
+    @pitch.description = "The pitch heard, Hz: the lowest partial, or a bell's prime";
+    @material = "bar";
+    @material.description = "What is struck: bar, bell, plate, membrane, glass or tine";
+
+    @decaySeconds = 2;
+    @decaySeconds.widget = 1;
+    @decaySeconds.min = 0.05;
+    @decaySeconds.max = 20;
+    @decaySeconds.label = "Decay (s)";
+
+    @damping = 0;
+    @damping.widget = 1;
+    @damping.min = -1;
+    @damping.max = 1;
+    @damping.label = "Damping";
+
+    @tiltDb = 0;
+    @tiltDb.widget = 1;
+    @tiltDb.min = -12;
+    @tiltDb.max = 12;
+    @tiltDb.label = "Brightness (dB/oct)";
+
+    node bank filt::modal {
+        in = @input;
+        freq = @pitch;
+        material = @material;
+        decay = @decaySeconds;
+        damp = @damping;
+        tilt = @tiltDb;
+    };
+
+    port out = bank->out;
+    port play = bank->play;
 };

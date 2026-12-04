@@ -261,8 +261,16 @@ tail a bore rings on with; the flute, clarinet and sax patches use the
 library directly. `dsp/templates/perc.dspt` is the parts of a synthesized
 drum: `sweptSine`, a sine falling to its pitch (`drop`, `sweep`);
 `noiseBurst`, a few milliseconds of noise; and `driveAmp`, saturation into
-a decaying envelope (`decay`, `drive`). `dsp/templates/drum808.dspt` builds
+a decaying envelope (`decay`, `drive`); and `modalBank`, a struck thing's
+ring on `filt::modal`, its partials at the ratios of a `material` named by a
+string (`bar`, `bell`, `plate`, `membrane`, `glass`, `tine`), with
+`decaySeconds`, `damping` and `tiltDb`. `dsp/templates/drum808.dspt` builds
 `tunedDrum` on them, the 808's kick, toms and congas.
+`dsp/templates/effects.dspt` is what a sound is played through, each a left
+and a right in (`in0`, `in1`) and out (`out0`, `out1`), in a voice or an
+effect graph: `chorus`, `ensemble` (a string machine's), `tremolo` (its
+`tremoloPan` from a level swing to a side-to-side one) and `rotary` (a
+rotating speaker, `rotarySpeed` from slow to fast).
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,
@@ -301,7 +309,9 @@ opens) and `keyAmp`. The synth library also has the TS-1's parts:
 `adsfrVca`, an amplifier whose sustain falls away while the key is held
 (`f`); `rangeVcf`, a resonant low-pass an envelope sweeps from `lo` to
 `hi`; and `oscFade`, two oscillators blended, the second's pitch a multiple
-of the first's (`oscmul`, `oscfade`). `dsp/templates/tsvoice.dspt` builds
+of the first's (`oscmul`, `oscfade`). Its `unison` is seven copies of one
+oscillator (`wave`) up to `detuneCents` either side of the note, spread
+across the two sides by `spread`, out as `out0` and `out1`. `dsp/templates/tsvoice.dspt` builds
 `trackLow` on them, a low-pass that follows the key (`cutoffRatio`,
 `famt`), and `sweptPair`, Leif Ames's TS-1 voice after its two
 oscillators. A parameter's name carries its unit; a patch whose knob has
