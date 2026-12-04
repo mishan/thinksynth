@@ -1,0 +1,283 @@
+# Effects -- what a sound is played through: copies of it a few cents
+# out of tune for width, a level or a side that swings, and a rotating
+# speaker. Each takes a left and a right, in0 and in1, and gives a left
+# and a right, out0 and out1; a mono voice gives both the same signal.
+#
+#   use "effects";
+#   node wide chorus { in0 = amp->out; in1 = amp->out; };
+#   node ionode { channels = 2; ...; out0 = wide->out0; out1 = wide->out1;
+#                 play = amp->play; };
+#
+# The others are used the same way, their knobs set for the sound:
+#
+#   node wide ensemble { in0 = amp->out; in1 = amp->out; };
+#   node trem tremolo { in0 = amp->out; in1 = amp->out;
+#                       tremoloRateHz = 6; tremoloDepth = 0.6; };
+#   node spin rotary { in0 = amp->out; in1 = amp->out; rotarySpeed = 1; };
+#
+# In a voice each note is played through its own. In an effect graph,
+# with in0 = ionode->in0 and in1 = ionode->in1, a channel's chord is
+# played through one.
+
+template chorus {
+    description "A stereo chorus: two copies a side on a short delay, drifting sharp and flat, the sides half a cycle apart. Width and shimmer for pads, keys and clean plucks; slow and deep is a tape wobble.";
+    tags "effect, chorus, stereo, modulation";
+
+    @in0;
+    @in0.description = "The left side, or the whole of a mono sound";
+    @in1;
+    @in1.description = "The right side, or the same mono sound";
+
+    @chorusRateHz = 0.6;
+    @chorusRateHz.widget = 1;
+    @chorusRateHz.min = 0.05;
+    @chorusRateHz.max = 6;
+    @chorusRateHz.label = "Chorus Rate (Hz)";
+
+    @chorusDepth = 3 ms;
+    @chorusDepth.widget = 1;
+    @chorusDepth.min = 0.1ms;
+    @chorusDepth.max = 10ms;
+    @chorusDepth.label = "Chorus Depth";
+
+    @chorusMix = 0.5;
+    @chorusMix.widget = 1;
+    @chorusMix.min = 0;
+    @chorusMix.max = 1;
+    @chorusMix.label = "Chorus Mix";
+
+    node left delay::chorus {
+        in = @in0;
+        rate = @chorusRateHz;
+        depth = @chorusDepth;
+        delay = 12 ms;
+        taps = 2;
+        mix = @chorusMix;
+        phase = 0;
+    };
+    node right delay::chorus {
+        in = @in1;
+        rate = @chorusRateHz;
+        depth = @chorusDepth;
+        delay = 12 ms;
+        taps = 2;
+        mix = @chorusMix;
+        phase = 0.5;
+    };
+
+    port out0 = left->out;
+    port out1 = right->out;
+};
+
+template ensemble {
+    description "A string machine's ensemble: a slow sweep and a fast shimmer at once on dark delay lines, a side each. What turns a sawtooth organ into a string section; for string machines, string pads and polysynth chords.";
+    tags "effect, chorus, ensemble, strings, stereo";
+
+    @in0;
+    @in0.description = "The left side, or the whole of a mono sound";
+    @in1;
+    @in1.description = "The right side, or the same mono sound";
+
+    @ensembleRateHz = 0.6;
+    @ensembleRateHz.widget = 1;
+    @ensembleRateHz.min = 0.1;
+    @ensembleRateHz.max = 3;
+    @ensembleRateHz.label = "Ensemble Rate (Hz)";
+
+    @ensembleDepth = 2.5 ms;
+    @ensembleDepth.widget = 1;
+    @ensembleDepth.min = 0.1ms;
+    @ensembleDepth.max = 8ms;
+    @ensembleDepth.label = "Ensemble Depth";
+
+    @ensembleMix = 0.5;
+    @ensembleMix.widget = 1;
+    @ensembleMix.min = 0;
+    @ensembleMix.max = 1;
+    @ensembleMix.label = "Ensemble Mix";
+
+    # Two lines in series, so every path through them is swept by both.
+    node slowl delay::chorus {
+        in = @in0;
+        rate = @ensembleRateHz;
+        depth = @ensembleDepth;
+        delay = 8 ms;
+        taps = 3;
+        mix = 1;
+        phase = 0;
+    };
+    node slowr delay::chorus {
+        in = @in1;
+        rate = @ensembleRateHz;
+        depth = @ensembleDepth;
+        delay = 8 ms;
+        taps = 3;
+        mix = 1;
+        phase = 0.5;
+    };
+    node fastl delay::chorus {
+        in = slowl->out;
+        rate = 5.8;
+        depth = 0.25 ms;
+        delay = 2 ms;
+        taps = 3;
+        mix = 1;
+        phase = 0;
+    };
+    node fastr delay::chorus {
+        in = slowr->out;
+        rate = 5.8;
+        depth = 0.25 ms;
+        delay = 2 ms;
+        taps = 3;
+        mix = 1;
+        phase = 0.5;
+    };
+
+    # A bucket-brigade line's own low-pass.
+    node darkl filt::svf { in = fastl->out; cutoff = 7000; res = 0; };
+    node darkr filt::svf { in = fastr->out; cutoff = 7000; res = 0; };
+
+    # Nine paths out of tune with each other average to about half the
+    # level of one, so the wet is doubled.
+    node left mixer::fade { in0 = @in0; in1 = darkl->out_low * 2; fade = @ensembleMix; };
+    node right mixer::fade { in0 = @in1; in1 = darkr->out_low * 2; fade = @ensembleMix; };
+
+    port out0 = left->out;
+    port out1 = right->out;
+};
+
+template tremolo {
+    description "A level that swings at Tremolo Rate, dipping by Tremolo Depth. At Tremolo Pan 0 both sides swing together, a guitar amplifier's tremolo; at 1 they swing opposite and the sound moves from side to side, a suitcase electric piano's.";
+    tags "effect, tremolo, autopan, stereo, modulation";
+
+    @in0;
+    @in0.description = "The left side, or the whole of a mono sound";
+    @in1;
+    @in1.description = "The right side, or the same mono sound";
+
+    @tremoloRateHz = 4.5;
+    @tremoloRateHz.widget = 1;
+    @tremoloRateHz.min = 0.1;
+    @tremoloRateHz.max = 15;
+    @tremoloRateHz.label = "Tremolo Rate (Hz)";
+
+    @tremoloDepth = 0.5;
+    @tremoloDepth.widget = 1;
+    @tremoloDepth.min = 0;
+    @tremoloDepth.max = 1;
+    @tremoloDepth.label = "Tremolo Depth";
+
+    @tremoloPan = 0;
+    @tremoloPan.widget = 1;
+    @tremoloPan.min = 0;
+    @tremoloPan.max = 1;
+    @tremoloPan.label = "Tremolo Pan";
+
+    node lfo osc::window { freq = @tremoloRateHz; waveform = 0; };
+
+    node left mixer::mul { in0 = @in0; in1 = 1 - @tremoloDepth * lfo->out; };
+    node right mixer::mul {
+        in0 = @in1;
+        in1 = 1 - @tremoloDepth * (lfo->out + @tremoloPan * (1 - 2 * lfo->out));
+    };
+
+    port out0 = left->out;
+    port out1 = right->out;
+};
+
+template rotary {
+    description "A rotating speaker: a horn and a drum spinning at rates of their own, each swinging the pitch and the level, the two sides on opposite faces of the cabinet. Rotary Speed is slow at 0 and fast at 1; moved while a note holds, the horn spins up first and the drum follows. The organ's speaker, and a thick wobble on anything else.";
+    tags "effect, rotary, leslie, organ, stereo, modulation";
+
+    @in0;
+    @in0.description = "The left side, or the whole of a mono sound";
+    @in1;
+    @in1.description = "The right side, or the same mono sound";
+
+    @rotarySpeed = 0;
+    @rotarySpeed.widget = 1;
+    @rotarySpeed.min = 0;
+    @rotarySpeed.max = 1;
+    @rotarySpeed.label = "Rotary Speed";
+
+    @rotaryMix = 0.8;
+    @rotaryMix.widget = 1;
+    @rotaryMix.min = 0;
+    @rotaryMix.max = 1;
+    @rotaryMix.label = "Rotary Mix";
+
+    # The rotors chase the knob, the light horn sooner than the heavy
+    # drum, so a change of speed is heard as the two drifting apart.
+    node hornspin misc::slew { in = @rotarySpeed; time = 900 ms; };
+    node drumspin misc::slew { in = @rotarySpeed; time = 2200 ms; };
+    # Not a simple fraction of each other, so the two never line up.
+    node hornrate math::add { in0 = 0.8; in1 = hornspin->out * 5.8; };
+    node drumrate math::add { in0 = 0.65; in1 = drumspin->out * 4.45; };
+
+    # The horn takes the highs and the drum the lows.
+    node splitl filt::svf { in = @in0; cutoff = 800; res = 0; };
+    node splitr filt::svf { in = @in1; cutoff = 800; res = 0; };
+
+    node hornl delay::chorus {
+        in = splitl->out_high;
+        rate = hornrate->out;
+        depth = 1.6 ms;
+        delay = 3 ms;
+        taps = 1;
+        mix = 1;
+        phase = 0;
+    };
+    node hornr delay::chorus {
+        in = splitr->out_high;
+        rate = hornrate->out;
+        depth = 1.6 ms;
+        delay = 3 ms;
+        taps = 1;
+        mix = 1;
+        phase = 0.5;
+    };
+    node druml delay::chorus {
+        in = splitl->out_low;
+        rate = drumrate->out;
+        depth = 0.96 ms;
+        delay = 3 ms;
+        taps = 1;
+        mix = 1;
+        phase = 0.25;
+    };
+    node drumr delay::chorus {
+        in = splitr->out_low;
+        rate = drumrate->out;
+        depth = 0.96 ms;
+        delay = 3 ms;
+        taps = 1;
+        mix = 1;
+        phase = 0.75;
+    };
+
+    # What one side's microphone hears coming, the other hears going.
+    node hornlfo osc::window { freq = hornrate->out; waveform = 0; };
+    node drumlfo osc::window { freq = drumrate->out; waveform = 0; };
+
+    # A baffle throws less at the microphone than a horn does, so the
+    # drum swings the level half as far.
+    node hornampl mixer::mul { in0 = hornl->out; in1 = 0.6 + hornlfo->out * 0.4; };
+    node hornampr mixer::mul { in0 = hornr->out; in1 = 1 - hornlfo->out * 0.4; };
+    node drumampl mixer::mul { in0 = druml->out; in1 = 0.8 + drumlfo->out * 0.2; };
+    node drumampr mixer::mul { in0 = drumr->out; in1 = 1 - drumlfo->out * 0.2; };
+
+    node left mixer::fade {
+        in0 = @in0;
+        in1 = (hornampl->out + drumampl->out) * 0.9;
+        fade = @rotaryMix;
+    };
+    node right mixer::fade {
+        in0 = @in1;
+        in1 = (hornampr->out + drumampr->out) * 0.9;
+        fade = @rotaryMix;
+    };
+
+    port out0 = left->out;
+    port out1 = right->out;
+};

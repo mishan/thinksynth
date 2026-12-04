@@ -3355,6 +3355,49 @@ unisonSounds (const string &plugins)
     }
 }
 
+/* The effects library's words: each changes a sound and makes its two
+   sides differ, and at its no-effect setting passes the sound untouched. */
+static void
+effectsSound (const string &plugins)
+{
+    struct { const char *word, *wet, *dry; } rows[] = {
+        { "chorus", "", "chorusMix = 0;" },
+        { "ensemble", "", "ensembleMix = 0;" },
+        { "tremolo", "tremoloPan = 1;", "tremoloDepth = 0;" },
+        { "rotary", "", "rotaryMix = 0;" },
+    };
+    const string src = "node src osc::simple { freq = 440; waveform = 3; };\n";
+    vector<float> dl, dr;
+
+    if (!sides(plugins, stereoPatch("effects", src, "src->out", "src->out"), 1, dl, dr))
+    {
+        report(false, "the effects library's input plays", "it does not load");
+        return;
+    }
+
+    for (const auto &row : rows)
+    {
+        const string word = row.word;
+        const auto use = [&](const string &set) {
+            return stereoPatch("effects", src + "node fx " + word +
+                               " { in0 = src->out; in1 = src->out; " + set + " };\n",
+                               "fx->out0", "fx->out1");
+        };
+        vector<float> l, r, ul, ur;
+        const bool wet = sides(plugins, use(row.wet), 1, l, r);
+        const bool dry = sides(plugins, use(row.dry), 1, ul, ur);
+        const double d = rmsOf(dl);
+
+        report(wet && rmsOf(l, dl) > 0.05 * d && rmsOf(l, r) > 0.05 * d,
+               word + " changes the sound and makes its sides differ",
+               "changed by " + num(rmsOf(l, dl) / d) + ", sides apart by " +
+               num(rmsOf(l, r) / d));
+        report(dry && rmsOf(ul, dl) < 1e-6 * d && rmsOf(ur, dr) < 1e-6 * d,
+               word + " with " + row.dry + " passes the sound untouched",
+               "changed by " + num(rmsOf(ul, dl) / d));
+    }
+}
+
 /* Each control's fields by name, as the patch shows them. */
 static Knobs
 knobFields (const string &plugins, const string &text)
@@ -4402,6 +4445,7 @@ main (int argc, char *argv[])
         librariesChange();
         librariesStandAlone();
         unisonSounds(plugins);
+        effectsSound(plugins);
         stringsNeverControls();
         prefixedKnobsEdit(plugins);
         warningsSay(plugins);

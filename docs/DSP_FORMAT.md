@@ -263,6 +263,11 @@ drum: `sweptSine`, a sine falling to its pitch (`drop`, `sweep`);
 `noiseBurst`, a few milliseconds of noise; and `driveAmp`, saturation into
 a decaying envelope (`decay`, `drive`). `dsp/templates/drum808.dspt` builds
 `tunedDrum` on them, the 808's kick, toms and congas.
+`dsp/templates/effects.dspt` is what a sound is played through, each a left
+and a right in (`in0`, `in1`) and out (`out0`, `out1`), in a voice or an
+effect graph: `chorus`, `ensemble` (a string machine's), `tremolo` (its
+`tremoloPan` from a level swing to a side-to-side one) and `rotary` (a
+rotating speaker, `rotarySpeed` from slow to fast).
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,
