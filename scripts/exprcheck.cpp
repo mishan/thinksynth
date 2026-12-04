@@ -351,6 +351,55 @@ static bool refused (thSynth &synth, const string &text)
     return false;
 }
 
+/* Exercise the same prepared tree across differently sized calls. An
+   impulse alone hides the choice of back edge at y; observe z as well.
+   The second impulse falls inside or on the boundary of different calls. */
+static bool feedbackTiming (thSynth &synth, const string &patch, bool self,
+                            bool enterAtZ, const vector<int> &blocks)
+{
+    thSynthTree *tree = synth.parseTreeText("feedback timing", patch);
+    if (!tree || !tree->feedback())
+    {
+        delete tree;
+        return false;
+    }
+
+    int frame = 0;
+    float oldY = 0, oldZ = 0;
+    bool match = true;
+    for (int frames : blocks)
+    {
+        thArg *input = tree->IONode()->getArg("in0");
+        float *data = input->allocate(frames);
+        for (int i = 0; i < frames; ++i)
+            data[i] = frame + i == 0 ? 1.f : frame + i == 5 ? -0.25f : 0.f;
+        tree->markAllNodes();
+        tree->process(frames);
+
+        thArg *y = tree->findNode("y")->getArg("out");
+        thArg *z = self ? NULL : tree->findNode("z")->getArg("out");
+        for (int i = 0; i < frames; ++i, ++frame)
+        {
+            const float x = frame == 0 ? 1.f : frame == 5 ? -0.25f : 0.f;
+            const float wantY = self ? x + oldY : x + (enterAtZ ? oldZ : oldY * 0.5f);
+            const float wantZ = (enterAtZ ? wantY : oldY) * 0.5f;
+            if ((*y)[i] != wantY || (z && (*z)[i] != wantZ))
+            {
+                fprintf(stderr, "feedback frame %d: y=%g expected %g, z=%g expected %g\n",
+                        frame, (*y)[i], wantY, z ? (*z)[i] : 0.f, wantZ);
+                match = false;
+                break;
+            }
+            oldY = wantY;
+            oldZ = wantZ;
+        }
+        if (!match)
+            break;
+    }
+    delete tree;
+    return match;
+}
+
 int main (int argc, char **argv)
 {
     string pluginPath = PLUGIN_PATH;
@@ -937,6 +986,30 @@ int main (int argc, char **argv)
                      NodeEdit::NOT_A_VALUE && b == text,
                  "a list in arithmetic, and an entry that is a control, are "
                  "refused untouched", why);
+    }
+
+    {
+        const string input = "node io1 { channels = 1; in0 = 0; ";
+        const string y = "node y math::add { in0 = io1->in0; in1 = ";
+        const string z = "node z math::mul { in0 = y->out; in1 = 0.5; }; io io1;";
+        struct Case { const char *name; string patch; bool self, enterAtZ; };
+        const Case cases[] = {
+            {"self edge", input + "out0 = y->out; }; " + y + "y->out; }; io io1;", true, false},
+            {"enter y", input + "out0 = y->out; }; " + y + "z->out; }; " + z, false, false},
+            {"enter z", input + "out0 = z->out; }; " + y + "z->out; }; " + z, false, true},
+            /* readsOf follows the alias, while the child walk sees the I/O
+               node. The residual loop walk fires z after y in this fixture. */
+            {"io alias", input + "out0 = y->out; zz = z->out; }; " + y + "io1->zz; }; " + z,
+             false, true}
+        };
+        for (const Case &c : cases)
+        {
+            bool good = true;
+            for (const vector<int> &blocks : {vector<int>(16, 1), vector<int>{16},
+                                              vector<int>{5, 1, 7, 3}})
+                good = feedbackTiming(synth, c.patch, c.self, c.enterAtZ, blocks) && good;
+            okOrFail(good, string("sample-exact feedback across block boundaries: ") + c.name, "");
+        }
     }
 
     /* ---- a loop in a graph ------------------------------------------------ */
