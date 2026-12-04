@@ -301,7 +301,9 @@ opens) and `keyAmp`. The synth library also has the TS-1's parts:
 `adsfrVca`, an amplifier whose sustain falls away while the key is held
 (`f`); `rangeVcf`, a resonant low-pass an envelope sweeps from `lo` to
 `hi`; and `oscFade`, two oscillators blended, the second's pitch a multiple
-of the first's (`oscmul`, `oscfade`). `dsp/templates/tsvoice.dspt` builds
+of the first's (`oscmul`, `oscfade`). Its `unison` is seven copies of one
+oscillator (`wave`) up to `detuneCents` either side of the note, spread
+across the two sides by `spread`, out as `out0` and `out1`. `dsp/templates/tsvoice.dspt` builds
 `trackLow` on them, a low-pass that follows the key (`cutoffRatio`,
 `famt`), and `sweptPair`, Leif Ames's TS-1 voice after its two
 oscillators. A parameter's name carries its unit; a patch whose knob has

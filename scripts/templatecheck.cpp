@@ -3230,6 +3230,131 @@ num (double v)
     return s;
 }
 
+/* One note of `text', A4, for `seconds': each side. False if it does not
+   load. */
+static bool
+sides (const string &plugins, const string &text, double seconds,
+       vector<float> &left, vector<float> &right)
+{
+    thSynth synth(plugins, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    if (synth.loadTreeText("templatecheck.dsp", text, 0, 100) == NULL)
+        return false;
+
+    const int window = synth.getWindowlen();
+
+    left.clear();
+    right.clear();
+    synth.addNote(0, 69, 100);
+    while (left.size() < seconds * TH_DEFAULT_SAMPLES)
+    {
+        synth.process();
+
+        const float *out = synth.getOutput();
+
+        left.insert(left.end(), out, out + window);
+        right.insert(right.end(), out + window, out + 2 * window);
+    }
+
+    return true;
+}
+
+/* A patch of one stereo io node over `nodes', its sides `out0' and `out1'. */
+static string
+stereoPatch (const string &use, const string &nodes, const string &out0,
+             const string &out1)
+{
+    return "name \"w\";\nuse \"" + use + "\";\n" + nodes +
+           "node ionode { channels = 2; out0 = " + out0 + "; out1 = " + out1 +
+           "; play = 1; };\nio ionode;\n";
+}
+
+/* The level of `hz' in `n' samples from `from', through a Hann window. */
+static double
+level (const vector<float> &v, size_t from, size_t n, double hz)
+{
+    double re = 0, im = 0;
+
+    for (size_t i = 0; i < n && from + i < v.size(); i++)
+    {
+        const double w = 2 * M_PI * hz * (double)i / TH_DEFAULT_SAMPLES;
+        const double hann = 0.5 - 0.5 * cos(2 * M_PI * (double)i / (double)n);
+
+        re += hann * v[from + i] * cos(w);
+        im -= hann * v[from + i] * sin(w);
+    }
+
+    return 4 * sqrt(re * re + im * im) / (double)n;
+}
+
+/* The RMS of a - b, or of a alone with b empty. */
+static double
+rmsOf (const vector<float> &a, const vector<float> &b = vector<float>())
+{
+    double sum = 0;
+
+    for (size_t i = 0; i < a.size(); i++)
+    {
+        const double d = a[i] - (b.empty() ? 0 : b[i]);
+
+        sum += d * d;
+    }
+
+    return a.empty() ? 0 : sqrt(sum / (double)a.size());
+}
+
+/* The synth library's unison: its outer copies Detune cents either side
+   of the note and none further, and the sides apart by Spread. */
+static void
+unisonSounds (const string &plugins)
+{
+    for (double cents : { 40.0, 100.0 })
+    {
+        const string at = num(cents);
+        vector<float> l, r;
+
+        if (!sides(plugins, stereoPatch("synth", "node u unison { pitch = 880; detuneCents = " +
+                                        at + "; };\n", "u->out0", "u->out1"),
+                   2, l, r))
+        {
+            report(false, "unison at " + at + " cents plays", "it does not load");
+            continue;
+        }
+
+        vector<float> mono(l.size());
+
+        for (size_t i = 0; i < l.size(); i++)
+            mono[i] = l[i] + r[i];
+
+        const size_t from = TH_DEFAULT_SAMPLES / 10, n = TH_DEFAULT_SAMPLES * 3 / 2;
+        const auto at880 = [&](double c) {
+            return level(mono, from, n, 880 * exp2(c / 1200));
+        };
+        const double low = at880(-cents), high = at880(cents);
+        const double past = std::max(at880(-cents * 1.5), at880(cents * 1.5));
+
+        report(low > 0.05 && high > 0.05 && past < 0.01 * std::min(low, high),
+               "unison at " + at + " cents rings that far either side of the note "
+               "and no further",
+               "at -" + at + " " + num(low) + ", at +" + at + " " +
+               num(high) + ", at half again " + num(past));
+    }
+
+    for (double spread : { 0.0, 1.0 })
+    {
+        vector<float> l, r;
+        const bool ok = sides(plugins, stereoPatch("synth", "node u unison { pitch = 220; spread = " +
+                                                   num(spread) + "; };\n",
+                                                   "u->out0", "u->out1"), 1, l, r);
+        const double apart = rmsOf(l, r) / std::max(rmsOf(l), 1e-30);
+
+        report(ok && rmsOf(l) > 0.1 && (spread == 0 ? apart < 1e-5 : apart > 0.3),
+               spread == 0 ? "unison at Spread 0 is the same on both sides"
+                           : "unison at Spread 1 is two different sides",
+               "the sides differ by " + num(apart) + " of the left");
+    }
+}
+
 /* Each control's fields by name, as the patch shows them. */
 static Knobs
 knobFields (const string &plugins, const string &text)
@@ -4276,6 +4401,7 @@ main (int argc, char *argv[])
         librariesFound(plugins);
         librariesChange();
         librariesStandAlone();
+        unisonSounds(plugins);
         stringsNeverControls();
         prefixedKnobsEdit(plugins);
         warningsSay(plugins);
