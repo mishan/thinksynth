@@ -202,7 +202,10 @@ struct thkChorus
         return out;
     }
 
-    /* A compiled voice's: its line a vector, reserved at bind. */
+    /* A compiled voice's: its line a vector, which grows here, allocating,
+       unless it was reserved. The voice's prime() reserves the longest line
+       its rate allows; the engine calls it at bind, and a standalone voice's
+       caller calls it after bind(), before rendering on a real-time thread. */
     float tick (std::vector<float> &line, float in, float rate, float depth,
                 float delay, float mix, float taps, float offset, float feedback,
                 unsigned int samples)
