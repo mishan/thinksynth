@@ -37,8 +37,10 @@
  * the output does not depend on where a window starts, and no tangent a
  * sample through every decay. The gain is from v itself.
  *
- * `play' is 1 while v is above 1e-4 or anything holds it open: a voice
- * whose note is a strike ends when it has rung out.
+ * `play' is 1 while v is above 1e-3 or anything holds it open: a voice
+ * whose note is a strike ends when it has rung out. The gain there is
+ * -120 dB, under 16 bits and anything audible, and the fall from there is
+ * at its slowest: seconds more of a voice nobody can hear.
  */
 
 #include <math.h>
@@ -59,7 +61,7 @@ std::atomic<int> args[INOUT_STATE + 1];
 #define LPG_STEPS 256
 
 /* Where `play' says it has rung out. */
-#define LPG_SILENT 1e-4f
+#define LPG_SILENT 1e-3f
 
 void module_cleanup (thPlugin *plugin)
 {

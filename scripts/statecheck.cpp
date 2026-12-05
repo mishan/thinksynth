@@ -4476,6 +4476,83 @@ static void checkLpg (const string &pluginPath)
                  said);
     }
 
+    /* Struck every `every' seconds, the first at `every', through the gain
+       alone on a held level, across its times and levels: `play' is 1
+       wherever the gain is above -120 dB, 0 once it has been closing under
+       that for 10 ms, and the second strike opens it again within 2 s,
+       whether `play' had ended or not. */
+    {
+        const double floorGain = 1e-6;
+        const size_t settle = R / 100;
+        string bad;
+        int ended = 0, ringing = 0;
+
+        for (float open : { 0.1f, 5.0f, 300.0f })
+            for (float close : { 0.1f, 30.0f, 220.0f, 1500.0f })
+                for (float level : { 0.05f, 0.4f, 1.0f })
+                    for (float every : { 0.5f, 8.0f })
+                    {
+                        vector<NodeSpec> spec = lpgGraph(0, 0, 0, 0, 2, open,
+                                                         close);
+                        NodeSpec dc, pulse;
+
+                        dc.name = "src";
+                        dc.spelling = "math/add";
+                        dc.values.push_back(Value{ "in0", 0.5f });
+                        dc.values.push_back(Value{ "in1", 0 });
+                        spec[0] = dc;
+                        pulse.name = "pulse";
+                        pulse.spelling = "osc/simple";
+                        pulse.values.push_back(Value{ "freq", 1 / every });
+                        spec.push_back(pulse);
+                        spec[1].values.erase(spec[1].values.begin() + 1);
+                        spec[1].values.push_back(Value{ "level", level });
+                        spec[1].wires.push_back(Wire{ "strike", "pulse",
+                                                      "sync" });
+
+                        const size_t second = (size_t)(R * every * 2);
+                        vector< vector<float> > got;
+
+                        if (!play(spec, (unsigned)(second + R * 2), got))
+                            return;
+
+                        const vector<float> &out = got[1], &on = got[2];
+                        size_t under = 0;
+                        bool cut = false, stuck = false;
+                        float after = 0;
+
+                        for (size_t i = 0; i < out.size(); i++)
+                        {
+                            const bool audible = out[i] / 0.5 >= floorGain;
+                            const bool opening = i > 0 && out[i] > out[i - 1];
+
+                            under = audible || opening ? 0 : under + 1;
+                            cut = cut || (audible && on[i] != 1);
+                            stuck = stuck || (under > settle && on[i] != 0);
+                            if (i >= second)
+                                after = fmaxf(after, out[i] / 0.5f);
+                        }
+
+                        const bool again = after > level * level * 0.9f;
+
+                        (on[second - 1] == 0 ? ended : ringing)++;
+                        if (cut || stuck || !again)
+                            bad += "open " + num(open) + " close " +
+                                   num(close) + " level " + num(level) +
+                                   " every " + num(every) +
+                                   (cut ? ": cut while audible" : "") +
+                                   (stuck ? ": plays on shut" : "") +
+                                   (again ? "" : ": the next strike is lost") +
+                                   "; ";
+                    }
+
+        okOrFail(bad.empty() && ended > 0 && ringing > 0,
+                 "filt::lpg: `play' lasts while the gain is over -120 dB, "
+                 "ends 10 ms under it, and a strike opens it again",
+                 bad + "struck again " + num(ended) + " times after `play' "
+                 "ended, " + num(ringing) + " before");
+    }
+
     /* Struck in mode 0, a saw gets darker as it fades: the share of its
        energy above 2 kHz falls from the first 30 ms to 200 ms on. */
     {
