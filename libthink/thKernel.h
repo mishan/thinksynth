@@ -94,6 +94,11 @@ static inline float thkBoundFreq (float freq, float rate)
  */
 static inline double thSinTurns (double x)
 {
+    /* From 2^52 a double has no fraction, so it is whole turns; and a long
+       long can't hold every one past that. A NaN is 0 as well. */
+    if (!(fabs(x) < 0x1p52))
+        return 0;
+
     x -= (double)(long long)(x + 0.5);
 
     if (x > 0.25)

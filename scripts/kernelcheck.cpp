@@ -1587,6 +1587,17 @@ main ()
         report("misc::drift wanders by its seeds", (alike != 20000) + (apart > 100), 0);
     }
 
+    /* thSinTurns of a number of turns too big to have a fraction, as a
+       chorus at a rate past any audio reaches: 0, not a long long's
+       overflow. */
+    {
+        int wrong = 0;
+
+        for (double x : { 0x1p52, 0x1p63, 3.3e26, -3.3e26, 1e300 })
+            wrong += thSinTurns(x) != 0;
+        report("thSinTurns of whole turns past 2^52 is 0", wrong, 0);
+    }
+
     /* delay::chorus with no depth and all wet is its delay: the input
        `delay' samples back, mixed in as the plugin mixes, across the line
        growing for a longer one: what it held is still as far back, and
