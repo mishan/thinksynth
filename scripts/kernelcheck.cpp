@@ -1550,6 +1550,13 @@ main ()
 
         report("misc::slew starts at its input, passes a NaN once and starts again",
                (first != 0.5f) + !std::isnan(nan) + (again != 0.25f), 0);
+
+        /* Under a sample, the input exactly, from anywhere. */
+        thkSlew b;
+        const float pass = thkSlew::ctl(0);
+
+        b.tick(pass, 1e8f);
+        report("misc::slew under a sample passes its input", b.tick(pass, 1) != 1, 0);
     }
 
     /* misc::drift against its half cosine from one target to the next,

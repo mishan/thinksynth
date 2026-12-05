@@ -46,6 +46,8 @@ struct thkSlew
             y = thkFinite(x) ? x : 0;
             primed = true;
         }
+        else if (k == 1)
+            y = x;
         else
             y += (x - y) * k;
 
