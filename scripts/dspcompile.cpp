@@ -643,7 +643,7 @@ struct Compiler
         /* The kernel's state starts at zero, not at what the patch wrote. */
         if (spelled(n) == "filt::allpass" || spelled(n) == "filt::svf" ||
             spelled(n) == "misc::slew" || spelled(n) == "misc::drift" ||
-            spelled(n) == "delay::chorus")
+            spelled(n) == "delay::chorus" || spelled(n) == "osc::noise")
             for (const char *name : { "last", "state", "buffer" })
             {
                 thArg *a = n->getArg(name);

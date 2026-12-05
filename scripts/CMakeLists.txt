@@ -470,6 +470,11 @@ add_test(NAME dspcompile.chorusstate
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/chorusstate.dsp" ChorusState)
 set_tests_properties(dspcompile.chorusstate PROPERTIES
                      PASS_REGULAR_EXPRESSION "ch.buffer is a starting state")
+add_test(NAME dspcompile.noisestate
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/noisestate.dsp" NoiseState)
+set_tests_properties(dspcompile.noisestate PROPERTIES
+                     PASS_REGULAR_EXPRESSION "hiss.last is a starting state")
 # What the engine does that a graph compiled for it can't: a knob's glide,
 # and the synth's noise but in an audio effect.
 add_test(NAME dspcompile.glide
