@@ -175,8 +175,8 @@ knob's glide, which `dspcompile` refuses.
   stolen voice's fade, the effect chain -- is as it was.
 - **Noise** is the synth's stream: each `osc::noise` seeds itself from it
   the window it first runs, so the order the nodes first run in is part
-  of the sound. An effect's noise with numbers for its color and amp
-  runs on its node each window, in the order the tree would run it,
+  of the sound. An audio effect's noise with numbers for its color and
+  amp, in a graph that reads no raster, runs on its node each window, in the order the tree would run it,
   before the compiled graph reads it (`thCompiledNoise`); a stop clears its state
   as it clears the rest of the effect's, and it draws its seed again.
 - **Refused:** any other `osc::noise`, and an arg the engine glides
