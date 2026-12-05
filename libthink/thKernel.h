@@ -174,7 +174,9 @@ static inline bool thPrimeGlide (bool &primed, float &y, float x)
 /* A window of a one-pole glide from `y' toward `x', `ms' its time constant:
  * what a knob's step is smoothed with. `y' is left where the glide got to,
  * and set to `x' once within a hair of it, so a glide ends rather than
- * approaching forever. */
+ * approaching forever, or once a step rounds to nothing in float: every
+ * step after would too, and at 5 ms and 48 kHz that can be short of the
+ * hair. */
 static inline void thGlide (float *out, unsigned int n, float &y, float x,
                             float ms, float rate)
 {
@@ -182,9 +184,11 @@ static inline void thGlide (float *out, unsigned int n, float &y, float x,
 
     for (unsigned int i = 0; i < n; i++)
     {
+        const float was = y;
+
         y += (x - y) * c;
 
-        if (fabsf(x - y) <= 1e-5f * fabsf(x) + 1e-9f)
+        if (y == was || fabsf(x - y) <= 1e-5f * fabsf(x) + 1e-9f)
             y = x;
 
         out[i] = y;

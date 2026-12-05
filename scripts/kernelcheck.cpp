@@ -1612,6 +1612,30 @@ main ()
         report("delay::chorus at no depth is its delay as its line grows", wrong, 0);
     }
 
+    /* A knob's glide arrives exactly, from anywhere to anywhere, within 40
+       time constants; the farthest here, 20000 to within 1e-9 of 0, is 31. */
+    {
+        static const float AT[] = { 0, 0.001f, 0.5f, 1, 30, 100, 440, 700,
+                                    1200, 5000, 9000, 12000, 20000, -1, -440 };
+        static const float RATES_HZ[] = { 22050, 44100, 48000, 96000, 192000 };
+        static const float MS[] = { 1, TH_SMOOTH_MS, 20, 100 };
+        int stalled = 0;
+
+        for (float rate : RATES_HZ)
+            for (float ms : MS)
+                for (float from : AT)
+                    for (float to : AT)
+                    {
+                        const double windows = 40 * ms * rate / 1000 / 64 + 1;
+                        float y = from, out[64];
+
+                        for (int w = 0; w < windows && y != to; w++)
+                            thGlide(out, 64, y, to, ms, rate);
+                        stalled += y != to;
+                    }
+        report("a glide arrives at its target", stalled, 0);
+    }
+
     checkPd();
 
     printf("%d failure%s\n", failed, failed == 1 ? "" : "s");

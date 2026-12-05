@@ -335,11 +335,11 @@ struct EffectKnobs
     float hi[5], lo[5];
 };
 
-/* Ends a glide arrives at, which not every pair does in float, so the
+/* Tone and low cut between ends a glide once stalled short of, so the
    svfs go back to their coefficients worked out once a window. */
 static const EffectKnobs SPRING = { "fx/spring.dsp", { "tone", "low", "mix", "chirp", "decay" },
-                                    { 8000, 500, 0.9f, 1800, 0.95f },
-                                    { 1900, 60, 0.1f, 150, 0.2f } };
+                                    { 9000, 700, 0.9f, 1800, 0.95f },
+                                    { 1200, 30, 0.1f, 150, 0.2f } };
 /* Age and Wow move together, so the wow's line grows by far after a stop
    has left it short; and the hiss sounds throughout. */
 static const EffectKnobs CASSETTE = { "fx/cassette.dsp",

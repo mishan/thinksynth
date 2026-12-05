@@ -1197,6 +1197,59 @@ int main (int argc, char **argv)
         }
     }
 
+    /* A glide that arrives hands the knob back as it is, so a filter stops
+       working out its coefficients every sample: within 40 time constants,
+       for steps Spring's tone and low cut once stalled short of. */
+    {
+        static const struct { int rate; float from, to; } steps[] = {
+            { 44100, 1200, 9000 }, { 44100, 9000, 1200 },
+            { 48000, 1200, 9000 }, { 48000, 9000, 1200 }, { 48000, 30, 700 },
+        };
+        const int len = 64;
+
+        for (const auto &st : steps)
+        {
+            thSynth s(pluginPath, len, st.rate);
+            const string text =
+                "name \"stall\";\n    @k = " + std::to_string(st.from) + ";\n"
+                "node ionode {\n    channels = 1;\n    in0 = 0;\n"
+                "    out0 = f->out_low;\n};\n"
+                "node f filt::svf { in = ionode->in0; cutoff = @k; res = 0; };\n"
+                "io ionode;\n";
+            thSynthTree *tree = s.loadMasterEffectText("stall", text);
+            thNode *f = tree ? tree->findNode("f") : NULL;
+            const int windows = 40 * TH_SMOOTH_MS * st.rate / 1000 / len + 1;
+            auto live = [&]() {
+                for (const thNode::Smooth &sm : f->smoothing())
+                    if (f->smoothed(sm.index))
+                        return true;
+                return false;
+            };
+            bool moved = false, arrived = false;
+
+            if (f)
+            {
+                s.process();
+                s.getMasterEffect()->getArg("k")->setValue(st.to);
+                s.process();
+                moved = live();
+                for (int w = 0; w < windows && !arrived; w++)
+                {
+                    s.process();
+                    arrived = !live();
+                }
+            }
+
+            okOrFail(moved && arrived,
+                     "filt::svf's cutoff stops gliding after " +
+                         std::to_string((int)st.from) + " to " +
+                         std::to_string((int)st.to) + " at " +
+                         std::to_string(st.rate) + " Hz",
+                     !f ? "it did not load" : !moved ? "it never glided"
+                                                     : "it glides still");
+        }
+    }
+
     /* ---- a model's live controls glide ------------------------------------ */
 
     /* A breath, a reed's stiffness, a lip's tension, a reverb's damping:
