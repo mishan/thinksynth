@@ -1544,10 +1544,12 @@ main ()
 
         thkSlew s;
         const float k = thkSlew::ctl(10);
+        const float first = s.tick(k, 0.5f);
+        const float nan = s.tick(k, NAN);
+        const float again = s.tick(k, 0.25f);
 
         report("misc::slew starts at its input, passes a NaN once and starts again",
-               (s.tick(k, 0.5f) != 0.5f) + !std::isnan(s.tick(k, NAN)) +
-               (s.tick(k, 0.25f) != 0.25f), 0);
+               (first != 0.5f) + !std::isnan(nan) + (again != 0.25f), 0);
     }
 
     /* misc::drift against its half cosine from one target to the next,
