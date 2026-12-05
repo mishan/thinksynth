@@ -4476,6 +4476,30 @@ static void checkLpg (const string &pluginPath)
                  said);
     }
 
+    /* The filter alone (mode 1) passes a held level at unity gain however
+       shut the gate is, so it still sounds and `play' stays 1. */
+    {
+        vector<NodeSpec> spec = lpgGraph(0, 0, 0, 1, 1, 5, 150);
+        NodeSpec dc;
+
+        dc.name = "src";
+        dc.spelling = "math/add";
+        dc.values.push_back(Value{ "in0", 0.5f });
+        dc.values.push_back(Value{ "in1", 0 });
+        spec[0] = dc;
+
+        vector< vector<float> > got;
+
+        if (play(spec, R * 6, got))
+        {
+            const size_t last = got[1].size() - 1;
+
+            okOrFail(fabsf(got[1][last]) > 0.4f && got[2][last] == 1,
+                     "filt::lpg: the filter alone still sounding plays on",
+                     "out " + num(got[1][last]) + ", play " + num(got[2][last]));
+        }
+    }
+
     /* Struck every `every' seconds, the first at `every', through the gain
        alone on a held level, across its times and levels: `play' is 1
        wherever the gain is above -120 dB, 0 once it has been closing under
