@@ -16650,14 +16650,14 @@ static const char *const kTritave =
     "tuning t { scale = \"7/6 3/2 3/1\"; }; scale m degrees t \"0 2\";\n";
 static const char *const kNarrow =
     "tuning t { scale = \"380.0 5/4 3/1\"; }; scale m degrees t \"0 2\";\n";
-/* Two degrees 1e-11 semitones apart: a gap under any tie tolerance. */
-static const char *const kTiny =
-    "tuning t { scale = \"0.000000001 1200.0\"; };"
-    " scale m degrees t \"0 1\";\n";
-/* Key 61, not a member, 1e-11 semitones above key 60 and 5e-12 below
-   key 62: distances far apart for all that both are tiny. */
-static const char *const kTinyGap =
-    "tuning t { scale = \"0.000000001 0.0000000015 1200.0\"; };"
+/* Keys 0.02 cent apart, just over the smallest gap a degree scale takes:
+   key 61 midway between members 60 and 62, a tie the lower key wins;
+   and key 61 0.04 cent over 60 and 0.02 under 62, which 62 wins. */
+static const char *const kMidway =
+    "tuning t { scale = \"0.02 0.04 1200.0\"; };"
+    " scale m degrees t \"0 2\";\n";
+static const char *const kNearer =
+    "tuning t { scale = \"0.04 0.06 1200.0\"; };"
     " scale m degrees t \"0 2\";\n";
 
 /* One stage, under one note a second, two of them. */
@@ -16697,8 +16697,8 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
         /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
         { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
-        { kTiny, "C#4", "quantize { mode = m; }", { 61, 61 } },
-        { kTinyGap, "C#4", "quantize { mode = m; }", { 62, 62 } },
+        { kMidway, "C#4", "quantize { mode = m; }", { 60, 60 } },
+        { kNearer, "C#4", "quantize { mode = m; }", { 62, 62 } },
         /* The pickup from mode tones, into a target that is not one. */
         { kEdo19, "C#4", "run { mode = m; prob = 1; steps = 3; "
           "time = 0.375 s; }", { 61, 55, 58, 60, 61 } },
@@ -16952,6 +16952,13 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "scale m degrees t \"0\";", "one degree on every key" },
         { "degree-falling", "tuning t { scale = \"200.0 100.0 2/1\"; }; "
           "scale m degrees t \"0\";", "rising" },
+        /* Keys closer than 0.01 cent: closer than any tie can be told
+           from rounding. */
+        { "degree-gap", "tuning t { scale = \"0.000000001 1200.0\"; }; "
+          "scale m degrees t \"0 1\";", "at least 0.01 cent apart; keys 0 and 1" },
+        { "degree-gap-midway", "tuning t { scale = "
+          "\"0.000000002 0.000000004 1200.0\"; }; "
+          "scale m degrees t \"0 2\";", "at least 0.01 cent apart; keys 0 and 1" },
         { "degree-wide-period", "tuning t { scale = \"" +
           [] { std::string s; for (int i = 1; i <= 129; i++)
                    s += (i > 1 ? " " : "") + std::to_string(i * 10) + ".0";

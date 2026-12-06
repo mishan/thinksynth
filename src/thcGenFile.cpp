@@ -959,6 +959,28 @@ thcGenLoader::parseDegrees (const Token &nameTok)
         return false;
     }
 
+    /* A stage compares distances between these pitches, and two equal
+       ones must compare equal although each came out of a cents sum a
+       rounding apart: thcMode calls distances within 1e-9 semitones a
+       tie. Keys under 0.01 cent apart would let a rounding decide, and no
+       tuning anyone plays comes near: a 128-EDO step is 9.4 cents, a
+       schisma 2. */
+    for (int key = 1; key < 128; key++)
+    {
+        const double gap = 100 * (tuning.note(key) - tuning.note(key - 1));
+
+        if (gap < 0.01)
+        {
+            std::ostringstream why;
+
+            why << "degree scales want keys at least 0.01 cent apart; keys "
+                << key - 1 << " and " << key << " are "
+                << std::setprecision(2) << gap << " cent apart";
+            error(name.line, why.str());
+            return false;
+        }
+    }
+
     std::vector<bool> degrees(period);
     std::istringstream list(take().text);
     std::string word;
