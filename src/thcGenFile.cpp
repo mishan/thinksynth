@@ -969,7 +969,9 @@ thcGenLoader::parseDegrees (const Token &nameTok)
     {
         const double gap = 100 * (tuning.note(key) - tuning.note(key - 1));
 
-        if (gap < 0.01)
+        /* Less a millionth of a cent, so that keys written exactly at
+           the floor are not refused for a rounding of their sum. */
+        if (gap < 0.01 - 1e-6)
         {
             std::ostringstream why;
 

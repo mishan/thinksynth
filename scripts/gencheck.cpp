@@ -16697,6 +16697,10 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
         /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
         { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
+        /* Keys exactly 0.01 cent apart, the floor itself, which the
+           cents sums put a rounding either side of it. */
+        { "tuning t { scale = \"0.01 1200.0\"; }; scale m degrees t \"0\";\n",
+          "C4", "quantize { mode = m; }", { 60, 60 } },
         { kMidway, "C#4", "quantize { mode = m; }", { 60, 60 } },
         { kNearer, "C#4", "quantize { mode = m; }", { 62, 62 } },
         /* The pickup from mode tones, into a target that is not one. */
@@ -16962,6 +16966,8 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
            from rounding. */
         { "degree-gap", "tuning t { scale = \"0.000000001 1200.0\"; }; "
           "scale m degrees t \"0 1\";", "at least 0.01 cent apart; keys 0 and 1" },
+        { "degree-gap-under", "tuning t { scale = \"0.009 1200.0\"; }; "
+          "scale m degrees t \"0\";", "at least 0.01 cent apart" },
         { "degree-gap-midway", "tuning t { scale = "
           "\"0.000000002 0.000000004 1200.0\"; }; "
           "scale m degrees t \"0 2\";", "at least 0.01 cent apart; keys 0 and 1" },
