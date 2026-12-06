@@ -4554,6 +4554,44 @@ thcGenLoader::allocateChannels (thcScheduler *sched)
         inst->sideChannel = of->channel;
     }
 
+    /* An instrument a stage of a moded chain can swap in -- gen::swap's
+       list -- plays that chain's keys as surely as its sink does, so it
+       is held to the same tuning. */
+    for (const auto &required : chainTunings_)
+    {
+        const thcChain *c = sched->chain(required.first);
+
+        for (size_t k = 0; c != NULL && k < c->stages.size(); k++)
+        {
+            const thcStage *st = c->stages[k].get();
+
+            for (int i = 0; i < st->plugin->paramCount(); i++)
+            {
+                if (st->plugin->paramInfo(i)->type != THC_PARAM_INSTRSET)
+                    continue;
+
+                std::istringstream list(st->params.getString(i));
+                std::string name;
+
+                while (std::getline(list, name, ','))
+                {
+                    auto at = instruments_.find(name);
+                    const thcInstrument *inst = at == instruments_.end()
+                        ? NULL : sched->instrument(at->second);
+
+                    if (inst != NULL &&
+                        inst->tuningText.name != required.second)
+                    {
+                        error(st->line, "degree mode requires instrument "
+                              "tuning '" + required.second + "', and '" +
+                              name + "' can be swapped in without it");
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
     for (size_t i = 0; i < pendingSinks_.size(); i++)
     {
         const PendingSink &p = pendingSinks_[i];

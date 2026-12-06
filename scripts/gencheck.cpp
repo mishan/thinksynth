@@ -16872,6 +16872,11 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         "chain c { stage s gen::euclid { notes = \"C4\"; };"
         " stage q xform::quantize { mode = m; };"
         " sink { instrument = keys; }; };";
+    const std::string swapping =
+        "chain c { stage s gen::euclid { notes = \"C4\"; };"
+        " stage w gen::swap { instruments = \"keys,other\"; };"
+        " stage q xform::quantize { mode = m; };"
+        " sink { instrument = keys; }; };";
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
         { "edo-129", "tuning t { edo = 129; };", "from 1 to 128" },
@@ -16906,6 +16911,9 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "mode-untuned-instrument", std::string(kEdo19) +
           "instrument keys { dsp \"pluck.dsp\"; };" + chain,
           "requires instrument tuning 't'" },
+        { "mode-swap-untuned", std::string(kEdo19) + keys +
+          "instrument other { dsp \"pluck.dsp\"; };" + swapping,
+          "'other' can be swapped in without it" },
     };
 
     for (const Bad &b : bad)
@@ -16916,6 +16924,12 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     if (playBody(plugins, synth, "tuned instrument", kEdo19 + keys + chain,
                  0.05).empty())
         fail("mode: a chain whose instrument has the mode's tuning");
+
+    /* And one that swaps between two instruments of that tuning. */
+    if (playBody(plugins, synth, "tuned swap", kEdo19 + keys +
+                 "instrument other { dsp \"pluck.dsp\"; tuning = t; };" +
+                 swapping, 0.05).empty())
+        fail("mode: a chain swapping between instruments of its tuning");
 }
 
 static void
