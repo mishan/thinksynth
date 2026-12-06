@@ -207,6 +207,12 @@ export async function playPiece (createThinkWeb,
 
         for (const e of drain(M))
             tape += tapeLine(e);
+
+        /* `section end;' stops the transport where the piece ends, and
+           the clock with it. Read after a render: the start is stamped
+           for the next window, so before the first one nothing runs. */
+        if (!M._tw_running())
+            break;
     }
 
     return { ok: true, log, errors: [], tape, now: M._tw_now(),
@@ -367,7 +373,7 @@ export async function playAimed (createThinkWeb,
            for nobody. */
         drain(M);
 
-        if (peak > floor)
+        if (peak > floor || !M._tw_running())
             break;
     }
 
@@ -440,6 +446,9 @@ export async function playAt (createThinkWeb,
             peak = Math.max(peak, Math.abs(M.HEAPF32[p + i]));
 
         drain(M, events);
+
+        if (!M._tw_running())
+            break;
     }
 
     return { ok: true, log, errors: [], events, peak };
