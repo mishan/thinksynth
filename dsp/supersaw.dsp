@@ -20,6 +20,8 @@ author "Misha Nasledov";
 description "Seven detuned saws, the ones above left and below right, through a filter with an envelope.";
 category "Leads and stabs";
 
+use "finish";
+
     @detune = 12;
     @detune.widget = 1;
     @detune.min = 0;
@@ -97,31 +99,19 @@ category "Leads and stabs";
     @fr.label = "Filter Release";
 
     @a = 120 ms;
-    @a.widget = 1;
-    @a.min = 0;
     @a.max = 5000ms;
-    @a.label = "Attack";
     @d = 400 ms;
-    @d.widget = 1;
     @d.min = 0;
     @d.max = 5000ms;
-    @d.label = "Decay";
     @s = 0.8;
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
     @r = 500 ms;
-    @r.widget = 1;
-    @r.min = 0;
     @r.max = 5000ms;
-    @r.label = "Release";
 
 node ionode {
     channels = 2;
-    out0 = vcal->out;
-    out1 = vcar->out;
-    play = env->play;
+    out0 = amp->out0;
+    out1 = amp->out1;
+    play = amp->play;
 };
 
 node freq misc::midi2freq {
@@ -180,15 +170,6 @@ node filtr filt::svf {
     res = @res;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = ionode->velocity * @s;
-    r = @r;
-    p = ionode->velocity;
-    trigger = ionode->trigger;
-};
-
 # One chorus a side, half a cycle apart, which is where the width comes
 # from: the two sides disagree about the pitch rather than about the
 # level. Slow and shallow -- six tenths of a hertz over two milliseconds
@@ -213,14 +194,11 @@ node chr delay::chorus {
     phase = 0.5;
 };
 
-node vcal mixer::mul {
+node amp stereoVca {
     in0 = chl->out;
-    in1 = env->out;
-};
-
-node vcar mixer::mul {
-    in0 = chr->out;
-    in1 = env->out;
+    in1 = chr->out;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
 io ionode;

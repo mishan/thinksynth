@@ -20,6 +20,8 @@ author "Misha Nasledov";
 description "Phase distortion swept by an envelope: a sine that opens into a saw or square, or a climbing resonance, with no filter.";
 category "Synths";
 
+use "finish";
+
     @wave = 0;
     @wave.widget = 1;
     @wave.min = 0;
@@ -65,22 +67,12 @@ category "Synths";
     @detune.label = "Detune (cents)";
 
     @a = 3 ms;
-    @a.widget = 1;
-    @a.min = 0;
     @a.max = 2000ms;
-    @a.label = "Attack";
 
     @d = 1200 ms;
-    @d.widget = 1;
-    @d.min = 10ms;
     @d.max = 5000ms;
-    @d.label = "Decay";
 
     @s = 0.5;
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
 
     @r = 300 ms;
     @r.widget = 1;
@@ -90,9 +82,9 @@ category "Synths";
 
 node ionode {
     channels = 2;
-    out0 = left->out;
-    out1 = right->out;
-    play = env->play;
+    out0 = amp->out0;
+    out1 = amp->out1;
+    play = amp->play;
 };
 
 node freq misc::midi2freq {
@@ -122,23 +114,13 @@ node oscr osc::pd {
     reso = @reso;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = ionode->velocity * @s;
-    r = @r;
-    p = ionode->velocity;
+node amp stereoVca {
+    in0 = oscl->out * 0.5;
+    in1 = oscr->out * 0.5;
     trigger = ionode->trigger;
-};
-
-node left mixer::mul {
-    in0 = oscl->out;
-    in1 = env->out * 0.5;
-};
-
-node right mixer::mul {
-    in0 = oscr->out;
-    in1 = env->out * 0.5;
+    velocity = ionode->velocity;
+    # The sweep's release as well, so the patch's own knob.
+    r = @r;
 };
 
 io ionode;

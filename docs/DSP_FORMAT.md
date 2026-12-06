@@ -271,6 +271,9 @@ and a right in (`in0`, `in1`) and out (`out0`, `out1`), in a voice or an
 effect graph: `chorus`, `ensemble` (a string machine's), `tremolo` (its
 `tremoloPan` from a level swing to a side-to-side one) and `rotary` (a
 rotating speaker, `rotarySpeed` from slow to fast).
+`dsp/templates/finish.dspt` is the last step of a stereo graph: `stereoVca`,
+one ADSR on a left and a right (`in0`, `in1`; `out0`, `out1`), velocity its
+peak and its sustain.
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,

@@ -2457,10 +2457,12 @@ async function roomsBounded ()
 
     /* The rooms' budget holds as they grow, as when they are made: an
        edit lets go of the rooms empty longest that it needs, and with
-       too few to let go it is refused. */
+       too few to let go it is refused. Sized from the seeded room, as
+       above, here and below. */
+    const roomsMost = 3 * seeded + 175 * 1024;
     const g = await relay({ port: 0, host: '127.0.0.1', tree,
-                            roomsMaxBytes: 308 * 1024,
-                            roomMaxBytes: 236 * 1024 });
+                            roomsMaxBytes: roomsMost,
+                            roomMaxBytes: seeded + 192 * 1024 });
 
     try
     {
@@ -2501,14 +2503,14 @@ async function roomsBounded ()
         await a.type(40);
 
         const told = a.errors[0] ?? {};
-        const under = total() <= 308 * 1024 && g.rooms.has('idle');
+        const under = total() <= roomsMost && g.rooms.has('idle');
 
         check(took.join() === '40,40' && told.why === 'rooms' && under &&
               g.rooms.get('a').doc.getText('t').length === 40 * 1024,
               'an edit that would take the rooms past their budget is ' +
               'refused, and no empty room goes for it in vain');
         check(await b.type(12) === 52 && !g.rooms.has('idle') &&
-              total() <= 308 * 1024,
+              total() <= roomsMost,
               'and one an empty room going makes room for lets it go');
 
         for (const c of [a, b])
@@ -2592,8 +2594,8 @@ async function roomsBounded ()
        the rooms may be charged, the run overflows, and an edit to the
        document that needs what it holds overflows it. */
     const l = await relay({ port: 0, host: '127.0.0.1', tree,
-                            roomsMaxBytes: 174 * 1024,
-                            roomMaxBytes: 140 * 1024 });
+                            roomsMaxBytes: 2 * seeded + 85 * 1024,
+                            roomMaxBytes: seeded + 96 * 1024 });
 
     try
     {
@@ -2905,8 +2907,8 @@ async function roomsBounded ()
        charged nothing after: the switch's Play would give back its run's
        commands a second time. */
     const s = await relay({ port: 0, host: '127.0.0.1', tree,
-                            roomsMaxBytes: 160 * 1024,
-                            roomMaxBytes: 128 * 1024 });
+                            roomsMaxBytes: 2 * seeded + 71 * 1024,
+                            roomMaxBytes: seeded + 84 * 1024 });
 
     try
     {
@@ -4563,8 +4565,8 @@ try
         await new Promise((r) => setTimeout(r, 300));
 
         check(fileNames(docS).join() ===
-                  'amb01.dsp,colony.gen,templates/synth.dspt,' +
-                  'templates/tsvoice.dspt,ts1.dsp' &&
+                  'amb01.dsp,colony.gen,templates/finish.dspt,' +
+                  'templates/synth.dspt,templates/tsvoice.dspt,ts1.dsp' &&
               docS.getMap('meta').get('piece') === 'colony.gen' &&
               await hashOf(docS) === seen[1].hash,
               'and the document is the last one\'s piece, at the revision ' +

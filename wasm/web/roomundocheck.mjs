@@ -48,6 +48,7 @@ import * as Y from 'yjs';
 
 import { files, putFile, readFile, spliceFile } from './doc.js';
 import { GRAPH, roomHistory, undoFor } from './roomundo.js';
+import { librariesOf } from './uses.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const build = path.resolve(process.argv[2] ??
@@ -71,7 +72,12 @@ M._tw_catalog_take();
 
 const parses = (text) =>
     M.ccall('tw_graph_parses', 'number', ['string'], [text]) === 1;
-const start = fs.readFileSync(path.join(build, 'dsp', NAME), 'utf8');
+const readDsp = (n) => fs.readFileSync(path.join(build, 'dsp', n), 'utf8');
+const start = readDsp(NAME);
+
+/* The libraries it uses, handed to the module as the page hands them. */
+for (const n of librariesOf(start, readDsp))
+    M.ccall('tw_instrument', 'number', ['string', 'string'], [n, readDsp(n)]);
 
 /* mulberry32 */
 const random = (seed) => () =>

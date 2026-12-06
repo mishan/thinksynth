@@ -39,6 +39,8 @@ author "Misha Nasledov";
 description "Bowed strings: a filter that opens with the bow, vibrato that arrives late, and a chorus per voice.";
 category "Strings and pads";
 
+use "finish";
+
     @detune = 9;
     @detune.widget = 1;
     @detune.min = 0;
@@ -106,28 +108,16 @@ category "Strings and pads";
     @width.label = "Width";
 
     @a = 220 ms;
-    @a.widget = 1;
     @a.min = 1ms;
     @a.max = 2000ms;
-    @a.label = "Attack";
 
     @d = 400 ms;
-    @d.widget = 1;
-    @d.min = 10ms;
-    @d.max = 3000ms;
-    @d.label = "Decay";
 
     @s = 0.85;
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
 
     @r = 420 ms;
-    @r.widget = 1;
     @r.min = 10ms;
     @r.max = 4000ms;
-    @r.label = "Release";
 
 node ionode {
     channels = 2;
@@ -136,9 +126,9 @@ node ionode {
     # of the next.
     poly = 8;
 
-    out0 = left->out;
-    out1 = right->out;
-    play = env->play;
+    out0 = amp->out0;
+    out1 = amp->out1;
+    play = amp->play;
 };
 
 node note misc::midi2freq {
@@ -177,22 +167,13 @@ node osc2 osc::simple {
     waveform = 1;
 };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
-    trigger = ionode->trigger;
-};
-
 # The bow: the same envelope that is the level, so the note brightens as
 # it arrives and dulls as it goes. Velocity is in the depth as well,
 # because a section playing quietly is playing with less bow and not
 # only further from the microphone.
 node tone filt::svf {
     in = osc1->out * 0.5 + osc2->out * 0.5;
-    cutoff = @cutoff + env->out * @depth * ionode->velocity;
+    cutoff = @cutoff + amp->env * @depth * ionode->velocity;
     res = @res;
 };
 
@@ -218,14 +199,11 @@ node wide2 delay::chorus {
     phase = 0.5;
 };
 
-node left mixer::mul {
+node amp stereoVca {
     in0 = tone->out_low * (1 - @width) * 0.7 + wide->out * @width * 0.7;
-    in1 = env->out;
-};
-
-node right mixer::mul {
-    in0 = tone->out_low * (1 - @width) * 0.7 + wide2->out * @width * 0.7;
-    in1 = env->out;
+    in1 = tone->out_low * (1 - @width) * 0.7 + wide2->out * @width * 0.7;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
 io ionode;
