@@ -16691,6 +16691,72 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                  keysText(e.keys));
     }
 
+    /* The seeded ones: how many, and only keys the mode allows. */
+    struct Drawn { const char *tuning, *note, *stage; std::vector<int> allowed;
+                   size_t count; };
+    const Drawn drawn[] = {
+        { kEdo19, "C4", "vary { mode = m; leap = 1; }", { 41, 79 }, 2 },
+        { kTritave, "C4", "vary { mode = m; leap = 1; }", { 57, 63 }, 2 },
+        /* A period wider than half the keyboard fits neither way. */
+        { "tuning t { edo = 128; }; scale m degrees t \"0\";\n", "C4",
+          "vary { mode = m; leap = 1; }", { 60 }, 2 },
+        { kEdo19, "C#4", "vary { mode = m; approach = 1; }",
+          { 60, 61, 63 }, 4 },
+        { kTritave, "C4", "vary { mode = m; ornament = 1; }",
+          { 59, 60, 62 }, 6 },
+        /* Two semitones of 19-EDO reach three keys either way. */
+        { kEdo19, "C4", "cloud { mode = m; pitch = 2; count = 8; "
+          "time = 0.1 s; pass = 0; }", { 58, 60, 63 }, 16 },
+        { kTritave, "C4", "cloud { mode = m; pitch = 7; count = 8; "
+          "time = 0.1 s; pass = 0; }", { 60 }, 16 },
+        /* No member in reach: the copies keep the note, as with a scale. */
+        { kEdo19, "C#4", "cloud { mode = m; pitch = 0; count = 2; "
+          "time = 0.1 s; pass = 0; }", { 61 }, 4 },
+    };
+
+    for (const Drawn &d : drawn)
+    {
+        std::vector<int> keys;
+
+        for (const Heard &h : playBody(plugins, synth, d.stage,
+                                       modePiece(d.tuning, d.note, d.stage),
+                                       1.5))
+            keys.push_back(h.note);
+
+        bool allowed = keys.size() == d.count;
+
+        for (int k : keys)
+            allowed = allowed && std::find(d.allowed.begin(), d.allowed.end(),
+                                           k) != d.allowed.end();
+
+        if (!allowed)
+            fail(std::string("mode: ") + d.stage + " on " + d.note +
+                 " played " + keysText(keys) + ", wanted " +
+                 std::to_string(d.count) + " of " + keysText(d.allowed));
+    }
+
+    /* `pitch' read per note, so a knob that moves it is heard at once:
+       off the mode at reach 0, the one member within a semitone after. */
+    {
+        const std::string body = std::string("seed 1931; tempo 240;\n") +
+            kEdo19 + "@reach = 0;\n"
+            "section narrow 1 bars { @reach = 0; };\n"
+            "section wide 1 bars { @reach = 1; };\n"
+            "chain c { stage s gen::euclid { steps = 1; fills = 1;"
+            " notes = \"C#4\"; period = 1 s; hold = 0.1 s; };"
+            " stage x xform::cloud { mode = m; pitch = @reach; pass = 0;"
+            " count = 2; time = 0.1 s; }; sink { channel = 1; }; };";
+        std::vector<int> keys;
+
+        for (const Heard &h : playBody(plugins, synth, "cloud reach", body,
+                                       1.5))
+            keys.push_back(h.note);
+
+        if (keys != std::vector<int>({ 61, 61, 60, 60 }))
+            fail("mode: cloud's reach from a knob played " + keysText(keys) +
+                 ", wanted 61 61 60 60");
+    }
+
     /* Chords: quantize into harmonize, stacked and then led. Led, the
        second chord keeps its voices where the first left them. */
     const std::string triads =

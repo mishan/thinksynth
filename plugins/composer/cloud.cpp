@@ -32,6 +32,8 @@
  *   spread   how far either way a copy's aux0 -- the pan, in the tree's
  *            graphs -- may be moved from the note's
  *   pass     1: the note itself goes on as well; 0: only the copies
+ *   mode     a degree scale in place of `scale'; `pitch' is then measured
+ *            in the tuning's sounding semitones, not in keys
  *
  * THE ONSETS ARE EVEN, jittered: copy i starts somewhere in the i-th of
  * `count' equal slots of `time', so the entries neither bunch nor tick
@@ -60,9 +62,10 @@
 #include <vector>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_COUNT_, P_TIME, P_PITCH, P_SCALE, P_TAPER, P_SPREAD, P_PASS,
-       P_COUNT };
+       P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -84,6 +87,8 @@ composer_init (thcComposerInfo *info)
           THC_PARAM_FLOAT, 0, 1, 0.7, NULL, NULL },
         { "pass",   "1: the note itself is heard too; 0: only the copies",
           THC_PARAM_INT, 0, 1, 1, NULL, NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -100,6 +105,7 @@ composer_init (thcComposerInfo *info)
 struct State {
     const thcParams *params;
     std::mt19937     rng;
+    thcMode          mode;
 
     /* The scale's pitch classes, as a set of twelve. Empty is "the note's
        own", which is decided per note. */
@@ -112,6 +118,8 @@ struct State {
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
     memset(classes, 0, sizeof(classes));
@@ -147,7 +155,8 @@ composer_create (const thcParams *params)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 
@@ -187,10 +196,18 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
     /* Every pitch a copy may land on, low to high. */
     std::vector<int> choices;
 
-    for (int n = note - reach; n <= note + reach; n++)
-        if (n >= 0 && n <= 127 &&
-            (st->haveScale ? st->classes[n % 12] : n % 12 == note % 12))
-            choices.push_back(n);
+    if (st->mode.period)
+    {
+        for (int n = 0; n <= 127; n++)
+            if (st->mode.member[n] &&
+                st->mode.distance(n, note) <= reach + 1e-9)
+                choices.push_back(n);
+    }
+    else
+        for (int n = note - reach; n <= note + reach; n++)
+            if (n >= 0 && n <= 127 &&
+                (st->haveScale ? st->classes[n % 12] : n % 12 == note % 12))
+                choices.push_back(n);
 
     std::uniform_real_distribution<double> uni(0.0, 1.0);
 
