@@ -744,10 +744,13 @@ semitones it measures in the tuning's sounding pitch:
   choice, and the parallel rule's. The voice lands on a member of the
   mode, and motion and leaps are scored in semitones.
 
-`gen::ca` and `gen::lsystem` take a mode too, for their ladder: cell 0 and
-the turtle's start are the member nearest the first of `notes`, and each
-cell to the right, or each `+` and `-`, is the next member up or down. The
-rest of `notes` is not used, and a step off the keyboard is silent.
+`gen::ca`, `gen::lsystem`, `gen::grid` and `gen::life` take a mode too,
+for their ladder: cell 0, the turtle's start and a board's bottom row are
+the member nearest the first of `notes`, and each cell to the right, each
+`+` and `-`, or each row up is the next member up or down. The rest of
+`notes` is not used, and a step off the keyboard is silent. A note played
+into a board lights the row that plays it; a key no row plays draws
+nothing.
 
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on

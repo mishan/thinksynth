@@ -3411,7 +3411,8 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
                 std::filesystem::remove(path);
         }
 
-        bool build (const std::string &body)
+        bool build (const std::string &body, const std::string &preamble = "",
+                    const char *pattern = "cells")
         {
             path = thUtil::tempFile("gencheck-grid-");
 
@@ -3421,8 +3422,8 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
             {
                 std::ofstream out(path.c_str(), std::ios::trunc);
 
-                out << "chain c {\n" << body << "    sink { channel = 1; };\n"
-                    << "};\n";
+                out << preamble << "chain c {\n" << body
+                    << "    sink { channel = 1; };\n" << "};\n";
             }
 
             if (!loader.load(path, &sched))
@@ -3434,7 +3435,7 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
                 return false;
 
             stage = c->stages[0].get();
-            cellsIdx = stage->plugin->paramIndex("cells");
+            cellsIdx = stage->plugin->paramIndex(pattern);
 
             return cellsIdx >= 0;
         }
@@ -3472,6 +3473,76 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
             return stage->plugin->capture(stage->state, cellsIdx);
         }
     };
+
+    /* A note played into a board in a mode lights the row that plays it:
+       the capture says which row, the tick what it plays. A key that is
+       no row's, off the mode or off the keyboard, draws nothing. */
+    const std::string edo =
+        "tuning t { edo = 19; }; scale m degrees t \"0 3 6 8 11 14 17\";\n";
+    struct BoardCase {
+        std::string tuning;
+        const char *anchor;
+        int key, row, miss;
+    };
+    const BoardCase boardCases[] = {
+        { edo, "C#4", 79, 7, 72 },
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";\n",
+          "C4", 63, 2, 61 },
+        { edo, "G9", 125, 0, 127 },
+    };
+
+    for (bool life : { false, true })
+        for (const BoardCase &test : boardCases)
+        {
+            Rig rig(synth, plugins);
+            const std::string board = life
+                ? "life { width = 3; height = 8; board = \"...\"; "
+                : "grid { steps = 3; rows = 8; cells = \"...\"; ";
+            const std::string lit = life ? "O.." : "x..";
+
+            if (!rig.build("    stage b gen::" + board + "notes = \"" +
+                           test.anchor + "\"; mode = m; listen = 1; "
+                           "pass = 0; };\n", test.tuning,
+                           life ? "board" : "cells"))
+            {
+                fail("could not load the degree board " + board);
+                return;
+            }
+
+            Heard heard;
+
+            rig.play(0, test.miss, &heard);
+            rig.play(0, test.key, &heard);
+
+            std::string want;
+
+            for (int y = 7; y >= 0; --y)
+                want += std::string(y < 7 ? "/" : "") +
+                        (y == test.row ? lit : "...");
+
+            if (rig.cells() != want)
+                fail(board + "in a mode drew " + rig.cells() + " for key " +
+                     std::to_string(test.key) + ", wanted " + want);
+
+            rig.tick(0, &heard);
+
+            if (heard.notes != std::vector<int>{ test.key })
+                fail(board + "in a mode did not play key " +
+                     std::to_string(test.key) + " from the row it drew");
+
+            /* Without the mode, the ladder is the note's octaves again:
+               73 is row 1, and the row already drawn stays. */
+            if (test.row == 7)
+            {
+                rig.stage->params.setString("mode", "");
+                rig.play(0, 73, &heard);
+                want.replace(6 * 4, 3, lit);
+
+                if (rig.cells() != want)
+                    fail(board + "dropping its mode drew " + rig.cells() +
+                         ", wanted " + want);
+            }
+        }
 
     /* A gesture, in the coordinates composer_draw is given. The grid
        fills the whole area it is handed -- cells are not square, which
@@ -16774,6 +16845,22 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         /* No mode: the whole pool, wrapping by twelve. */
         { kEdo19, "lsystem { notes = \"C4 E4\"; axiom = \"-F+F+F+F\";"
           " depth = 0; step = 0.4 s; }", { 52, 60, 64, 72 } },
+        /* A board's rows, bottom up, from the member nearest C#4. */
+        { kEdo19, "grid { mode = m; notes = \"C#4\"; steps = 1; rows = 8;"
+          " cells = \"x/x/x/x/x/x/x/x\"; period = 2 s; }",
+          { 60, 63, 66, 68, 71, 74, 77, 79 } },
+        { kEdo19, "life { mode = m; notes = \"C#4\"; width = 3; height = 8;"
+          " board = \"O../O../O../O../O../O../O../O..\"; trigger = 1;"
+          " period = 2 s; }", { 60, 63, 66, 68, 71, 74, 77, 79 } },
+        /* Across the tritave's period of three keys. */
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";",
+          "grid { mode = m; notes = \"C4\"; steps = 1; rows = 4;"
+          " cells = \"x/x/x/x\"; period = 2 s; }", { 60, 62, 63, 65 } },
+        /* Rows over the top of the keyboard are silent. */
+        { kEdo19, "grid { mode = m; notes = \"G9\"; steps = 1; rows = 3;"
+          " cells = \"x/x/x\"; period = 2 s; }", { 125 } },
+        { kEdo19, "life { mode = m; notes = \"G9\"; width = 3; height = 3;"
+          " board = \"O../O../O..\"; trigger = 1; period = 2 s; }", { 125 } },
     };
 
     for (const Ladder &l : ladders)

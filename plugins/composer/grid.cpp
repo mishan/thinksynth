@@ -92,9 +92,10 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_CELLS, P_STEPS, P_ROWS, P_NOTES, P_PERIOD, P_HOLD, P_VEL,
-       P_ACCENT, P_LISTEN, P_PASS, P_COUNT };
+       P_ACCENT, P_LISTEN, P_PASS, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -147,6 +148,8 @@ composer_init (thcComposerInfo *info)
           "that cell, 2 toggle it", THC_PARAM_INT, 0, 2, 1, NULL, NULL },
         { "pass",   "1: the note that lit a cell is also heard",
           THC_PARAM_INT, 0, 1, 1, NULL, NULL },
+        { "mode",   "a degree scale the piece declares; its ladder starts "
+          "at the first note", THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -170,6 +173,7 @@ struct State {
 
     std::vector<int>  ladder;
     std::string       ladderText;
+    thcMode           mode;
 
     std::string cellsText;       /* what cells was built from           */
     std::string captured;        /* what composer_capture last returned */
@@ -449,6 +453,7 @@ composer_create (const thcParams *params)
     st->anchorX = st->anchorY = -1;
     st->moved = false;
 
+    st->mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
     refresh(st);
 
     return st;
@@ -461,9 +466,14 @@ composer_destroy (void *state)
 }
 
 extern "C" THINK_PLUGIN_API void
-composer_param_changed (void *state, int)
+composer_param_changed (void *state, int index)
 {
-    refresh(static_cast<State *>(state));
+    State *st = static_cast<State *>(state);
+
+    if (index == paramIndex[P_MODE])
+        st->mode.load(st->params->get_string(st->params->ctx, index));
+
+    refresh(st);
 }
 
 /* ---- playing it -------------------------------------------------------- */
@@ -476,10 +486,16 @@ composer_param_changed (void *state, int)
  * off the end of it -- `rows = 32' over one note is thirty-two octaves
  * -- and a row past the top has no pitch rather than a wrapped or a
  * clipped one. -1 says so, which is the answer `gen::ca' and
- * `gen::lsystem' give to the same question. */
+ * `gen::lsystem' give to the same question.
+ *
+ * Under a mode the rows are its members instead, counted up from the one
+ * nearest the first note, as in those two. */
 static int
 noteOf (const State *st, int y)
 {
+    if (st->mode.period)
+        return st->mode.ladder(st->ladder[0], y);
+
     const size_t n = st->ladder.size();
     const int note = st->ladder[y % n] + 12 * (int)(y / n);
 
