@@ -32,12 +32,15 @@
 
 #include "thKernel.h"
 #include "../plugins/delay/allpass.h"
+#include "../plugins/delay/chorus.h"
 #include "../plugins/delay/echo.h"
 #include "../plugins/env/ad.h"
 #include "../plugins/env/adsr.h"
 #include "../plugins/math/sin.h"
+#include "../plugins/misc/drift.h"
 #include "../plugins/misc/latch.h"
 #include "../plugins/misc/midi2freq.h"
+#include "../plugins/misc/slew.h"
 #include "../plugins/mixer/pan.h"
 #include "../plugins/dice.h"
 #include "../plugins/dist/saturate.h"
@@ -1517,6 +1520,140 @@ main ()
         for (int n = 0; n < 12; n++)
             wrong += l.tick((float)n, n == 3 || n == 4 || n == 10 ? 1 : 0) != WANT[n];
         report("misc::latch takes while its latch is up, and holds", wrong, 0);
+    }
+
+    /* misc::slew from 0 to a step of 1, against 1 - exp(-n / time); a
+       time under a sample passes the input. Its first input is where it
+       starts, a NaN is passed once, and it starts again at the next. */
+    {
+        worst = 0;
+        for (float time : { 0.5f, 1.0f, 7.0f, 2400.0f })
+        {
+            thkSlew s;
+            const float k = thkSlew::ctl(time);
+
+            s.tick(k, 0);
+            for (int n = 1; n <= 5000; n++)
+            {
+                const double want = time < 1 ? 1 : 1 - std::exp(-n / (double)time);
+
+                worst = std::max(worst, std::fabs(s.tick(k, 1) - want));
+            }
+        }
+        report("misc::slew's step against 1 - exp(-n / time)", worst, 1e-5);
+
+        thkSlew s;
+        const float k = thkSlew::ctl(10);
+        const float first = s.tick(k, 0.5f);
+        const float nan = s.tick(k, NAN);
+        const float again = s.tick(k, 0.25f);
+
+        report("misc::slew starts at its input, passes a NaN once and starts again",
+               (first != 0.5f) + !std::isnan(nan) + (again != 0.25f), 0);
+
+        /* Under a sample, the input exactly, from anywhere. */
+        thkSlew b;
+        const float pass = thkSlew::ctl(0);
+
+        b.tick(pass, 1e8f);
+        report("misc::slew under a sample passes its input", b.tick(pass, 1) != 1, 0);
+    }
+
+    /* misc::drift against its half cosine from one target to the next,
+       within its depth of its center and no faster than the cosine can
+       move: pi * depth * rate a second. The same seeds
+       wander alike, and another piece seed elsewhere. */
+    {
+        const float rate = 3, depth = 2, center = 5, samples = 1000;
+        thkDrift a, b, c;
+        float last = center;
+        double far = 0, steep = 0, off = 0;
+        int alike = 0, apart = 0;
+
+        for (int n = 0; n < 20000; n++)
+        {
+            const double from = a.state[thkDrift::S_FROM], to = a.state[thkDrift::S_TO];
+            const double t = a.state[thkDrift::S_PHASE];
+            const float out = a.tick(rate, depth, center, 1, samples, 7);
+
+            if (n > 0)
+                off = std::max(off, std::fabs(out - (center + depth * (from + (to - from) *
+                                                     (1 - std::cos(M_PI * t)) / 2))));
+            far = std::max(far, (double)std::fabs(out - center) - depth);
+            if (n > 0)
+                steep = std::max(steep, std::fabs(out - last) -
+                                        M_PI * depth * rate / samples);
+            last = out;
+            alike += b.tick(rate, depth, center, 1, samples, 7) == out;
+            apart += c.tick(rate, depth, center, 1, samples, 8) == out;
+        }
+        report("misc::drift against center + depth * (a + (b - a) * (1 - cos(pi t)) / 2)",
+               off, 1e-6);
+        report("misc::drift stays within its depth", far, 1e-6);
+        report("misc::drift moves no faster than its half cosine", steep, 1e-5);
+        report("misc::drift wanders by its seeds", (alike != 20000) + (apart > 100), 0);
+    }
+
+    /* thSinTurns of a number of turns too big to have a fraction, as a
+       chorus at a rate past any audio reaches: 0, not a long long's
+       overflow. */
+    {
+        int wrong = 0;
+
+        for (double x : { 0x1p52, 0x1p63, 3.3e26, -3.3e26, 1e300 })
+            wrong += thSinTurns(x) != 0;
+        report("thSinTurns of whole turns past 2^52 is 0", wrong, 0);
+    }
+
+    /* delay::chorus with no depth and all wet is its delay: the input
+       `delay' samples back, mixed in as the plugin mixes, across the line
+       growing for a longer one: what it held is still as far back, and
+       what it never held is silence. */
+    {
+        std::vector<float> line, in;
+        thkChorus ch;
+        uint32_t seed = 3;
+        int wrong = 0, oldest = 0;
+
+        for (int n = 0; n < 600; n++)
+        {
+            const int delay = n < 200 ? 5 : n < 400 ? 40 : 150;
+
+            seed = seed * 1664525u + 1013904223u;
+            in.push_back((float)(seed >> 8) / 16777216 - 0.5f);
+            if (line.size() > 1 && (size_t)delay + 3 > line.size())
+                oldest = n - (int)line.size();
+
+            const float out = ch.tick(line, in.back(), 2, 0, (float)delay, 1, 1, 0, 0, 44100);
+            const float wet = n - delay >= oldest ? in[n - delay] : 0;
+
+            wrong += out != in.back() + (wet - in.back());
+        }
+        report("delay::chorus at no depth is its delay as its line grows", wrong, 0);
+    }
+
+    /* A knob's glide arrives exactly, from anywhere to anywhere, within 40
+       time constants; the farthest here, 20000 to within 1e-9 of 0, is 31. */
+    {
+        static const float AT[] = { 0, 0.001f, 0.5f, 1, 30, 100, 440, 700,
+                                    1200, 5000, 9000, 12000, 20000, -1, -440 };
+        static const float RATES_HZ[] = { 22050, 44100, 48000, 96000, 192000 };
+        static const float MS[] = { 1, TH_SMOOTH_MS, 20, 100 };
+        int stalled = 0;
+
+        for (float rate : RATES_HZ)
+            for (float ms : MS)
+                for (float from : AT)
+                    for (float to : AT)
+                    {
+                        const double windows = 40 * ms * rate / 1000 / 64 + 1;
+                        float y = from, out[64];
+
+                        for (int w = 0; w < windows && y != to; w++)
+                            thGlide(out, 64, y, to, ms, rate);
+                        stalled += y != to;
+                    }
+        report("a glide arrives at its target", stalled, 0);
     }
 
     checkPd();

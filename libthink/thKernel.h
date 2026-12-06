@@ -86,6 +86,32 @@ static inline float thkBoundFreq (float freq, float rate)
            : freq > fastest ? fastest : freq;
 }
 
+/* sin(2 pi x), x in turns and not negative, to about 5e-8: an odd series
+ * on a quarter wave. An oscillator or an LFO calling libm's sin every sample
+ * spent most of its time there, and float audio has no use for its last
+ * bits. Written out rather than sinf, so that every libm gives the same
+ * answer.
+ */
+static inline double thSinTurns (double x)
+{
+    /* From 2^52 a double has no fraction, so it is whole turns; and a long
+       long can't hold every one past that. A NaN is 0 as well. */
+    if (!(fabs(x) < 0x1p52))
+        return 0;
+
+    x -= (double)(long long)(x + 0.5);
+
+    if (x > 0.25)
+        x = 0.5 - x;
+    else if (x < -0.25)
+        x = -0.5 - x;
+
+    const double y = 2 * M_PI * x, y2 = y * y;
+
+    return y * (1 + y2 * (-1.0 / 6 + y2 * (1.0 / 120 + y2 * (-1.0 / 5040 +
+                y2 * (1.0 / 362880 + y2 * (-1.0 / 39916800))))));
+}
+
 /* sin(2 pi x), x in turns, from a table of 2048 to the turn and a line
    between neighbors: within 1.2e-6 of the sine (118 dB down), and a
    table read and one multiply-add, where a series is a dozen in a row --
@@ -153,7 +179,9 @@ static inline bool thPrimeGlide (bool &primed, float &y, float x)
 /* A window of a one-pole glide from `y' toward `x', `ms' its time constant:
  * what a knob's step is smoothed with. `y' is left where the glide got to,
  * and set to `x' once within a hair of it, so a glide ends rather than
- * approaching forever. */
+ * approaching forever, or once a step rounds to nothing in float: every
+ * step after would too, and at 5 ms and 48 kHz that can be short of the
+ * hair. */
 static inline void thGlide (float *out, unsigned int n, float &y, float x,
                             float ms, float rate)
 {
@@ -161,9 +189,11 @@ static inline void thGlide (float *out, unsigned int n, float &y, float x,
 
     for (unsigned int i = 0; i < n; i++)
     {
+        const float was = y;
+
         y += (x - y) * c;
 
-        if (fabsf(x - y) <= 1e-5f * fabsf(x) + 1e-9f)
+        if (y == was || fabsf(x - y) <= 1e-5f * fabsf(x) + 1e-9f)
             y = x;
 
         out[i] = y;

@@ -272,6 +272,7 @@ foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
               "FeedbackDispersion;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackdispersion.dsp"
               "FeedbackPorts;${CMAKE_CURRENT_SOURCE_DIR}/compiled/feedbackports.dsp"
               "Spring;${PROJECT_SOURCE_DIR}/dsp/fx/spring.dsp"
+              "Cassette;${PROJECT_SOURCE_DIR}/dsp/fx/cassette.dsp"
               "Gate;${CMAKE_CURRENT_SOURCE_DIR}/compiled/gate.dsp"
               "Twice;${CMAKE_CURRENT_SOURCE_DIR}/compiled/twice.dsp"
               "Names;${CMAKE_CURRENT_SOURCE_DIR}/compiled/names.dsp"
@@ -320,7 +321,7 @@ if(NOT THINK_FAST_MATH)
                "Moire;video/moire.dsp" "Pond;video/pond.dsp" "Rings;video/rings.dsp"
                "Wells;video/wells.dsp" "Feedback;video/fx/feedback.dsp"
                "Palette;video/fx/palette.dsp" "Soften;video/fx/soften.dsp"
-               "Spring;dsp/fx/spring.dsp"
+               "Spring;dsp/fx/spring.dsp" "Cassette;dsp/fx/cassette.dsp"
                "Dxbell;dsp/dxbell.dsp" "Glass;dsp/glass.dsp" "Rhodes;dsp/rhodes.dsp")
     list(GET unit 0 uname)
     list(GET unit 1 ufile)
@@ -351,7 +352,7 @@ target_link_libraries(think_compiled PRIVATE think)
 # for the engine: think_checkunits, whose thCheckInstall() adds them, for
 # compiledcheck to hold against their nodes and fxbench --installed to time.
 set(THINK_CHECK_UNITS Expression FeedbackHold FeedbackVoice FeedbackEcho SignalFade
-                      FeedbackDispersion FeedbackPorts)
+                      FeedbackDispersion FeedbackPorts FeedbackNoise)
 set(THINK_CHECK_HEADERS "")
 set(THINK_CHECK_INCLUDES "")
 set(THINK_CHECK_ADDS "")
@@ -453,7 +454,7 @@ add_test(NAME dspcompile.multientry
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/multientry.dsp" Effect)
 set_tests_properties(dspcompile.multientry PROPERTIES
                      PASS_REGULAR_EXPRESSION "feedback has multiple entries")
-# A filter's state, read by another node or started where the patch says.
+# A kernel's state, read by another node or started where the patch says.
 add_test(NAME dspcompile.stateread
          COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/stateread.dsp" StateRead)
@@ -464,8 +465,18 @@ add_test(NAME dspcompile.laststate
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/laststate.dsp" LastState)
 set_tests_properties(dspcompile.laststate PROPERTIES
                      PASS_REGULAR_EXPRESSION "ap.last is a starting state")
+add_test(NAME dspcompile.chorusstate
+         COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/chorusstate.dsp" ChorusState)
+set_tests_properties(dspcompile.chorusstate PROPERTIES
+                     PASS_REGULAR_EXPRESSION "ch.buffer is a starting state")
+add_test(NAME dspcompile.noisestate
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/noisestate.dsp" NoiseState)
+set_tests_properties(dspcompile.noisestate PROPERTIES
+                     PASS_REGULAR_EXPRESSION "hiss.last is a starting state")
 # What the engine does that a graph compiled for it can't: a knob's glide,
-# and the synth's noise.
+# and the synth's noise but in an audio effect.
 add_test(NAME dspcompile.glide
          COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/glide.dsp" Glide)
@@ -481,6 +492,11 @@ add_test(NAME dspcompile.noise
                  "${CMAKE_CURRENT_SOURCE_DIR}/compiled/noise.dsp" Noise)
 set_tests_properties(dspcompile.noise PROPERTIES
                      PASS_REGULAR_EXPRESSION "noise is an osc::noise, which a compiled graph can't")
+add_test(NAME dspcompile.noiseknob
+         COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/"
+                 "${CMAKE_CURRENT_SOURCE_DIR}/compiled/noiseknob.dsp" NoiseKnob)
+set_tests_properties(dspcompile.noiseknob PROPERTIES
+                     PASS_REGULAR_EXPRESSION "hiss is an osc::noise, which a compiled graph can't")
 think_harness(compilecheck HID EXTRA ${THINK_COMPILED_VOICES})
 target_include_directories(compilecheck PRIVATE "${THINK_COMPILED}"
                            "${PROJECT_SOURCE_DIR}/plugins")

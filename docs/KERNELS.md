@@ -9,7 +9,8 @@ compiled patch plays are then the same arithmetic.
 `osc::fmop`, `osc::simple`, `osc::blep`, `osc::pd`, `osc::noise`, `env::ad`,
 `env::adsr`, `filt::allpass`, `filt::svf`, `filt::eq`, `dist::saturate`,
 `mixer::fade`, `mixer::pan`, `math::sin`, `misc::midi2freq`, `misc::latch`,
-`delay::allpass` and `delay::echo` have kernels, and the pattern is theirs:
+`misc::slew`, `misc::drift`, `delay::allpass`, `delay::echo` and
+`delay::chorus` have kernels, and the pattern is theirs:
 
 - **`plugins/<category>/<name>.h`** holds the kernel, `struct thk<Name>`.
   It includes `libthink/thKernel.h` and nothing else of the engine's: no
@@ -35,6 +36,8 @@ compiled patch plays are then the same arithmetic.
   only their position and filters, and take the line and its length,
   zeroed by the caller when the length changes. A firmware's memory is
   its own to find, and the plugin keeps resizing its state arg.
+  `thkChorus` grows its line as its taps reach further back, keeping
+  what it held, so it is handed what resizes it as well.
 - **Float throughout.** The FPUs of the small chips a compiled patch is
   for are single precision; a `double` there is a call into software,
   ten to twenty times slower. A plugin that kept a sum in float on
@@ -128,9 +131,10 @@ there: where a knob turned while a note sounds reaches `mixer::pan`'s
 `pan`, `mixer::mul`'s inputs, `filt::svf`'s cutoff and resonance or
 `filt::eq`'s freq, gain and q, the engine glides it over 5 ms, and a compiled voice steps to it at its next
 call. Nor is a voice's noise the engine's stream, which comes from the
-synth's: `index` is held to the bit with its Air, all of its noise, at
-0, and `scripts/compiled/noise.dsp`'s compiled noise to the engine's by
-each color's level and slope. It also plays `dxbell`'s compiled block
+synth's: `index` and the effect `dsp/fx/cassette.dsp` are held to the
+bit with all of their noise, Air and Hiss, at 0, and
+`scripts/compiled/noise.dsp`'s compiled noise to the engine's by each
+color's level and slope. It also plays `dxbell`'s compiled block
 for the BOX through a mapper.
 
 ### In the engine
@@ -138,7 +142,8 @@ for the BOX through a mapper.
 With `--engine`, a voice comes with `thv<Name>Engine`, which a tree runs
 in place of its nodes (`libthink/thCompiled.h`). The build compiles the
 patches in `video/` and `video/fx/`, `dxbell`, `glass` and `rhodes`
-from `dsp/`, and `dsp/fx/spring`, into `think_compiled`, whose
+from `dsp/`, and `spring` and `cassette` from `dsp/fx/`, into
+`think_compiled`, whose
 `thCompiledInstall()` a program calls to have them; `genwav` does, and
 `--interpret` keeps it from, and its summary says which way the picture
 ran. The browser
@@ -168,8 +173,14 @@ knob's glide, which `dspcompile` refuses.
   each knob, as the plugins read them, and writes the io's outputs and
   `play`, so everything above the tree -- mixing, a voice's end, a
   stolen voice's fade, the effect chain -- is as it was.
-- **Refused:** an `osc::noise`, since the engine's noise is the synth's
-  stream, and an arg the engine glides because a knob feeds it -- but for
+- **Noise** is the synth's stream: each `osc::noise` seeds itself from it
+  the window it first runs, so the order the nodes first run in is part
+  of the sound. An audio effect's noise with numbers for its color and
+  amp, in a graph that reads no raster, runs on its node each window, in the order the tree would run it,
+  before the compiled graph reads it (`thCompiledNoise`); a stop clears its state
+  as it clears the rest of the effect's, and it draws its seed again.
+- **Refused:** any other `osc::noise`, and an arg the engine glides
+  because a knob feeds it -- but for
   an effect's `filt::svf` cutoff and res and `mixer::fade` fade with a
   knob wired straight to them. Those glide as `smoothArgs` glides them
   (`thCompiledGlide`), each in a window's room `bind` makes, and on a loop
@@ -185,9 +196,12 @@ each effect in `video/fx/`, and `scripts/compiled/expression.dsp` for what
 none of those read, at 160x120 and 80x60, before anything is installed
 and after. Every frame is the same bits, and no window after runs on the
 nodes. It also checks the fingerprint and each way a graph falls back.
-`fx/spring` plays as the master effect at 44.1 and 48 kHz with all five
-knobs moving, silences, stops and a replacement, and its glided knobs
-also sent past float's range: the same samples compiled as on its nodes.
+`fx/spring` and `fx/cassette` play as the master effect at 44.1 and 48
+kHz with five knobs each moving, a new piece seed, silences, stops and a
+replacement, and Spring's glided knobs also sent past float's range: the
+same samples compiled as on its nodes, Cassette's hiss and all.
+`scripts/compiled/feedbacknoise.dsp` holds two noises in the order a loop
+runs them, which is not the order the graph compiles them in.
 The same goes for random graphs from `scripts/dsprandom`, at 80x60:
 every kernel above wired to the raster, the note and the knobs and to
 each other, so that what a value depends on is mixed in ways no shipped

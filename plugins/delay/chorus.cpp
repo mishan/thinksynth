@@ -91,6 +91,7 @@
 #include <algorithm>
 
 #include "think.h"
+#include "chorus.h"
 
 enum {IN_ARG, IN_RATE, IN_DEPTH, IN_DELAY, IN_MIX, IN_TAPS, IN_PHASE,
       IN_FEEDBACK, OUT_ARG, INOUT_BUFFER, INOUT_STATE};
@@ -99,63 +100,8 @@ std::atomic<int> args[INOUT_STATE + 1];
 static const char desc[] = "Chorus (moving taps on a short delay)";
 thPlugin::State    mystate = thPlugin::ACTIVE;
 
-/* A chorus is a slow wobble on a short line: the rate is a fraction of a
-   hertz to a few, the delay is a handful of milliseconds, and the depth
-   is a fraction of the delay. Past those it is a vibrato, a doubler or a
-   flanger -- all worth having and none of them this -- so the numbers
-   are declared and not enforced. The line's own ceiling is, because
-   `delay' and `depth' size an allocation. */
-#define CHORUS_RATE_MAX   10.0f
-#define CHORUS_TAPS_MAX   3
-
-/* Where the feedback stops.
- *
- * The loop's gain at a comb peak is 1/(1 - |feedback|), so 1 is a comb that
- * does not converge: the ringing at the peaks grows until the window guard
- * catches it. 0.95 is a peak twenty times the input, which is already more
- * resonance than a flanger is usually asked for, and it is a number the
- * arithmetic can hold. */
-#define CHORUS_FEEDBACK_MAX 0.95f
-
-/* The LFO is exact once every CHORUS_STEP samples and a straight line
-   between: a sine is half of what a tap costs, and at the top rate and
-   44.1 kHz a line 16 samples long is off by under 1e-4 of the depth. The
-   line is carried in `state' and not restarted each window, so the
-   window's length cannot be heard. */
-#define CHORUS_STEP 16
-
-/* [0] the write head, [1] the LFO's phase in turns, [2] samples left on
-   the line, [3] the taps it was drawn for, then each tap's sine and its
-   step a sample. */
-#define CHORUS_STATE (4 + 2 * CHORUS_TAPS_MAX)
-
 void module_cleanup (thPlugin *plugin)
 {
-}
-
-/* The line at `want' samples, `len' and `at' moved to match, keeping what
-   it held: the sample `k' back from the write head is still `k' back. A
-   line of one is a prototype's placeholder and is not history. `most' is
-   the longest `want' can be. */
-static float *grow (thArg *line, unsigned int want, unsigned int most,
-                    unsigned int &len, unsigned int &at)
-{
-    const unsigned int had = len > 1 ? len : 0;
-
-    /* Oldest first: `at' is the next sample to be overwritten. */
-    if (had > 0)
-        std::rotate(line->values(), line->values() + at % had,
-                    line->values() + had);
-
-    float *buffer = line->resize(want, most);
-
-    memmove(buffer + (want - had), buffer, had * sizeof(float));
-    memset(buffer, 0, (want - had) * sizeof(float));
-
-    len = want;
-    at = 0;
-
-    return buffer;
 }
 
 /* A voice reserves a window's worth for each output and state arg, and a
@@ -248,16 +194,13 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
     float *out;
-    float *buffer, *state;
+    float *state;
     thArg *in_arg, *in_rate, *in_depth, *in_delay, *in_mix, *in_taps;
     thArg *in_phase, *in_feedback;
     thArg *out_arg;
     thArg *inout_buffer, *inout_state;
     unsigned int i;
-    unsigned int at;
-    float phase;
-    int left = 0, drawn = 0, t;
-    float lfo[CHORUS_TAPS_MAX] = {}, slope[CHORUS_TAPS_MAX] = {};
+    thkChorus chorus;
 
     in_arg = mod->getArg(node, args[IN_ARG]);
     in_rate = mod->getArg(node, args[IN_RATE]);
@@ -271,21 +214,21 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     inout_buffer = mod->getArg(node, args[INOUT_BUFFER]);
     inout_state = mod->getArg(node, args[INOUT_STATE]);
 
-    at = (unsigned int)(*inout_state)[0];
+    chorus.at = (unsigned int)(*inout_state)[0];
     /* In float, and stepped in float, so that a window boundary is not an
        event: a running sum kept wider than it is stored comes out
        different at one sample a window than at five hundred. */
-    phase = (*inout_state)[1];
+    chorus.phase = (*inout_state)[1];
 
     if (inout_state->len() >= CHORUS_STATE)
     {
-        left = (int)(*inout_state)[2];
-        drawn = (int)(*inout_state)[3];
+        chorus.left = (int)(*inout_state)[2];
+        chorus.drawn = (int)(*inout_state)[3];
 
-        for (t = 0; t < CHORUS_TAPS_MAX; t++)
+        for (int t = 0; t < CHORUS_TAPS_MAX; t++)
         {
-            lfo[t] = (*inout_state)[4 + t];
-            slope[t] = (*inout_state)[4 + CHORUS_TAPS_MAX + t];
+            chorus.lfo[t] = (*inout_state)[4 + t];
+            chorus.slope[t] = (*inout_state)[4 + CHORUS_TAPS_MAX + t];
         }
     }
 
@@ -295,138 +238,23 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     out = out_arg->allocate(windowlen);
 
     for (i = 0; i < windowlen; i++)
+        out[i] = chorus.step(inout_buffer->values(), inout_buffer->len(),
+                             [&](unsigned int n) {
+                                 return inout_buffer->resize(n, samples / 2 + 3);
+                             },
+                             (*in_arg)[i], (*in_rate)[i], (*in_depth)[i],
+                             (*in_delay)[i], (*in_mix)[i], (*in_taps)[i],
+                             (*in_phase)[i], (*in_feedback)[i], samples);
+
+    state[0] = (float)chorus.at;
+    state[1] = chorus.phase;
+    state[2] = (float)chorus.left;
+    state[3] = (float)chorus.drawn;
+
+    for (int t = 0; t < CHORUS_TAPS_MAX; t++)
     {
-        const float in = (*in_arg)[i];
-        const float rate = thIsFinite((*in_rate)[i]) ? (*in_rate)[i] : 0;
-        const float mix = thClampArg((*in_mix)[i], 0, 1);
-        float depth = thClampArg((*in_depth)[i], 0, (float)samples / 4);
-        float delay = thClampArg((*in_delay)[i], 0, (float)samples / 4);
-        int taps = (int)thClampArg((*in_taps)[i], 1, CHORUS_TAPS_MAX);
-        const float offset = thClampArg((*in_phase)[i], 0, 1);
-        /* thClampMag and not thClampArg: the inert end of a signed gain is
-           the middle, not the bottom. thClampArg answers a non-finite with
-           `lo', which here is -0.95 -- the loudest inverted comb the node
-           has -- and the line is its own input, so one NaN on the arg would
-           stay in it. delay::allpass clamps its `gain' the same way. */
-        const float feedback = thClampMag((*in_feedback)[i],
-                                          CHORUS_FEEDBACK_MAX);
-        unsigned int len;
-        float wet = 0;
-
-        /* The line has to hold the furthest any tap can reach, plus the
-           sample the interpolation reads beyond it and the one being
-           written. */
-        len = inout_buffer->len();
-        buffer = inout_buffer->values();
-
-        if ((unsigned int)(delay + depth) + 3 > len)
-            buffer = grow(inout_buffer, (unsigned int)(delay + depth) + 3,
-                          samples / 2 + 3, len, at);
-
-        if (at >= len)
-            at = 0;
-
-        /* A change in the number of taps redraws at once, since a tap that
-           was not running has no line to be on. */
-        if (left <= 0 || taps != drawn)
-        {
-            const double ahead = (double)(rate / (float)samples) * CHORUS_STEP;
-
-            for (t = 0; t < taps; t++)
-            {
-                /* Across half the cycle -- see the head for why not all
-                   of it. One tap is a doubler, two is the sound the name
-                   is for, three is a section. */
-                const double turn = (double)phase + (double)offset +
-                                    (double)t / (2 * taps);
-
-                lfo[t] = (float)thSinTurns(turn);
-                slope[t] = (float)((thSinTurns(turn + ahead) - lfo[t]) /
-                                   CHORUS_STEP);
-            }
-
-            left = CHORUS_STEP;
-            drawn = taps;
-        }
-
-        /* A knob at zero is a graph paying for nothing. The line is
-           still written and the LFO still turns -- so the knob can come
-           up mid-note onto a line with something in it, rather than
-           onto a fresh silence -- and only the reading is skipped.
-           `feedback' needs the taps whatever `mix' says: what it writes
-           into the line is what makes the next window's comb. */
-        for (t = 0; t < taps && (mix > 0 || feedback != 0); t++)
-        {
-            double back = delay + (double)(depth * lfo[t]);
-            unsigned int whole;
-            float frac, a, b;
-
-            /* A tap at the write head reads what is being written and a
-               tap past the end of the line reads what has not happened
-               yet; both land on the nearest sample that has. */
-            if (!(back >= 1.0))
-                back = 1.0;
-
-            if (back > (double)(len - 2))
-                back = len - 2;
-
-            whole = (unsigned int)back;
-            frac = (float)(back - whole);
-
-            /* `whole' is 1 to len - 2 and `at' under len, so a wrap is one
-               compare where a division was two a tap a sample. */
-            {
-                const unsigned int ia = at >= whole ? at - whole
-                                                    : at + len - whole;
-
-                a = buffer[ia];
-                b = buffer[ia == 0 ? len - 1 : ia - 1];
-            }
-
-            /* Between the two, which is the whole effect: the fraction
-               is where the pitch shift lives. */
-            wet += a + (b - a) * frac;
-        }
-
-        wet /= taps;
-
-        /* Read first, then written: every tap is at least one sample back,
-           so the order does not move a sample at `feedback = 0' -- and at
-           anything else this is the loop, the taps' average added to what
-           is coming in.
-
-           Guarded, because the line is its own input from here: one sample
-           that is not a number would otherwise circulate for as long as the
-           note lasts. */
-        {
-            const float back = in + feedback * wet;
-
-            buffer[at] = thIsFinite(back) ? back : 0;
-        }
-
-        out[i] = in + (wet - in) * mix;
-
-        at = at + 1 == len ? 0 : at + 1;
-        phase += rate / (float)samples;
-
-        for (t = 0; t < taps; t++)
-            lfo[t] += slope[t];
-
-        left--;
-
-        if (phase >= 1.0f || phase < 0.0f)
-            phase -= floorf(phase);
-    }
-
-    state[0] = (float)at;
-    state[1] = phase;
-    state[2] = (float)left;
-    state[3] = (float)drawn;
-
-    for (t = 0; t < CHORUS_TAPS_MAX; t++)
-    {
-        state[4 + t] = lfo[t];
-        state[4 + CHORUS_TAPS_MAX + t] = slope[t];
+        state[4 + t] = chorus.lfo[t];
+        state[4 + CHORUS_TAPS_MAX + t] = chorus.slope[t];
     }
 
     return 0;
