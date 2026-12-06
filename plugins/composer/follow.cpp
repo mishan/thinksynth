@@ -59,8 +59,9 @@
 #include <vector>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
-enum { P_ROOTS, P_EVERY, P_SCALE, P_COUNT };
+enum { P_ROOTS, P_EVERY, P_SCALE, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -75,6 +76,8 @@ composer_init (thcComposerInfo *info)
         { "scale", "the steps a move is counted in; chromatic by default",
           THC_PARAM_NOTESET, 0, 0, 0,
           "60,61,62,63,64,65,66,67,68,69,70,71", NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -90,6 +93,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
 
     std::vector<int> roots;
     bool pc[12];
@@ -124,6 +128,8 @@ parseNotes (const char *s, std::vector<int> &out)
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     parseNotes(params->get_string(params->ctx, paramIndex[P_ROOTS]), roots);
 
     std::vector<int> scale;
@@ -146,13 +152,13 @@ stepsBetween (const State *st, int from, int to)
     if (to > from)
     {
         for (int at = from + 1; at <= to; at++)
-            if (st->pc[at % 12])
+            if (st->mode.contains(at, st->pc))
                 n++;
     }
     else
     {
         for (int at = from - 1; at >= to; at--)
-            if (st->pc[at % 12])
+            if (st->mode.contains(at, st->pc))
                 n--;
     }
 
@@ -172,7 +178,7 @@ walk (const State *st, int note, int n)
         if (at < 0 || at > 127)
             return -1;
 
-        if (st->pc[at % 12])
+        if (st->mode.contains(at, st->pc))
             n += n > 0 ? -1 : 1;
     }
 
@@ -199,7 +205,8 @@ composer_destroy (void *state)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_ROOTS] || index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_ROOTS] || index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 

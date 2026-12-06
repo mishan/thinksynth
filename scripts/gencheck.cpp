@@ -16659,6 +16659,21 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
         /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
         { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
+        /* The pickup from mode tones, into a target that is not one. */
+        { kEdo19, "C#4", "run { mode = m; prob = 1; steps = 3; "
+          "time = 0.375 s; }", { 61, 55, 58, 60, 61 } },
+        { kEdo19, "C#4", "run { mode = m; prob = 1; steps = -3; "
+          "time = 0.375 s; }", { 61, 68, 66, 63, 61 } },
+        /* C4 to G5 is seven mode tones, counted past the departure. */
+        { kEdo19, "C#4", "follow { mode = m; roots = \"C4 G5\"; "
+          "every = 1 s; }", { 61, 79 } },
+        { kEdo19, "C#4", "follow { mode = m; roots = \"G5 C4\"; "
+          "every = 1 s; }", { 61, 44 } },
+        /* `octave = -1', `o' and `d' are the period: 19 keys, then 3. */
+        { kEdo19, "C4", "bassline { mode = m; pattern = \"rtfod\"; "
+          "step = 0.0625 s; }", { 41, 47, 52, 60, 22, 41, 47, 52, 60, 22 } },
+        { kTritave, "C4", "bassline { mode = m; pattern = \"rtfod\"; "
+          "step = 0.0625 s; }", { 57, 60, 63, 60, 54, 57, 60, 63, 60, 54 } },
     };
 
     for (const Exact &e : exact)

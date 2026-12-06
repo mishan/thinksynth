@@ -42,9 +42,10 @@
 #include <cstring>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_SCALE, P_PATTERN, P_STEP, P_HOLD, P_VEL, P_OCTAVE, P_PASS,
-       P_COUNT };
+       P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -66,6 +67,8 @@ composer_init (thcComposerInfo *info)
           -3, 3, -1, NULL, NULL },
         { "pass",    "1: the root is heard too", THC_PARAM_INT,
           0, 1, 0, NULL, NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -80,6 +83,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
 
     bool pc[12];
     int  pcCount;
@@ -90,6 +94,8 @@ struct State {
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
     for (int i = 0; i < 12; i++)
@@ -135,7 +141,7 @@ walkUp (const State *st, int note, int n)
         if (++at < 0 || at > 127)
             return -1;
 
-        if (st->pc[at % 12])
+        if (st->mode.contains(at, st->pc))
             n--;
     }
 
@@ -162,7 +168,8 @@ composer_destroy (void *state)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 
@@ -188,8 +195,9 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
     const char *pattern = p->get_string(p->ctx, paramIndex[P_PATTERN]);
     const double step = get(P_STEP);
     const double hold = get(P_HOLD);
+    const int period = st->mode.period ? st->mode.period : 12;
     const int root = ev->u.note.note
-        + 12 * thcParamInt(p, paramIndex[P_OCTAVE], -10000, 10000);
+        + period * thcParamInt(p, paramIndex[P_OCTAVE], -10000, 10000);
 
     if (pattern == NULL || step <= 0)
         return;
@@ -210,8 +218,8 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
             case 'r': note = root; break;
             case 't': note = walkUp(st, root, 2); break;
             case 'f': note = walkUp(st, root, 4); break;
-            case 'o': note = root + 12; break;
-            case 'd': note = root - 12; break;
+            case 'o': note = root + period; break;
+            case 'd': note = root - period; break;
             case '_':
                 if (pending >= 0)
                     pendingLen++;

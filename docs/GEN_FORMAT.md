@@ -721,14 +721,19 @@ degree on every key, rising -- no keymap, or one that maps every key in
 order -- and at most 128 degrees to its period; a just scale, or one whose
 period is 3/1, does as well as an `edo`.
 
-`mode = NAME;` on `quantize` or `harmonize` puts the degree scale in place
-of the stage's `scale`. The stage then counts in the mode's keys -- a step
-is the next key in the mode, an octave is the period -- and what it
-measures in semitones it measures in the tuning's sounding pitch:
+`mode = NAME;` on `quantize`, `harmonize`, `run`, `follow` or `bassline`
+puts the degree scale in place of the stage's `scale`. The stage then
+counts in the mode's keys -- a step is the next key in the mode, an octave
+is the period -- and what it measures in semitones it measures in the
+tuning's sounding pitch:
 
 - `quantize` snaps to the member nearest in pitch, the lower on a tie.
 - `harmonize` counts mode tones from the root, which stays where it is;
   `lead` voices by the period, and `span` is in semitones.
+- `run` walks mode tones into its target. `follow` counts mode tones
+  between its `roots`, which are still keys.
+- `bassline`'s `t` and `f` are two and four mode tones up; `o`, `d` and
+  `octave` move by the period.
 
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on
