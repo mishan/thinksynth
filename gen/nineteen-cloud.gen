@@ -16,6 +16,7 @@ section dry       4 bars { @neighbor = 0;    @leap = 0;    @copies = 0; };
 section variation 4 bars { @neighbor = 0.55; @leap = 0.25; @copies = 0; };
 section scatter   4 bars { @neighbor = 0;    @leap = 0;    @copies = 2; };
 section together  4 bars { @neighbor = 0.55; @leap = 0.25; @copies = 2; };
+section end;
 
 chain phrase {
     stage line gen::euclid {
