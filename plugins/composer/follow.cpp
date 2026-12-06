@@ -99,7 +99,8 @@ struct State {
     bool pc[12];
 
     /* Held pitches this stage passed, and where each was sent, oldest
-       first: the release goes where its press went. */
+       first: the release goes where its press went. -1 for a press
+       walked off the keyboard, whose release releases nothing. */
     std::map<int, std::vector<int> > held;
     std::set<int> seen;
 
@@ -237,7 +238,8 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
             if (it->second.empty())
                 st->held.erase(it);
 
-            out->emit(out->ctx, &copy);
+            if (copy.u.note.note >= 0)
+                out->emit(out->ctx, &copy);
         }
         else if (!st->seen.count(pitch))
             out->emit(out->ctx, ev);       /* an orphan; see harmonize  */
@@ -267,13 +269,12 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
         to = walk(st, pitch, stepsBetween(st, st->roots[0], root));
     }
 
+    if (ev->u.note.duration <= 0)
+        st->held[pitch].push_back(to);
+
     if (to < 0)
         return;                            /* off the keyboard: dropped */
 
     copy.u.note.note = to;
-
-    if (ev->u.note.duration <= 0)
-        st->held[pitch].push_back(to);
-
     out->emit(out->ctx, &copy);
 }

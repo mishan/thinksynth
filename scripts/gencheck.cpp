@@ -14065,6 +14065,32 @@ checkFollow (const std::map<std::string, thcPlugin *> &plugins,
                  "a tone at the second bar, chromatically by default; "
                  "got " + got);
     }
+
+    /* A held key that the second root walks off the keyboard sounds
+       nothing, and its release must not take the next press of that key
+       down with it: releases go to presses in order, the dropped one
+       included. */
+    {
+        const std::vector<Touch> hand = {
+            { 1.2, 110, 90, 0.0, true  },   /* over C6: 134, dropped     */
+            { 2.2, 110, 90, 0.0, true  },   /* over C4: sounds 110       */
+            { 2.5, 110,  0, 0.0, false },   /* the dropped press's       */
+            { 2.8, 110,  0, 0.0, false },   /* the sounding one's        */
+        };
+        std::string got;
+
+        for (const Sounded &x : playHand(plugins, synth, "follow dropped",
+                "chain c { input midi;\n"
+                "  stage f xform::follow { roots = \"C4 C6\"; every = 1 s; };\n"
+                "  sink { channel = 1; }; };\n", hand, 3.0))
+            got += std::string(x.on ? "on " : "off ") +
+                   std::to_string(x.note) + " at " +
+                   std::to_string((int)std::lround(x.at * 10)) + "; ";
+
+        if (got != "on 110 at 22; off 110 at 28; ")
+            fail("follow: the dropped press's release took the sounding "
+                 "one down; got " + got);
+    }
 }
 
 /* The live mute and solo (thcScheduler::setMuted, setSoloed), set
