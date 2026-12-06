@@ -16714,6 +16714,24 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "step = 0.0625 s; }", { 41, 47, 52, 60, 22, 41, 47, 52, 60, 22 } },
         { kTritave, "C4", "bassline { mode = m; pattern = \"rtfod\"; "
           "step = 0.0625 s; }", { 57, 60, 63, 60, 54, 57, 60, 63, 60, 54 } },
+        /* A fifth (11, perfect) to open, then a third (5) above the
+           melody's next note, falling as it rises: contrary, where 11
+           again would be parallel fifths. */
+        { kEdo19, "C4 D#4", "counterpoint { mode = m; below = 0;"
+          " intervals = \"5 6 11p 19p\"; }", { 60, 71, 63, 68 } },
+        /* Against a melody rising A#3 to C4, 66 and 71 both fall from
+           77 and tie in semitones, and the closer 66 wins. Counted in
+           keys, 66's leap of 11 would cost 4 to 71's 1. */
+        { kEdo19, "A#3 C4", "counterpoint { mode = m; below = 0;"
+          " intervals = \"5 6 11p 19p\"; }", { 58, 77, 60, 66 } },
+        /* No mode: the twelve-key rules as they were. From 48, 60
+           leaps 12 for (12 - 3) / 2 = 4 and 59 leaps 11 for 4: a tie
+           the closer 60 wins. Rounding the 4.5 up would give it to 59. */
+        { kEdo19, "G3 D#5", "counterpoint { below = 1; }",
+          { 55, 48, 75, 60 } },
+        /* Below, by the tritave's period of three keys. */
+        { kTritave, "C4", "counterpoint { mode = m; below = 1; pass = 0;"
+          " intervals = \"3p\"; }", { 57, 57 } },
     };
 
     for (const Exact &e : exact)
@@ -16927,6 +16945,27 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
 
     for (const Bad &b : bad)
         expectReject(plugins, synth, b.label, b.body, b.says);
+
+    /* A counterpoint's intervals: a list of keys, and only with a mode. */
+    const struct { const char *label, *params, *says; } counter[] = {
+        { "counter-mode-alone", "mode = m;", "mode and intervals together" },
+        { "counter-intervals-alone", "intervals = \"5\";",
+          "mode and intervals together" },
+        { "counter-empty", "mode = m; intervals = \"\";", "intervals wants" },
+        { "counter-twice", "mode = m; intervals = \"5 5p\";",
+          "intervals wants" },
+        { "counter-fraction", "mode = m; intervals = \"11.5\";",
+          "intervals wants" },
+        { "counter-negative", "mode = m; intervals = \"-1\";",
+          "intervals wants" },
+        { "counter-wide", "mode = m; intervals = \"128\";",
+          "intervals wants" },
+    };
+
+    for (const auto &c : counter)
+        expectReject(plugins, synth, c.label,
+                     modePiece(kEdo19, "C4", std::string("counterpoint { ") +
+                               c.params + " }"), c.says);
 
     /* The same piece, its instrument tuned, loads: the rule refused the
        tuning and not the instrument. */

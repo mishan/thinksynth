@@ -33,6 +33,7 @@
 #include "thcGenFile.h"
 #include "thcNodeHost.h"
 #include "thTuning.h"
+#include "thcIntervals.h"
 
 thcGenLoader::thcGenLoader (const std::map<std::string, thcPlugin *> &plugins)
     : plugins_(plugins), pos_(0), meter_(4),
@@ -3622,6 +3623,28 @@ thcGenLoader::parseStageBlock (thcScheduler *sched, size_t chain,
     if (!expectPunct(';'))
         ok = false;
 
+    /* Intervals are counted in a mode's keys, and a mode with no
+       intervals leaves the voice nowhere to sit: a stage that takes
+       intervals has both or neither. */
+    bool takesIntervals = false, hasMode = false, hasIntervals = false;
+
+    for (int i = 0; i < plugin->paramCount(); i++)
+    {
+        const thcParamType type = plugin->paramInfo(i)->type;
+        const bool set = *stage->params.getString(i) != '\0';
+
+        hasMode = hasMode || (type == THC_PARAM_MODE && set);
+        takesIntervals = takesIntervals || type == THC_PARAM_INTERVALS;
+        hasIntervals = hasIntervals || (type == THC_PARAM_INTERVALS && set);
+    }
+
+    if (ok && takesIntervals && hasMode != hasIntervals)
+    {
+        error(stageName.line, "stage " + stageName.text +
+              ": declare mode and intervals together");
+        return false;
+    }
+
     return ok;
 }
 
@@ -3658,6 +3681,25 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
        one tuning, so a literal list or a number would have no tuning to
        be read in. Every mode in a chain is of one tuning, which
        allocateChannels holds the chain's instruments to. */
+    if (pi->type == THC_PARAM_INTERVALS)
+    {
+        const Token list = take();
+        std::map<int, bool> intervals;
+
+        if (list.kind != Token::STRING ||
+            !thcParseIntervals(list.text, intervals))
+        {
+            error(list.line, "intervals wants a quoted list of distinct "
+                  "whole numbers of keys from 1 to 127, a p after the "
+                  "perfect ones: \"5 6 11p 19p\"");
+            return false;
+        }
+
+        stage->params.setString(idx, list.text);
+
+        return expectPunct(';');
+    }
+
     if (pi->type == THC_PARAM_MODE)
     {
         const Token ref = take();
