@@ -16729,6 +16729,12 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
            the closer 60 wins. Rounding the 4.5 up would give it to 59. */
         { kEdo19, "G3 D#5", "counterpoint { below = 1; }",
           { 55, 48, 75, 60 } },
+        /* One degree to 3/1: from key 0 to 126 the voice leaps 2396
+           semitones and scores -1201, and it is still the only voice
+           there is. */
+        { "tuning t { scale = \"3/1\"; }; scale m degrees t \"0\";\n",
+          "C#-1 G9", "counterpoint { mode = m; intervals = \"1p\";"
+          " below = 1; }", { 1, 0, 127, 126 } },
         /* Below, by the tritave's period of three keys. */
         { kTritave, "C4", "counterpoint { mode = m; below = 1; pass = 0;"
           " intervals = \"3p\"; }", { 57, 57 } },

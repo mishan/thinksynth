@@ -197,7 +197,7 @@ choose (const State *st, int melody, bool below)
     }
 
     int best = -1;
-    double bestScore = -1000;
+    double bestScore = 0;
 
     for (const int iv : intervals)
     {
@@ -231,7 +231,7 @@ choose (const State *st, int melody, bool below)
                 score -= floor((leap - 4 + 1) / 2);
         }
 
-        if (score > bestScore)
+        if (best < 0 || score > bestScore)
         {
             bestScore = score;
             best = c;
