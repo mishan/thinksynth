@@ -279,6 +279,8 @@ so a step, a third and an octave are counted in that tuning's keys
 | [`nineteen-cloud.gen`](nineteen-cloud.gen) | **Variation in a mode.** One phrase four ways, a section each: dry, with `xform::vary`'s ornaments and leaps, with `xform::cloud`'s copies, and with both; every added note is one of the mode's. |
 | [`nineteen-counterpoint.gen`](nineteen-counterpoint.gen) | **Counterpoint in a mode.** One phrase alone, then with `xform::harmonize` a fifth above it, then with `xform::counterpoint` choosing a voice from intervals counted in 19-EDO keys, moving against the line where the first moved with it. |
 | [`nineteen-ladders.gen`](nineteen-ladders.gen) | **Ladders in a mode.** A `gen::lsystem` turtle climbs the mode's members, a `gen::ca` lays rule 90 across them, and then both play: each generator's ladder starts at its first note and steps a member at a time. |
+| [`nineteen-boards.gen`](nineteen-boards.gen) | **Boards in a mode.** A `gen::grid` bass figure, then a `gen::life` glider, then both: each board's rows are the mode's members from its first note up, so the glider steps down the 19-EDO degrees and wraps to the top. |
+| [`over-the-period.gen`](over-the-period.gen) | **A phrase in degrees.** One `phrase`, eight steps counted in mode members from C4, played in 19-EDO and then in a just tritave: the same numbers cross an octave in one and a 3/1 in the other. |
 
 ## Voicing
 
@@ -364,7 +366,8 @@ and a knob bound into the master effect.
 nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
 `follow`, `run` and `bassline`; nineteen-cloud `mode` on `vary` and
 `cloud`; nineteen-counterpoint on `harmonize` and `counterpoint` with its
-`intervals`; nineteen-ladders on `lsystem` and `ca`.
+`intervals`; nineteen-ladders on `lsystem` and `ca`; nineteen-boards on
+`grid` and `life`; over-the-period adds a `phrase`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),

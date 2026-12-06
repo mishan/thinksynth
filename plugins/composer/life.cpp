@@ -79,9 +79,10 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_BOARD, P_WIDTH, P_HEIGHT, P_SCATTER, P_TRIGGER, P_WRAP,
-       P_NOTES, P_PERIOD, P_HOLD, P_VEL, P_LISTEN, P_PASS, P_COUNT };
+       P_NOTES, P_PERIOD, P_HOLD, P_VEL, P_LISTEN, P_PASS, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -128,6 +129,8 @@ composer_init (thcComposerInfo *info)
           NULL, NULL },
         { "pass",    "1: the note that lit a cell is also heard",
           THC_PARAM_INT, 0, 1, 1, NULL, NULL },
+        { "mode",    "a degree scale the piece declares; its ladder starts "
+          "at the first note", THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -152,6 +155,7 @@ struct State {
 
     std::vector<int>  ladder;
     std::string       ladderText;
+    thcMode           mode;
 
     std::string boardText;       /* what cells was built from           */
     std::string captured;        /* what composer_capture last returned */
@@ -372,6 +376,7 @@ composer_create (const thcParams *params)
     st->paintTo = 0;
     st->genAt = 0;
 
+    st->mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
     refresh(st);
 
     return st;
@@ -384,9 +389,14 @@ composer_destroy (void *state)
 }
 
 extern "C" THINK_PLUGIN_API void
-composer_param_changed (void *state, int)
+composer_param_changed (void *state, int index)
 {
-    refresh(static_cast<State *>(state));
+    State *st = static_cast<State *>(state);
+
+    if (index == paramIndex[P_MODE])
+        st->mode.load(st->params->get_string(st->params->ctx, index));
+
+    refresh(st);
 }
 
 /* ---- the rule ---------------------------------------------------------- */
@@ -453,6 +463,22 @@ step (State *st)
 
 /* ---- playing it -------------------------------------------------------- */
 
+/* The pitch of row y. Past the ladder's top, keep climbing in octaves --
+   the same wrapping every ladder in this tree does, so a board taller
+   than its scale is a wider range rather than a truncated one. Under a
+   mode the rows are its members, counted up from the one nearest the
+   first note as `gen::ca' counts them, and -1 off the keyboard. */
+static int
+noteOf (const State *st, int y)
+{
+    if (st->mode.period)
+        return st->mode.ladder(st->ladder[0], y);
+
+    const size_t n = st->ladder.size();
+
+    return st->ladder[y % n] + 12 * (int)(y / n);
+}
+
 extern "C" THINK_PLUGIN_API double
 composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 {
@@ -500,12 +526,10 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
             if (!what[idx(st, x, y)])
                 continue;
 
-            /* Past the ladder's top, keep climbing in octaves -- the
-               same wrapping every ladder in this tree does, so a board
-               taller than its scale is a wider range rather than a
-               truncated one. */
-            const size_t n = st->ladder.size();
-            const int    note = st->ladder[y % n] + 12 * (int)(y / n);
+            const int note = noteOf(st, y);
+
+            if (note < 0)
+                continue;
 
             thcEvent ev = {};
 
@@ -527,9 +551,9 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 
 /* Which row plays this pitch: the tick's ladder mapping, run backwards.
  *
- * The tick reads row y as `ladder[y % n] + 12 * (y / n)', so a pitch
- * belongs to a row when it is one of the ladder's degrees in one of the
- * octaves the board is tall enough to reach. Exact rather than nearest,
+ * The tick reads row y as noteOf(y), so a pitch belongs to a row when
+ * it is one of the ladder's degrees in one of the octaves, or one of the
+ * mode's members, the board is tall enough to reach. Exact rather than nearest,
  * because "nearest" would make every wrong note land somewhere and the
  * board fill up with a line's accidents; a note the ladder cannot spell
  * is a note this stage has no row for, and dropping it is what keeps the
@@ -549,13 +573,11 @@ rowOf (const State *st, int note)
        ladder covers the height, and an approximation of it otherwise.
        Give a board as many notes as it has rows and the question does
        not arise; colony.gen does. */
-    const size_t n = st->ladder.size();
-
-    if (n == 0)
+    if (st->ladder.empty() || note < 0)
         return -1;
 
     for (int y = 0; y < st->h; y++)
-        if (st->ladder[y % n] + 12 * (int)(y / n) == note)
+        if (noteOf(st, y) == note)
             return y;
 
     return -1;

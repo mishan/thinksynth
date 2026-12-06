@@ -1,0 +1,31 @@
+name "Nineteen Boards";
+author "Misha Nasledov";
+description "A repeating bass grid meets a glider on seven degrees of 19-EDO.";
+category "Tunings";
+tempo 80;
+seed 1908;
+tuning nineteen { edo = 19; };
+scale m degrees nineteen "0 3 6 8 11 14 17";
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section pattern 4 bars { colony = 0; };
+section glider 4 bars { bass = 0; };
+section duet 4 bars {};
+section end;
+
+chain bass {
+    stage riff gen::grid {
+        mode = m; notes = "F2"; steps = 8; rows = 8;
+        cells = ".......x/......../.....x../......../...x..x./......../..x...../X-..x...";
+        period = 0.5 beats; hold = 0.42 beats; vel = 85;
+    };
+    sink { instrument = keys; };
+};
+chain colony {
+    stage glider gen::life {
+        mode = m; notes = "C4"; width = 8; height = 8;
+        board = "......../......../......../..O...../...O..../.OOO..../......../........";
+        period = 2 beats; hold = 0.4 beats; trigger = 1; wrap = 1; vel = 76;
+    };
+    sink { instrument = keys; };
+};

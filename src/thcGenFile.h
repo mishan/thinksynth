@@ -129,6 +129,9 @@ private:
     bool parseStatement (thcScheduler *sched);
     bool parseKnobStatement (thcScheduler *sched);
     bool parseScale (void);
+    bool parsePhrase (void);
+    bool requireChainTuning (size_t chain, const std::string &tuning,
+                             int line);
     bool parseDegrees (const Token &nameTok);
     bool parsePreset (void);
     bool parseTuning (void);
@@ -281,13 +284,17 @@ private:
 
     std::map<std::string, std::vector<int> > scales_;
 
-    /* Degree scales: the tuning each is of, and the THC_PARAM_MODE text a
-       stage is handed. And per chain index, the tuning its modes are of,
-       which every instrument it plays must have. */
+    /* Degree scales: the tuning each is of, the THC_PARAM_MODE text a
+       stage is handed, and the member keys, rising. Phrases, which are
+       note lists in scales_ as well: the tuning of each one's mode. And
+       per chain index, the tuning its modes and phrases are of, which
+       every instrument it plays must have. */
     struct DegreeMode {
         std::string tuning, payload;
+        std::vector<int> members;
     };
     std::map<std::string, DegreeMode> modes_;
+    std::map<std::string, std::string> phrases_;
     std::map<size_t, std::string> chainTunings_;
 
     /* Presets, in declaration order within each one: a preset is a

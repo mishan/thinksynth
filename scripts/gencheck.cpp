@@ -3411,7 +3411,8 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
                 std::filesystem::remove(path);
         }
 
-        bool build (const std::string &body)
+        bool build (const std::string &body, const std::string &preamble = "",
+                    const char *pattern = "cells")
         {
             path = thUtil::tempFile("gencheck-grid-");
 
@@ -3421,8 +3422,8 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
             {
                 std::ofstream out(path.c_str(), std::ios::trunc);
 
-                out << "chain c {\n" << body << "    sink { channel = 1; };\n"
-                    << "};\n";
+                out << preamble << "chain c {\n" << body
+                    << "    sink { channel = 1; };\n" << "};\n";
             }
 
             if (!loader.load(path, &sched))
@@ -3434,7 +3435,7 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
                 return false;
 
             stage = c->stages[0].get();
-            cellsIdx = stage->plugin->paramIndex("cells");
+            cellsIdx = stage->plugin->paramIndex(pattern);
 
             return cellsIdx >= 0;
         }
@@ -3472,6 +3473,76 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
             return stage->plugin->capture(stage->state, cellsIdx);
         }
     };
+
+    /* A note played into a board in a mode lights the row that plays it:
+       the capture says which row, the tick what it plays. A key that is
+       no row's, off the mode or off the keyboard, draws nothing. */
+    const std::string edo =
+        "tuning t { edo = 19; }; scale m degrees t \"0 3 6 8 11 14 17\";\n";
+    struct BoardCase {
+        std::string tuning;
+        const char *anchor;
+        int key, row, miss;
+    };
+    const BoardCase boardCases[] = {
+        { edo, "C#4", 79, 7, 72 },
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";\n",
+          "C4", 63, 2, 61 },
+        { edo, "G9", 125, 0, 127 },
+    };
+
+    for (bool life : { false, true })
+        for (const BoardCase &test : boardCases)
+        {
+            Rig rig(synth, plugins);
+            const std::string board = life
+                ? "life { width = 3; height = 8; board = \"...\"; "
+                : "grid { steps = 3; rows = 8; cells = \"...\"; ";
+            const std::string lit = life ? "O.." : "x..";
+
+            if (!rig.build("    stage b gen::" + board + "notes = \"" +
+                           test.anchor + "\"; mode = m; listen = 1; "
+                           "pass = 0; };\n", test.tuning,
+                           life ? "board" : "cells"))
+            {
+                fail("could not load the degree board " + board);
+                return;
+            }
+
+            Heard heard;
+
+            rig.play(0, test.miss, &heard);
+            rig.play(0, test.key, &heard);
+
+            std::string want;
+
+            for (int y = 7; y >= 0; --y)
+                want += std::string(y < 7 ? "/" : "") +
+                        (y == test.row ? lit : "...");
+
+            if (rig.cells() != want)
+                fail(board + "in a mode drew " + rig.cells() + " for key " +
+                     std::to_string(test.key) + ", wanted " + want);
+
+            rig.tick(0, &heard);
+
+            if (heard.notes != std::vector<int>{ test.key })
+                fail(board + "in a mode did not play key " +
+                     std::to_string(test.key) + " from the row it drew");
+
+            /* Without the mode, the ladder is the note's octaves again:
+               73 is row 1, and the row already drawn stays. */
+            if (test.row == 7)
+            {
+                rig.stage->params.setString("mode", "");
+                rig.play(0, 73, &heard);
+                want.replace(6 * 4, 3, lit);
+
+                if (rig.cells() != want)
+                    fail(board + "dropping its mode drew " + rig.cells() +
+                         ", wanted " + want);
+            }
+        }
 
     /* A gesture, in the coordinates composer_draw is given. The grid
        fills the whole area it is handed -- cells are not square, which
@@ -16774,6 +16845,22 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         /* No mode: the whole pool, wrapping by twelve. */
         { kEdo19, "lsystem { notes = \"C4 E4\"; axiom = \"-F+F+F+F\";"
           " depth = 0; step = 0.4 s; }", { 52, 60, 64, 72 } },
+        /* A board's rows, bottom up, from the member nearest C#4. */
+        { kEdo19, "grid { mode = m; notes = \"C#4\"; steps = 1; rows = 8;"
+          " cells = \"x/x/x/x/x/x/x/x\"; period = 2 s; }",
+          { 60, 63, 66, 68, 71, 74, 77, 79 } },
+        { kEdo19, "life { mode = m; notes = \"C#4\"; width = 3; height = 8;"
+          " board = \"O../O../O../O../O../O../O../O..\"; trigger = 1;"
+          " period = 2 s; }", { 60, 63, 66, 68, 71, 74, 77, 79 } },
+        /* Across the tritave's period of three keys. */
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";",
+          "grid { mode = m; notes = \"C4\"; steps = 1; rows = 4;"
+          " cells = \"x/x/x/x\"; period = 2 s; }", { 60, 62, 63, 65 } },
+        /* Rows over the top of the keyboard are silent. */
+        { kEdo19, "grid { mode = m; notes = \"G9\"; steps = 1; rows = 3;"
+          " cells = \"x/x/x\"; period = 2 s; }", { 125 } },
+        { kEdo19, "life { mode = m; notes = \"G9\"; width = 3; height = 3;"
+          " board = \"O../O../O..\"; trigger = 1; period = 2 s; }", { 125 } },
     };
 
     for (const Ladder &l : ladders)
@@ -16933,6 +17020,46 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             fail("mode: a source edit lost the degree declarations");
     }
 
+    /* Phrases: offsets counted in members from an anchor, a rest holding
+       its step. 19-EDO's members run 1 3 ... 58 60 63 66 68 ... 123 125;
+       in the tritave every key is one. */
+    struct Phrase { const char *tuning, *phrase; std::vector<int> keys; };
+    const Phrase phrases[] = {
+        { kEdo19, "from C4 \"0 2 4 7 . 4 2 -1\"",
+          { 60, 66, 71, 79, 71, 66, 58 } },
+        { "tuning t { scale = \"9/8 5/4 4/3 3/2 5/3 2/1 3/1\"; };"
+          " scale m degrees t \"0 1 2 3 4 5 6\";",
+          "from C4 \"0 2 4 7 . 4 2 -1\"", { 60, 62, 64, 67, 64, 62, 59 } },
+        /* A short phrase cycles through the eight steps. */
+        { kEdo19, "from \"F#4\" \"-3 0 3\"",
+          { 58, 66, 74, 58, 66, 74, 58, 66 } },
+        /* The lowest member and the highest. */
+        { kEdo19, "from C4 \"-22 24\"", { 1, 125, 1, 125, 1, 125, 1, 125 } },
+    };
+
+    for (const Phrase &ph : phrases)
+    {
+        const std::vector<Heard> heard = playBody(plugins, synth, ph.phrase,
+            std::string(ph.tuning) + "phrase p in m " + ph.phrase + ";"
+            " chain c { stage s gen::euclid { notes = p; steps = 8;"
+            " fills = 8; period = 0.125 s; }; sink { channel = 1; }; };",
+            0.94);
+        std::vector<int> keys;
+
+        for (const Heard &h : heard)
+            keys.push_back(h.note);
+
+        /* Where the fifth step is a rest, the sixth note's onset says the
+           rest held its step. */
+        if (strstr(ph.phrase, " . ") && keys.size() > 4 &&
+            !near(heard[4].at, 0.625))
+            keys.clear();
+
+        if (keys != ph.keys)
+            fail(std::string("phrase ") + ph.phrase + " played " +
+                 keysText(keys) + ", wanted " + keysText(ph.keys));
+    }
+
     /* And what the loader refuses, each by what it says. */
     const std::string keys = "instrument keys { dsp \"pluck.dsp\"; "
                              "tuning = t; };\n";
@@ -16945,8 +17072,61 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         " stage w gen::swap { instruments = \"keys,other\"; };"
         " stage q xform::quantize { mode = m; };"
         " sink { instrument = keys; }; };";
+    const std::string phrased =
+        "phrase p in m from C4 \"0 2\";"
+        "chain c { stage s gen::euclid { notes = p; };"
+        " stage w gen::swap { instruments = \"keys,other\"; };"
+        " sink { instrument = keys; }; };";
+    const std::string edo(kEdo19);
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "phrase-anchor", edo + "phrase p in m from D4 \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-rest-anchor", edo + "phrase p in m from \".\" \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-two-anchors", edo + "phrase p in m from \"C4 G4\" \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-above", edo + "phrase p in m from C4 \"25\";",
+          "phrase degree 25 is outside the keyboard" },
+        { "phrase-below", edo + "phrase p in m from C4 \"-23\";",
+          "phrase degree -23 is outside the keyboard" },
+        { "phrase-huge", edo + "phrase p in m from C4 \"2147483647\";",
+          "outside the keyboard" },
+        { "phrase-fraction", edo + "phrase p in m from C4 \"1.5\";",
+          "invalid phrase degree '1.5'" },
+        { "phrase-empty", edo + "phrase p in m from C4 \"\";",
+          "at least one" },
+        { "phrase-no-mode", "phrase p in m from C4 \"0\";" + edo,
+          "declared degree scale" },
+        { "phrase-in-plain-scale", "scale m \"C4 D4\";"
+          " phrase p in m from C4 \"0\";", "declared degree scale" },
+        { "phrase-used-first", edo + "chain c { stage s gen::euclid"
+          " { notes = p; }; sink { channel = 1; }; };"
+          " phrase p in m from C4 \"0\";", "no scale called 'p'" },
+        { "phrase-named-as-mode", edo + "phrase m in m from C4 \"0\";",
+          "fresh name" },
+        { "phrase-named-as-scale", edo + "scale s \"C4\";"
+          " phrase s in m from C4 \"0\";", "fresh name" },
+        { "phrase-twice", edo + "phrase p in m from C4 \"0\";"
+          " phrase p in m from C4 \"1\";", "fresh name" },
+        { "scale-named-as-phrase", edo + "phrase p in m from C4 \"0\";"
+          " scale p \"C4\";", "is a phrase's name" },
+        { "degrees-named-as-phrase", edo + "phrase p in m from C4 \"0\";"
+          " scale p degrees t \"0\";", "is a phrase's name" },
+        { "phrase-untuned-instrument", edo + "phrase p in m from C4 \"0\";"
+          " instrument keys { dsp \"pluck.dsp\"; };"
+          " chain c { stage s gen::euclid { notes = p; };"
+          " sink { instrument = keys; }; };",
+          "requires instrument tuning 't'" },
+        { "phrase-swap-untuned", edo + keys +
+          "instrument other { dsp \"pluck.dsp\"; };" + phrased,
+          "'other' can be swapped in without it" },
+        { "phrase-and-mode-two-tunings", edo +
+          "tuning u { edo = 17; }; scale n degrees u \"0\";"
+          " phrase p in m from C4 \"0\";"
+          " chain c { stage s gen::euclid { notes = p; };"
+          " stage q xform::quantize { mode = n; };"
+          " sink { channel = 1; }; };", "same tuning" },
         { "edo-129", "tuning t { edo = 129; };", "from 1 to 128" },
         { "edo-fraction", "tuning t { edo = 1.5; };", "from 1 to 128" },
         { "edo-and-scale", "tuning t { edo = 19; scale = \"2/1\"; };",
@@ -17028,6 +17208,11 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                  "instrument other { dsp \"pluck.dsp\"; tuning = t; };" +
                  swapping, 0.05).empty())
         fail("mode: a chain swapping between instruments of its tuning");
+
+    if (playBody(plugins, synth, "tuned phrase swap", kEdo19 + keys +
+                 "instrument other { dsp \"pluck.dsp\"; tuning = t; };" +
+                 phrased, 0.05).empty())
+        fail("phrase: a chain swapping between instruments of its tuning");
 }
 
 static void
