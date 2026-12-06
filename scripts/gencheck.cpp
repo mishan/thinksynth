@@ -18531,7 +18531,7 @@ playedByHand (thcScheduler &sched)
  * The same bargain scripts/dspcheck makes for a .dsp's category. */
 static const char *const kCategories[] = {
     "Start here", "Playing it yourself", "Algorithms", "Timbre as material",
-    "Pieces", "Game music", "The floor", "The eighties", "Disco", NULL
+    "Pieces", "Game music", "The floor", "The eighties", "Disco", "Tunings", NULL
 };
 
 static bool

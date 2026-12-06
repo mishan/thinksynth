@@ -1515,9 +1515,9 @@ stage, a new chain) contains:
 the Composer's Open and the page's piece menu group by, and nothing else reads
 it — a piece with no category still loads, and lands under Uncategorized.
 
-The eight the shipped corpus uses are `gen/README.md`'s own sections: *Start
+The ones the shipped corpus uses are `gen/README.md`'s own sections: *Start
 here*, *Playing it yourself*, *Algorithms*, *Timbre as material*, *Pieces*,
-*Game music*, *The floor*, *The eighties*. That grouping was already real and
+*Game music*, *The floor*, *The eighties*, *Disco*, *Tunings*. That grouping was already real and
 already curated; what it was not was anywhere a program could see, and it had
 drifted — three pieces were in no section at all by the time the field was
 added.

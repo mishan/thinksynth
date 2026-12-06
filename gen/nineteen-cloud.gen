@@ -1,7 +1,7 @@
 name "Nineteen Cloud";
 author "Misha Nasledov";
 description "One electric piano phrase heard dry, varied, scattered, and both.";
-category "Start here";
+category "Tunings";
 seed 1931;
 tempo 96;
 tuning nineteen { edo = 19; };

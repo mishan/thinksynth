@@ -1,7 +1,7 @@
 name "Nineteen Steps";
 author "Misha Nasledov";
 description "A pickup figure and answering electric bass in 19 equal divisions.";
-category "Start here";
+category "Tunings";
 seed 1919;
 tempo 96;
 
