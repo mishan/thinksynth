@@ -16609,6 +16609,203 @@ travel (const std::vector<std::vector<int> > &c, int *worst)
     return sum;
 }
 
+/* ---- modes: scales in a tuning's degrees ---------------------------------
+ *
+ * 19-EDO's seven-of-nineteen major (keys 60 63 66 68 71 74 77, then 79 an
+ * octave up) and a 3/1 tritave of three degrees, two of them chosen. The
+ * tritave is there because it breaks everything a stage could get right by
+ * accident: its period is three keys, not twelve, and its keys are not
+ * evenly spaced, so key 62 is more than seven semitones above key 60. And
+ * one whose first two degrees are six cents apart, where the nearest key
+ * and the nearest pitch are not the same key. */
+static const char *const kEdo19 =
+    "tuning t { edo = 19; }; scale m degrees t \"0 3 6 8 11 14 17\";\n";
+static const char *const kTritave =
+    "tuning t { scale = \"7/6 3/2 3/1\"; }; scale m degrees t \"0 2\";\n";
+static const char *const kNarrow =
+    "tuning t { scale = \"380.0 5/4 3/1\"; }; scale m degrees t \"0 2\";\n";
+
+/* One stage, under one note a second, two of them. */
+static std::string
+modePiece (const char *tuning, const char *note, const std::string &stage)
+{
+    return std::string("seed 1931;\n") + tuning +
+           "chain c { stage s gen::euclid { steps = 1; fills = 1; ahead = 1;"
+           " notes = \"" + note + "\"; period = 1 s; hold = 0.1 s; };"
+           " stage x xform::" + stage + "; sink { channel = 1; }; };";
+}
+
+static std::string
+keysText (const std::vector<int> &keys)
+{
+    std::string out;
+
+    for (int k : keys)
+        out += (out.empty() ? "" : " ") + std::to_string(k);
+
+    return out;
+}
+
+static void
+checkModes (const std::map<std::string, thcPlugin *> &plugins,
+            thSynth *synth)
+{
+    /* Every key, in order. Each case names the rule it holds a stage to. */
+    struct Exact { const char *tuning, *note, *stage; std::vector<int> keys; };
+    const Exact exact[] = {
+        /* Quantize's nearest by pitch, the lower on a tie: 67 is a step
+           from 66 and from 68. */
+        { kEdo19, "G4", "quantize { mode = m; }", { 66, 66 } },
+        { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
+        /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
+        { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
+    };
+
+    for (const Exact &e : exact)
+    {
+        std::vector<int> keys;
+
+        for (const Heard &h : playBody(plugins, synth, e.stage,
+                                       modePiece(e.tuning, e.note, e.stage),
+                                       1.5))
+            keys.push_back(h.note);
+
+        if (keys != e.keys)
+            fail(std::string("mode: ") + e.stage + " on " + e.note +
+                 " played " + keysText(keys) + ", wanted " +
+                 keysText(e.keys));
+    }
+
+    /* Chords: quantize into harmonize, stacked and then led. Led, the
+       second chord keeps its voices where the first left them. */
+    const std::string triads =
+        "chain c { stage src gen::euclid { notes = \"C4 G5\"; steps = 2;"
+        " fills = 2; period = 1 s; }; stage q xform::quantize { mode = m; };"
+        " stage h xform::harmonize { mode = m; voices = 3; step = 2; LEAD };"
+        " sink { channel = 1; }; };";
+    auto withLead = [&](const char *lead)
+    {
+        std::string body = triads;
+
+        body.replace(body.find("LEAD"), 4, lead);
+
+        return kEdo19 + body;
+    };
+
+    if (chordsOf(playBody(plugins, synth, "triads", withLead(""), 1.5)) !=
+        std::vector<std::vector<int> >({ { 60, 66, 71 }, { 79, 85, 90 } }))
+        fail("mode: 19-EDO triads, or the period above them");
+
+    if (chordsOf(playBody(plugins, synth, "led triads",
+                          withLead("lead = 1;"), 1.5)) !=
+        std::vector<std::vector<int> >({ { 60, 66, 71 }, { 66, 71, 79 } }))
+        fail("mode: led 19-EDO triads");
+
+    {
+        const std::string body = std::string(kNarrow) +
+            "chain c { stage src gen::euclid { notes = \"C#4\"; steps = 1;"
+            " fills = 1; }; stage q xform::quantize { mode = m; };"
+            " stage h xform::harmonize { mode = m; voices = 3; step = 2; };"
+            " sink { channel = 1; }; };";
+        auto chords = chordsOf(playBody(plugins, synth, "tritave", body,
+                                        0.05));
+
+        if (chords.empty() ||
+            chords.front() != std::vector<int>({ 62, 65, 68 }))
+            fail("mode: a chord by pitch, a period of three keys");
+    }
+
+    /* A degree piece through a source edit and a seek: the editor keeps
+       declarations it does not index, and a seek rebuilds the modes. */
+    {
+        const std::string path = thUtil::tempFile("gencheck-modes-");
+        std::string why;
+
+        std::ofstream(path) << withLead("");
+
+        if (thcGenEdit::setParam(path, "c", 2, "voices", "2", why) !=
+            thcGenEdit::OK)
+            fail("mode: editing a degree piece: " + why);
+
+        const std::string edited = slurp(path);
+
+        {
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+
+            sched.setAuditionSynchronous(true);
+
+            if (!loader.load(path, &sched))
+                fail("mode: the edited degree piece did not load");
+            else
+            {
+                sched.seek(0.8);
+
+                if (chordsOf(notesOf(render(sched, 1.5, 0.02))) !=
+                    std::vector<std::vector<int> >({ { 79, 85 } }))
+                    fail("mode: a degree chord after a seek");
+            }
+        }
+
+        remove(path.c_str());
+
+        if (edited.find(kEdo19) != 0)
+            fail("mode: a source edit lost the degree declarations");
+    }
+
+    /* And what the loader refuses, each by what it says. */
+    const std::string keys = "instrument keys { dsp \"pluck.dsp\"; "
+                             "tuning = t; };\n";
+    const std::string chain =
+        "chain c { stage s gen::euclid { notes = \"C4\"; };"
+        " stage q xform::quantize { mode = m; };"
+        " sink { instrument = keys; }; };";
+    struct Bad { const char *label; std::string body; const char *says; };
+    const Bad bad[] = {
+        { "edo-129", "tuning t { edo = 129; };", "from 1 to 128" },
+        { "edo-fraction", "tuning t { edo = 1.5; };", "from 1 to 128" },
+        { "edo-and-scale", "tuning t { edo = 19; scale = \"2/1\"; };",
+          "twice" },
+        { "degree-twice", "tuning t { edo = 19; }; "
+          "scale m degrees t \"0 3 3\";", "duplicate" },
+        { "degree-past-period", "tuning t { edo = 19; }; "
+          "scale m degrees t \"0 19\";", "tuning degree '19'" },
+        { "degree-no-tuning", "scale m degrees t \"0\";",
+          "previously declared tuning" },
+        { "degree-skipping-map", "tuning t { edo = 19; keymap = "
+          "\"2 0 127 60 60 261.6255653 2 0 x\"; }; "
+          "scale m degrees t \"0\";", "one degree on every key" },
+        { "degree-falling", "tuning t { scale = \"200.0 100.0 2/1\"; }; "
+          "scale m degrees t \"0\";", "rising" },
+        { "degree-wide-period", "tuning t { scale = \"" +
+          [] { std::string s; for (int i = 1; i <= 129; i++)
+                   s += (i > 1 ? " " : "") + std::to_string(i * 10) + ".0";
+               return s; }() + "\"; }; scale m degrees t \"0\";",
+          "at most 128" },
+        { "mode-undeclared", std::string(kEdo19) +
+          "chain c { stage q xform::quantize { mode = n; };"
+          " sink { channel = 1; }; };", "declared degree scale" },
+        { "mode-two-tunings", std::string(kEdo19) +
+          "tuning u { edo = 17; }; scale n degrees u \"0\";"
+          "chain c { stage s gen::euclid { notes = \"C4\"; };"
+          " stage q xform::quantize { mode = m; };"
+          " stage h xform::harmonize { mode = n; };"
+          " sink { channel = 1; }; };", "same tuning" },
+        { "mode-untuned-instrument", std::string(kEdo19) +
+          "instrument keys { dsp \"pluck.dsp\"; };" + chain,
+          "requires instrument tuning 't'" },
+    };
+
+    for (const Bad &b : bad)
+        expectReject(plugins, synth, b.label, b.body, b.says);
+
+    /* The same piece, its instrument tuned, loads: the rule refused the
+       tuning and not the instrument. */
+    if (playBody(plugins, synth, "tuned instrument", kEdo19 + keys + chain,
+                 0.05).empty())
+        fail("mode: a chain whose instrument has the mode's tuning");
+}
+
 static void
 checkVoiceLeading (const std::map<std::string, thcPlugin *> &plugins,
                    thSynth *synth)
@@ -18531,6 +18728,7 @@ main (int argc, char *argv[])
         checkSay(plugins, &synth);
         checkHarmonyKit(plugins, &synth);
         checkVoiceLeading(plugins, &synth);
+        checkModes(plugins, &synth);
         checkHeldNotes(plugins, &synth);
         checkMidiOut(plugins, &synth);
         checkNoteTap(plugins, &synth);

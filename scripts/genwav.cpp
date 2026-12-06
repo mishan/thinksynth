@@ -439,7 +439,8 @@ static bool writeText (const std::string &path, const std::string &text)
 static std::string stagesJson (const std::map<std::string, thcPlugin *> &plugins)
 {
     static const char *types[] = { "float", "int", "note", "noteset",
-                                   "string", "preset", "instrset" };
+                                   "string", "preset", "instrset",
+                                   "mode" };
     std::string out = "[";
 
     for (const auto &p : plugins)
@@ -466,7 +467,8 @@ static std::string stagesJson (const std::map<std::string, thcPlugin *> &plugins
             const bool text = in->type == THC_PARAM_NOTESET ||
                               in->type == THC_PARAM_STRING ||
                               in->type == THC_PARAM_PRESET ||
-                              in->type == THC_PARAM_INSTRSET;
+                              in->type == THC_PARAM_INSTRSET ||
+                              in->type == THC_PARAM_MODE;
 
             if (i)
                 out += ',';

@@ -19,6 +19,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
+#include <locale>
 #include <sstream>
 
 #include "think.h"
@@ -261,6 +263,8 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     warnings_.clear();
     tokens_.clear();
     scales_.clear();
+    modes_.clear();
+    chainTunings_.clear();
     presets_.clear();
     tunings_.clear();
     failedTunings_.clear();
@@ -847,6 +851,15 @@ thcGenLoader::parseScale (void)
     Token nameTok = take();
     const Token &v = peek();
 
+    if (modes_.count(nameTok.text))
+    {
+        error(nameTok.line, "duplicate degree scale " + nameTok.text);
+        return false;
+    }
+
+    if (v.kind == Token::WORD && v.text == "degrees")
+        return parseDegrees(nameTok);
+
     if (v.kind != Token::STRING)
     {
         error(v.line, "scale " + nameTok.text + " wants a quoted note list");
@@ -866,6 +879,127 @@ thcGenLoader::parseScale (void)
     }
 
     scales_[nameTok.text] = resolved;
+
+    return expectPunct(';');
+}
+
+/* `scale major19 degrees nineteen "0 3 6 8 11 14 17";'
+ *
+ * A set of a tuning's degrees, by number, for a stage's `mode'. A degree is
+ * a key only where the tuning puts one degree on each key, so that is the
+ * one tuning taken: every key mapped, in the order of the scale, rising.
+ * Anything else -- a keymap that skips or reorders degrees -- has keys a
+ * degree number cannot name, and is refused rather than guessed at.
+ *
+ * What a stage receives is the answer and not the question: the period,
+ * then every key's sounding pitch and whether it is in the mode, so that
+ * a composer, which has no tuning of its own, never has to build one.
+ */
+bool
+thcGenLoader::parseDegrees (const Token &nameTok)
+{
+    take();                                     /* `degrees' */
+
+    const Token name = take();
+    auto found = tunings_.find(name.text);
+
+    if (name.kind != Token::WORD || found == tunings_.end())
+    {
+        error(name.line, "degrees wants a previously declared tuning");
+        return false;
+    }
+
+    if (scales_.count(nameTok.text) || peek().kind != Token::STRING)
+    {
+        error(name.line, "degrees wants a fresh scale name and a quoted "
+              "degree list");
+        return false;
+    }
+
+    const thTuning &tuning = *found->second;
+    thScale scale;
+    thKeymap plain;
+    std::string err;
+
+    if (!scale.parseValues(tuning.text.scale, name.text, err) ||
+        (!tuning.text.keymap.empty() &&
+         !plain.parseValues(tuning.text.keymap, err)))
+    {
+        error(name.line, err);
+        return false;
+    }
+
+    const int period = (int)scale.cents.size();
+
+    if (period > 128)
+    {
+        error(name.line, "degree scales take a tuning of at most 128 "
+              "degrees to its period");
+        return false;
+    }
+
+    /* One degree a key is the keymap's own anchors with no map. */
+    plain.size = 0;
+    plain.map.clear();
+    plain.periodDegree = 0;
+
+    thTuning linear;
+    bool same = linear.build(scale, plain, err);
+
+    for (int key = 0; same && key < 128; key++)
+        same = tuning.mapped(key) &&
+               std::fabs(linear.note(key) - tuning.note(key)) < 1e-9 &&
+               (key == 0 || tuning.note(key) > tuning.note(key - 1));
+
+    if (!same)
+    {
+        error(name.line, "degree scales want a tuning with one degree on "
+              "every key, rising");
+        return false;
+    }
+
+    std::vector<bool> degrees(period);
+    std::istringstream list(take().text);
+    std::string word;
+
+    while (list >> word)
+    {
+        std::istringstream item(word);
+        int degree;
+
+        if (!(item >> degree) || !item.eof() || degree < 0 ||
+            degree >= period || degrees[degree])
+        {
+            error(name.line, "invalid or duplicate tuning degree '" +
+                  word + "'");
+            return false;
+        }
+
+        degrees[degree] = true;
+    }
+
+    std::ostringstream payload;
+    bool playable = false;
+
+    payload.imbue(std::locale::classic());
+    payload << std::setprecision(17) << period;
+
+    for (int key = 0; key < 128; key++)
+    {
+        const bool in = degrees[((key - plain.middle) % period + period) %
+                                period];
+
+        playable = playable || in;
+        payload << ' ' << tuning.note(key) << ' ' << in;
+    }
+
+    if (!playable)
+    {
+        error(name.line, "degree scale has no playable keys");
+        return false;
+    }
+
+    modes_[nameTok.text] = { name.text, payload.str() };
 
     return expectPunct(';');
 }
@@ -921,13 +1055,50 @@ thcGenLoader::parseTuning (void)
         }
 
         Token field = take();
+
+        /* `edo = 19;' is a scale of 19 equal steps to the octave, written
+           out as the degrees a `scale' would give, so that from here on
+           the tuning is any other tuning and saves as one. */
+        if (field.text == "edo")
+        {
+            if (!expectPunct('='))
+                return false;
+
+            const Token div = take();
+
+            if (scale.kind != Token::END || div.kind != Token::NUMBER ||
+                !(div.num >= 1 && div.num <= 128 && floor(div.num) == div.num))
+            {
+                error(field.line, what + ": edo wants a whole number of "
+                      "divisions from 1 to 128, and no scale beside it");
+                return false;
+            }
+
+            std::ostringstream values;
+
+            values.imbue(std::locale::classic());
+            values << std::fixed << std::setprecision(14);
+
+            for (int i = 1; i <= (int)div.num; i++)
+                values << (i == 1 ? "" : " ") << 1200.0 * i / div.num;
+
+            scale = field;
+            scale.kind = Token::STRING;
+            scale.text = values.str();
+
+            if (!expectPunct(';'))
+                return false;
+
+            continue;
+        }
+
         Token *into = field.text == "scale" ? &scale
                     : field.text == "keymap" ? &keymap : NULL;
 
         if (into == NULL)
         {
             error(field.line, what + ": no field '" + field.text +
-                  "'; it takes scale and keymap");
+                  "'; it takes scale, edo and keymap");
             return false;
         }
 
@@ -3483,6 +3654,35 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
     if (!expectPunct('='))
         return false;
 
+    /* A mode names a degree scale and nothing else: a degree is a key of
+       one tuning, so a literal list or a number would have no tuning to
+       be read in. Every mode in a chain is of one tuning, which
+       allocateChannels holds the chain's instruments to. */
+    if (pi->type == THC_PARAM_MODE)
+    {
+        const Token ref = take();
+        auto mode = modes_.find(ref.text);
+
+        if (ref.kind != Token::WORD || mode == modes_.end())
+        {
+            error(ref.line, "mode wants a declared degree scale");
+            return false;
+        }
+
+        auto entry = chainTunings_.emplace(chainIndex, mode->second.tuning);
+
+        if (!entry.second && entry.first->second != mode->second.tuning)
+        {
+            error(ref.line, "degree stages in a chain require the same "
+                  "tuning");
+            return false;
+        }
+
+        stage->params.setString(idx, mode->second.payload);
+
+        return expectPunct(';');
+    }
+
     /* A duration in seconds or in beats. The beats flag is stated on every
        write, not only when it is true: a param set to "4 beats" and later
        to "2 s" must stop tempo-scaling, and a flag only ever raised never
@@ -4364,6 +4564,17 @@ thcGenLoader::allocateChannels (thcScheduler *sched)
            the loader has a bug rather than the file having an error. */
         if (inst == NULL || c == NULL || p.sink >= c->sinks.size())
             continue;
+
+        auto required = chainTunings_.find(p.chain);
+
+        if (required != chainTunings_.end() &&
+            !c->sinks[p.sink].isChanarg() &&
+            inst->tuningText.name != required->second)
+        {
+            error(p.line, "degree mode requires instrument tuning '" +
+                  required->second + "'");
+            return false;
+        }
 
         c->sinks[p.sink].channel = inst->channel;
     }

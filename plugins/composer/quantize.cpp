@@ -25,8 +25,9 @@
 #include <cstring>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
-enum { P_SCALE, P_COUNT };
+enum { P_SCALE, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -36,6 +37,8 @@ composer_init (thcComposerInfo *info)
     static const thcParamDef defs[P_COUNT] = {
         { "scale", "pitch set to snap to", THC_PARAM_NOTESET,
           0, 0, 0, "48,50,52,53,55,57,59", NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -50,6 +53,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
 
     /* The scale across every octave: pitch classes matter, octaves are
        the note's own business. pool holds the set as given; snapping
@@ -64,6 +68,8 @@ struct State {
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
     poolLen = 0;
@@ -85,6 +91,9 @@ State::reparse (void)
 int
 State::snap (int note) const
 {
+    if (mode.period && note >= 0 && note < 128)
+        return mode.nearest[note];
+
     if (poolLen == 0)
         return note;
 
@@ -130,7 +139,8 @@ composer_create (const thcParams *params)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 

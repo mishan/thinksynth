@@ -147,9 +147,9 @@ public:
      * changing, and it has to spell them the way this describes them or a
      * freshly written stage would read back as something else.
      *
-     * Empty for a preset and an instrument set, and the rule above is why
-     * rather than in spite of. "Write every param" exists so a piece
-     * survives a plugin's *defaults* changing -- and those two have no
+     * Empty for a preset, an instrument set and a mode, and the rule above
+     * is why rather than in spite of. "Write every param" exists so a piece
+     * survives a plugin's *defaults* changing -- and those three have no
      * default that can be written at all, because the only legal value is
      * the name of something this piece declares and a plugin has never
      * heard of the piece. Falling through to the numeric case would write
