@@ -694,7 +694,55 @@ pitched instruments.
 Composers still count in keys: a scale of note names, and the ones that step
 by semitones (harmonize, counterpoint, quantize, bassline, follow, run, vary,
 cloud), assume twelve keys to the octave. Under a tuning of another size a
-"third" is three keys, whatever that is in it.
+"third" is three keys, whatever that is in it -- unless the stage is given a
+mode.
+
+### Modes: a scale in a tuning's degrees
+
+```
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+
+instrument keys { dsp "organ0.dsp"; tuning = nineteen; };
+
+chain triads {
+    stage src gen::euclid { steps = 2; fills = 2; notes = "C4 G5"; };
+    stage q xform::quantize { mode = major19; };
+    stage h xform::harmonize { mode = major19; voices = 3; step = 2; };
+    sink { instrument = keys; };
+};
+```
+
+`edo = N;` in a tuning, in place of `scale`, is N equal steps to the octave,
+N from 1 to 128. `scale NAME degrees TUNING` picks degrees of a tuning
+declared above it by number: 0 is the key degree 0 sits on, and the
+period's degree count is one past the last. It takes a tuning with one
+degree on every key, rising -- no keymap, or one that maps every key in
+order -- and at most 128 degrees to its period; a just scale, or one whose
+period is 3/1, does as well as an `edo`.
+
+`mode = NAME;` on `quantize`, `harmonize`, `run`, `follow`, `bassline`,
+`vary` or `cloud` puts the degree scale in place of the stage's `scale`. The
+stage then counts in the mode's keys -- a step is the next key in the mode,
+an octave is the period -- and what it measures in semitones it measures in
+the tuning's sounding pitch:
+
+- `quantize` snaps to the member nearest in pitch, the lower on a tie.
+- `harmonize` counts mode tones from the root, which stays where it is;
+  `lead` voices by the period, and `span` is in semitones.
+- `run` walks mode tones into its target. `follow` counts mode tones
+  between its `roots`, which are still keys.
+- `bassline`'s `t` and `f` are two and four mode tones up; `o`, `d` and
+  `octave` move by the period.
+- `vary`'s approach and ornament take the next member above or below, or
+  the note itself where there is none; a leap is a period, and a note no
+  period fits either way stays put.
+- `cloud` draws its copies from the members within `pitch` semitones.
+
+Every mode in a chain is of one tuning, and every instrument the chain
+plays must be tuned to it. A sink to a bare channel plays the keys on
+whatever that channel is tuned to. Above, C4 and G5 are keys 60 and 79 of
+19-EDO, one period apart, and the triads are 60 66 71 and 79 85 90.
 
 ## 5. Chains
 
@@ -1308,10 +1356,11 @@ seclevel    : WORD "=" NUMBER ";"                      # chain = level
             | KNOB "=" NUMBER ";"                      # @knob = value
 knob        : CHANARG "=" NUMBER ";"
 knobmeta    : CHANARG "." WORD "=" (NUMBER | STRING) ";"
-scale       : "scale" WORD STRING ";"
+scale       : "scale" WORD ("degrees" WORD)? STRING ";"
 preset      : "preset" WORD "{" presetval* "}" ";"
 presetval   : WORD "=" NUMBER ";"
-tuning      : "tuning" WORD "{" ("scale" "=" STRING ";"   # required
+tuning      : "tuning" WORD "{" ("scale" "=" STRING ";"   # exactly one scale or edo
+                                | "edo" "=" NUMBER ";"
                                 | "keymap" "=" STRING ";")* "}" ";"
 mastereffect: effect                                   # at most one,
                                                        #   on the mix

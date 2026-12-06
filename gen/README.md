@@ -123,6 +123,8 @@ typo in it.
 | [`airports.gen`](airports.gen) | **Free-running time**, and **a piece that carries its instrument.** Seven tape loops whose periods share no factor, so the piece never repeats. The original: `gen::eno_line`, a live `@density` knob, and a slow filter sweep the v1 format had no way to say — and now an `instrument` block, so it is the one piece here that needs no setting up at all. |
 | [`pulse.gen`](pulse.gen) | **Clocked time.** The same machinery with every duration written in `beats`: change the tempo and four Euclidean patterns move together and stay locked. The other half of airports' argument — the clock lives in the value, not in the plugin. |
 | [`loosen.gen`](loosen.gen) | **What a transformer does.** One Euclidean phrase, played straight, humanized, and then quantized, on three channels at once. Mute two and listen to each alone. |
+| [`nineteen-steps.gen`](nineteen-steps.gen) | **Another tuning.** Nineteen equal steps to the octave and a mode of seven of them: `xform::follow` moves a figure through a progression counted in mode steps, `xform::run` leads into its notes, and after sixteen beats `xform::bassline` answers a period down. |
+| [`nineteen-cloud.gen`](nineteen-cloud.gen) | **Variation in a mode.** One phrase four ways, a section each: dry, with `xform::vary`'s ornaments and leaps, with `xform::cloud`'s copies, and with both; every added note is one of the mode's. |
 
 ## Playing it yourself
 
@@ -347,6 +349,9 @@ cumulus adds `throw`, on a snare and on the last word of a line, and
 transmission adds `say`, words on a melody's notes.
 shimmer adds a chain writing a piece knob, `sink { knob = @interval; }`,
 and a knob bound into the master effect.
+nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
+`follow`, `run` and `bassline`; nineteen-cloud `mode` on `vary` and
+`cloud`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),

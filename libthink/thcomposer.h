@@ -341,7 +341,18 @@ typedef enum {
      * composer does with them is pick one and put its name in a
      * THC_EV_PATCH -- which is as close as it comes to touching an
      * instrument, and closer than it can come to touching a graph. */
-    THC_PARAM_INSTRSET
+    THC_PARAM_INSTRSET,
+
+    /* A degree scale the piece declares (`scale NAME degrees TUNING'),
+     * by name. The string a plugin reads through get_string is the
+     * resolved scale: the period in keys, then for each of the 128 keys
+     * its sounding pitch in fractional semitones and 1 or 0 for whether
+     * it is in the scale, space-separated. libthink/thcMode.h reads it.
+     *
+     * The bargain once more, and for the reason it exists: a composer has
+     * no tuning, so the host resolves the degrees against one at the file
+     * boundary and hands over keys and pitches, never degrees. */
+    THC_PARAM_MODE
 } thcParamType;
 
 typedef struct {

@@ -99,9 +99,10 @@
 #include <vector>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_SCALE, P_VOICES, P_STEP, P_SPREAD, P_TAPER, P_ROOT, P_BELOW,
-       P_LEAD, P_SPAN, P_COUNT };
+       P_LEAD, P_SPAN, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -146,6 +147,8 @@ composer_init (thcComposerInfo *info)
            that a root an octave down takes its chord with it. */
         { "span",   "semitones from the root a led voice may sit",
           THC_PARAM_INT, 0, 48, 12, NULL, NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -161,6 +164,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
 
     /* The scale as pitch *classes*. Octaves are the melody's business:
        a scale written across one octave should harmonize a line three
@@ -211,6 +215,8 @@ struct State {
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
     for (int i = 0; i < 12; i++)
@@ -269,7 +275,7 @@ walkTo (const State *st, int note, int n, bool down)
         if (at < 0 || at > 127)
             return -1;
 
-        if (st->pc[at % 12])
+        if (st->mode.contains(at, st->pc))
             n--;
     }
 
@@ -278,11 +284,11 @@ walkTo (const State *st, int note, int n, bool down)
 
 /* The next pitch of a class, one direction, or -1 off the keyboard. */
 static int
-nextOfClass (int from, int pc, bool down)
+nextOfClass (int from, int pc, bool down, int period)
 {
     for (int at = from + (down ? -1 : 1); at >= 0 && at <= 127;
          at += down ? -1 : 1)
-        if (at % 12 == pc)
+        if (at % period == pc)
             return at;
 
     return -1;
@@ -316,7 +322,7 @@ nextOfClass (int from, int pc, bool down)
  */
 static void
 leadVoices (const std::vector<int> &prev, int root, bool keep, bool down,
-            int span, std::vector<int> &chord)
+            int span, std::vector<int> &chord, const thcMode &mode)
 {
     const int m = (int)chord.size() - 1;
 
@@ -324,11 +330,12 @@ leadVoices (const std::vector<int> &prev, int root, bool keep, bool down,
         return;
 
     std::vector<int> pc(m), target(m), v(m), best;
-    long bestCost[4] = { 0, 0, 0, 0 };
+    const int period = mode.period ? mode.period : 12;
+    double bestCost[4] = { 0, 0, 0, 0 };
 
     for (int i = 0; i < m; i++)
     {
-        pc[i] = chord[i + 1] % 12;
+        pc[i] = chord[i + 1] % period;
 
         /* A voice the last chord did not have -- `voices' turned up
            while the piece ran -- leads from where the stack would have
@@ -338,22 +345,22 @@ leadVoices (const std::vector<int> &prev, int root, bool keep, bool down,
 
     for (int r = 0; r < m; r++)
     {
-        for (int base = pc[r]; base <= 127; base += 12)
+        for (int base = pc[r]; base <= 127; base += period)
         {
-            long cost[4] = { 0, 0, 0, 0 };
+            double cost[4] = { 0, 0, 0, 0 };
             bool ok = true;
 
             v[0] = base;
 
             for (int i = 1; i < m && ok; i++)
             {
-                v[i] = nextOfClass(v[i - 1], pc[(r + i) % m], down);
+                v[i] = nextOfClass(v[i - 1], pc[(r + i) % m], down, period);
                 ok = v[i] >= 0;
             }
 
             for (int i = 0; i < m && ok; i++)
             {
-                const int reach = abs(v[i] - root);
+                const double reach = mode.distance(v[i], root);
 
                 if (keep && v[i] == root)
                 {
@@ -364,7 +371,7 @@ leadVoices (const std::vector<int> &prev, int root, bool keep, bool down,
                 if (reach > span)
                     cost[0] += reach - span;
 
-                cost[1] += abs(v[i] - target[i]);
+                cost[1] += mode.distance(v[i], target[i]);
                 cost[2] += reach;
                 cost[3] += v[i];
             }
@@ -376,7 +383,7 @@ leadVoices (const std::vector<int> &prev, int root, bool keep, bool down,
 
             for (int i = 0; i < 4 && !take; i++)
             {
-                if (cost[i] != bestCost[i])
+                if (std::abs(cost[i] - bestCost[i]) > 1e-10)
                 {
                     take = cost[i] < bestCost[i];
                     break;
@@ -415,7 +422,8 @@ composer_destroy (void *state)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 
@@ -520,7 +528,7 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
        and it is the answer for the first chord either way: leading has
        nothing to lead from until a chord has been placed. */
     if (led && !st->last.empty())
-        leadVoices(st->last, root, keep, down, span, chord);
+        leadVoices(st->last, root, keep, down, span, chord, st->mode);
 
     if (!chord.empty())
         st->last.assign(chord.begin() + 1, chord.end());

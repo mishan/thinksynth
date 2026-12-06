@@ -241,7 +241,8 @@ string StagePanel::defaultText (const thcPlugin *plugin, int param)
         case THC_PARAM_STRING:
             return "\"" + pi->defString + "\"";
 
-        /* The two with nothing to write. See the header. */
+        /* The three with nothing to write. See the header. */
+        case THC_PARAM_MODE:
         case THC_PARAM_PRESET:
         case THC_PARAM_INSTRSET:
             return string();
@@ -375,6 +376,18 @@ static thPanelRow rowFor (const thcPlugin::ParamInfo *pi,
                        ? thcGenLoader::noteName((int)v.num) : v.text);
             row.desc += row.desc.empty() ? "" : "  ";
             row.desc += "One note name, like C4.";
+
+            return row;
+
+        /* Shown and not offered: a degree scale is written against the
+           piece's tuning, which this row cannot see. */
+        case THC_PARAM_MODE:
+            row.kind = thPanelRow::READONLY;
+            row.editable = false;
+            row.text = v.text;
+            row.desc += row.desc.empty() ? "" : "  ";
+            row.desc += "A degree scale this piece declares; edit the text "
+                        "to change it.";
 
             return row;
 
@@ -719,6 +732,9 @@ thPanelResult StagePanel::propose (const string &row, const string &valueText,
                 wrote = "\"" + valueText + "\"";
                 break;
             }
+
+            case THC_PARAM_MODE:
+                return thPanelResult::refuse("a mode is edited in the text");
 
             case THC_PARAM_PRESET:
                 if (!namesAPreset(doc_, valueText))

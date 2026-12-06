@@ -1,0 +1,32 @@
+name "Nineteen Cloud";
+author "Misha Nasledov";
+description "One electric piano phrase heard dry, varied, scattered, and both.";
+category "Start here";
+seed 1931;
+tempo 96;
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+instrument piano { dsp "rhodes.dsp"; tuning = nineteen; };
+@neighbor = 0;
+@leap = 0;
+@copies = 0;
+@copies.max = 4;
+
+section dry       4 bars { @neighbor = 0;    @leap = 0;    @copies = 0; };
+section variation 4 bars { @neighbor = 0.55; @leap = 0.25; @copies = 0; };
+section scatter   4 bars { @neighbor = 0;    @leap = 0;    @copies = 2; };
+section together  4 bars { @neighbor = 0.55; @leap = 0.25; @copies = 2; };
+section end;
+
+chain phrase {
+    stage line gen::euclid {
+        steps = 8; fills = 8; notes = "C4 F#4 B4 G#4 D#4 F#4 F5 B4";
+        period = 1 beats; hold = 0.58 beats; vel = 82;
+    };
+    stage color xform::vary { mode = major19; leap = @leap; ornament = @neighbor; };
+    stage mist xform::cloud {
+        mode = major19; count = @copies; time = 0.8 beats; pitch = 5;
+        taper = 0.65; spread = 0.75; pass = 1;
+    };
+    sink { instrument = piano; };
+};

@@ -71,6 +71,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 import { seeded, tapeBefore } from '../tape.mjs';
 import { tieOf } from './commands.js';
@@ -336,6 +337,62 @@ export function firstDifference (want, got)
     return `line ${i + 1}: genwav has ${a[i] ? `[${a[i]}]` : 'nothing'}, ` +
            `this has ${b[i] ? `[${b[i]}]` : 'nothing'}` +
            ` (${a.length - 1} events against ${b.length - 1})`;
+}
+
+/* A piece that stops itself before the render's end.
+ *
+ * `section end;' stops the transport, and a stopped transport's clock never
+ * reaches the length asked for, so a render waiting on the clock alone
+ * waits forever. That wait is synchronous, so the render runs in a worker
+ * the check can give up on: a hang is a failure here, not a stalled gate.
+ */
+async function checkStops ()
+{
+    const gen = 'tempo 240;\nsection only 1 bars { };\nsection end;\n' +
+        'chain c { stage s gen::euclid { notes = "C4"; };' +
+        ' sink { channel = 1; }; };\n';
+    const code =
+        "import { parentPort, workerData } from 'node:worker_threads';\n" +
+        'const { playPiece } = await import(workerData.render);\n' +
+        'const { default: create } = await import(workerData.module);\n' +
+        'const r = await playPiece(create, { gen: workerData.gen, ' +
+        'seconds: 60 });\n' +
+        'parentPort.postMessage({ ok: r.ok, now: r.now, ' +
+        'errors: r.errors });\n';
+    const worker = new Worker(
+        new URL('data:text/javascript,' + encodeURIComponent(code)),
+        { workerData: {
+            gen,
+            render: pathToFileURL(path.join(here, 'render.mjs')).href,
+            module: pathToFileURL(path.join(build, 'thinkweb.js')).href } });
+    let timer;
+    const r = await Promise.race([
+        new Promise((resolve, reject) =>
+        {
+            worker.once('message', resolve);
+            worker.once('error', reject);
+        }),
+        new Promise((resolve) =>
+        {
+            timer = setTimeout(() => resolve(null), 30000);
+        })]);
+
+    clearTimeout(timer);
+    await worker.terminate();
+
+    /* One bar at 240 is a second. */
+    if (r === null || !r.ok || !(r.now >= 1 && r.now < 2))
+    {
+        process.stdout.write('FAIL  a piece that ends itself: ' +
+            (r === null ? 'the render did not finish in 30 s'
+                        : `ok ${r.ok}, stopped at ${r.now} ` +
+                          `${(r.errors ?? []).join('; ')}`) + '\n');
+        return 1;
+    }
+
+    process.stdout.write(`ok    a piece that ends itself ends its render, ` +
+                         `at ${r.now.toFixed(3)} s\n`);
+    return 0;
 }
 
 /* A chord held down in gen/hands.gen.
@@ -621,7 +678,10 @@ async function runShard (shard)
     }
 
     if (shard === null || shard.index === 0)
+    {
         failures += await checkKeys(createThinkWeb, dsps, kit, all);
+        failures += await checkStops();
+    }
 
     if (shard === null)
         process.stdout.write('\n');

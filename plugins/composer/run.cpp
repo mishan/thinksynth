@@ -37,8 +37,9 @@
 #include <vector>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
-enum { P_SCALE, P_STEPS, P_TIME, P_PROB, P_VEL, P_COUNT };
+enum { P_SCALE, P_STEPS, P_TIME, P_PROB, P_VEL, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -56,6 +57,8 @@ composer_init (thcComposerInfo *info)
           THC_PARAM_FLOAT, 0, 1, 0, NULL, NULL },
         { "vel", "pickup velocity; 0 uses the target's velocity",
           THC_PARAM_INT, 0, 127, 0, NULL, NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -70,11 +73,14 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
     std::mt19937 rng;
     bool pitchClass[12];
 
     void reparse (void)
     {
+        mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
         memset(pitchClass, 0, sizeof(pitchClass));
 
         const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
@@ -98,7 +104,7 @@ struct State {
     {
         for (int n = note + direction; n >= 0 && n <= 127;
              n += direction)
-            if (pitchClass[n % 12])
+            if (mode.contains(n, pitchClass))
                 return n;
 
         return -1;
@@ -120,7 +126,8 @@ composer_create (const thcParams *params)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 

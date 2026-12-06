@@ -73,9 +73,10 @@
 #include <random>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_SCALE, P_GRID, P_REST, P_LEAP, P_PUSH, P_DOUBLE, P_APPROACH,
-       P_ORNAMENT, P_PAN, P_TONE, P_ATTACK, P_COUNT };
+       P_ORNAMENT, P_PAN, P_TONE, P_ATTACK, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -105,6 +106,8 @@ composer_init (thcComposerInfo *info)
           THC_PARAM_FLOAT, 0, 1, 0, NULL, NULL },
         { "attack",   "how far either way a note's aux2 (attack) moves",
           THC_PARAM_FLOAT, 0, 1, 0, NULL, NULL },
+        { "mode",  "a degree scale the piece declares, in place of scale",
+          THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -120,6 +123,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
     std::mt19937     rng;
     std::mt19937     timbre;            /* see the head */
 
@@ -142,6 +146,8 @@ struct State {
 void
 State::reparse (void)
 {
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
+
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
     poolLen = 0;
@@ -167,6 +173,18 @@ State::reparse (void)
 int
 State::neighbor (int note, bool above) const
 {
+    /* A mode's members are keys, not pitch classes. With none on that
+       side, the note itself: a mode has no semitone to fall back on. */
+    if (mode.period)
+    {
+        for (int key = note + (above ? 1 : -1); key >= 0 && key <= 127;
+             key += above ? 1 : -1)
+            if (mode.member[key])
+                return key;
+
+        return note;
+    }
+
     int best = -1;
 
     for (int i = 0; i < poolLen; i++)
@@ -217,7 +235,8 @@ composer_create (const thcParams *params)
 extern "C" THINK_PLUGIN_API void
 composer_param_changed (void *state, int index)
 {
-    if (index == paramIndex[P_SCALE])
+    if (index == paramIndex[P_SCALE] ||
+        index == paramIndex[P_MODE])
         static_cast<State *>(state)->reparse();
 }
 
@@ -317,11 +336,14 @@ composer_receive (void *state, const thcEvent *in, thcEventSink *out)
 
         /* Away from the keyboard's edge rather than off it: an octave
            that would leave MIDI goes the other way instead, because a
-           leap nobody can hear is a note deleted by accident. */
-        const int hi = note + 12, lo = note - 12;
+           leap nobody can hear is a note deleted by accident. A mode
+           leaps its period, and one wider than half the keyboard may
+           fit neither way, which leaves the note where it was. */
+        const int period = st->mode.period ? st->mode.period : 12;
+        const int hi = note + period, lo = note - period;
 
-        copy.u.note.note = up ? (hi <= 127 ? hi : lo)
-                              : (lo >= 0 ? lo : hi);
+        copy.u.note.note = up ? (hi <= 127 ? hi : lo >= 0 ? lo : note)
+                              : (lo >= 0 ? lo : hi <= 127 ? hi : note);
 
         st->last = copy.u.note.note;
         st->haveLast = true;

@@ -61,6 +61,7 @@
 #include <vector>
 
 #include "thcomposer.h"
+#include "thcMode.h"
 #include "thcRandom.h"
 #include "thMath.h"
 

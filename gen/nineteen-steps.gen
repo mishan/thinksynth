@@ -1,0 +1,33 @@
+name "Nineteen Steps";
+author "Misha Nasledov";
+description "A pickup figure and answering electric bass in 19 equal divisions.";
+category "Start here";
+seed 1919;
+tempo 96;
+
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+# Keys 60, 68, 71, 60 are the tonic, fourth, fifth, tonic.
+scale changes "C4 G#4 B4 C4";
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+instrument bass { dsp "ebass.dsp"; tuning = nineteen; };
+
+chain melody {
+    stage line gen::euclid {
+        steps = 4; fills = 4; ahead = 1;
+        notes = "C4 F#4 B4 F#4"; period = 2 beats; hold = 1.2 beats; vel = 88;
+    };
+    stage move xform::follow { mode = major19; roots = changes; every = 8 beats; };
+    stage pickup xform::run { mode = major19; steps = 3; time = 0.75 beats; prob = 0.6; vel = 66; };
+    sink { instrument = keys; };
+};
+
+chain lower {
+    start = 16 beats;
+    stage roots gen::euclid { steps = 4; fills = 4; notes = "B4 C4 C4 G#4"; period = 8 beats; };
+    stage bassnotes xform::bassline {
+        mode = major19; octave = -1; pattern = "r_t.f_od";
+        step = 1 beats; hold = 0.65 beats; vel = 80;
+    };
+    sink { instrument = bass; };
+};
