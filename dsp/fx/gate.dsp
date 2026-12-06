@@ -44,6 +44,8 @@ author "Misha Nasledov";
 description "A comb reverb gated from the dry signal: the eighties snare.";
 category "Effects";
 
+use "finish";
+
     @decay = 0.8;
     @decay.widget = 1;
     @decay.min = 0;
@@ -83,10 +85,6 @@ category "Effects";
     @slam.label = "Slam";
 
     @mix = 0.45;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -96,8 +94,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # The room. fx/hall.dsp's arrangement and its numbers -- four combs a
@@ -159,16 +157,11 @@ node gater mixer::mul {
     in1 = gain->out;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = gatel->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = gater->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = gatel->out;
+    wet1 = gater->out;
 };
 
 io ionode;

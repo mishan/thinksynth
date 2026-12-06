@@ -33,6 +33,8 @@ author "Misha Nasledov";
 description "A dense, bright reverb with a pre-delay: the plate on a seventies snare.";
 category "Effects";
 
+use "finish";
+
     @predelay = 24 ms;
     @predelay.widget = 1;
     @predelay.min = 0;
@@ -64,10 +66,6 @@ category "Effects";
     @diffuse.label = "Diffusion (samples)";
 
     @mix = 0.3;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -75,8 +73,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # The gap. No feedback and no dry, so this is a line and nothing else.
@@ -139,16 +137,11 @@ node apr1 delay::allpass { in = apr0->out;      delay = @diffuse * @size * 0.69;
 node apr2 delay::allpass { in = apr1->out;      delay = @diffuse * @size * 0.45; gain = 0.7; };
 node apr3 delay::allpass { in = apr2->out;      delay = @diffuse * @size * 0.29; gain = 0.7; };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = apl3->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = apr3->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = apl3->out;
+    wet1 = apr3->out;
 };
 
 io ionode;

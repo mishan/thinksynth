@@ -62,6 +62,8 @@ author "Misha Nasledov";
 description "A swept resonant comb for a channel, with a through-zero option.";
 category "Effects";
 
+use "finish";
+
     @rate = 0.3;
     @rate.widget = 1;
     @rate.min = 0.02;
@@ -98,10 +100,6 @@ category "Effects";
     @through.label = "Through Zero";
 
     @mix = 0.5;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -111,8 +109,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = outl->out;
-    out1 = outr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # The moving tap, and nothing else: `mix = 1' so the node hands back the
@@ -193,16 +191,11 @@ node dryr mixer::fade {
     fade = @through;
 };
 
-node outl mixer::fade {
+node mix dryWet {
     in0 = dryl->out;
-    in1 = wetl->out;
-    fade = @mix;
-};
-
-node outr mixer::fade {
-    in0 = dryr->out;
-    in1 = wetr->out;
-    fade = @mix;
+    in1 = dryr->out;
+    wet0 = wetl->out;
+    wet1 = wetr->out;
 };
 
 io ionode;

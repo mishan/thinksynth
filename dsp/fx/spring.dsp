@@ -24,6 +24,8 @@ author "Misha Nasledov";
 description "A spring reverb: the chirp of a dispersive line, repeating every few tens of milliseconds, darker and thinner each time.";
 category "Effects";
 
+use "finish";
+
     @chirp = 350;
     @chirp.widget = 1;
     @chirp.min = 100;
@@ -49,10 +51,6 @@ category "Effects";
     @low.label = "Low Cut (Hz)";
 
     @mix = 0.3;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -61,8 +59,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # The chirp, then a short diffuser so a repeat is a smear and not a
@@ -128,16 +126,11 @@ node lapr3 filt::allpass { in = lapr2->out; freq = @chirp; };
 node toner filt::svf { in = lapr3->out; cutoff = @tone; res = 0; };
 node lowr filt::svf { in = toner->out_low; cutoff = @low; res = 0; };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = springl->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = springr->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = springl->out;
+    wet1 = springr->out;
 };
 
 io ionode;

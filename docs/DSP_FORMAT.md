@@ -273,7 +273,8 @@ effect graph: `chorus`, `ensemble` (a string machine's), `tremolo` (its
 rotating speaker, `rotarySpeed` from slow to fast).
 `dsp/templates/finish.dspt` is the last step of a stereo graph: `stereoVca`,
 one ADSR on a left and a right (`in0`, `in1`; `out0`, `out1`), velocity its
-peak and its sustain.
+peak and its sustain, and `dryWet`, an effect's sound as it came in (`in0`,
+`in1`) against its own (`wet0`, `wet1`) at `mix`.
 A library holds templates and comments only. It is found as samples are:
 `dsp/templates/` shipped with thinksynth, then the user's data directory's
 `dsp/templates/`, which cannot replace a shipped name. A name is letters,

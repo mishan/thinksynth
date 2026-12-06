@@ -16,6 +16,8 @@ author "Misha Nasledov";
 description "Backwards chunks of the channel, through a reverb first: the reverse reverb's swell.";
 category "Effects";
 
+use "finish";
+
     @size = 600 ms;
     @size.widget = 1;
     @size.min = 50ms;
@@ -35,10 +37,6 @@ category "Effects";
     @decay.label = "Decay (s)";
 
     @mix = 0.5;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -46,8 +44,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node room delay::fdn {
@@ -73,16 +71,11 @@ node revr delay::reverse {
     size = @size;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = revl->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = revr->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = revl->out;
+    wet1 = revr->out;
 };
 
 io ionode;

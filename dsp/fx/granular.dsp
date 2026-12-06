@@ -24,6 +24,8 @@ author "Misha Nasledov";
 description "A channel's recent past as a grain cloud, with a freeze that holds it.";
 category "Effects";
 
+use "finish";
+
     @position = 0.1;
     @position.widget = 1;
     @position.min = 0;
@@ -67,10 +69,6 @@ category "Effects";
     @freeze.label = "Freeze";
 
     @mix = 0.4;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -78,8 +76,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node cloud osc::grain {
@@ -95,16 +93,11 @@ node cloud osc::grain {
     seed = 1;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = cloud->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = cloud->out2;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = cloud->out;
+    wet1 = cloud->out2;
 };
 
 io ionode;

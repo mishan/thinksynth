@@ -11,6 +11,8 @@ author "Misha Nasledov";
 description "Bit and sample-rate reduction with no anti-alias filter: an early sampler's grit.";
 category "Effects";
 
+use "finish";
+
     @bits = 12;
     @bits.widget = 1;
     @bits.min = 1;
@@ -24,10 +26,6 @@ category "Effects";
     @rate.label = "Rate (Hz)";
 
     @mix = 1;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -35,8 +33,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node crushl dist::crush {
@@ -51,16 +49,11 @@ node crushr dist::crush {
     rate = @rate;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = crushl->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = crushr->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = crushl->out;
+    wet1 = crushr->out;
 };
 
 io ionode;

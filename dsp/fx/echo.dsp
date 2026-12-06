@@ -27,6 +27,8 @@ author "Misha Nasledov";
 description "A stereo delay for a channel, with a damped tail.";
 category "Effects";
 
+use "finish";
+
     @delay = 375 ms;
     @delay.widget = 1;
     @delay.min = 10ms;
@@ -62,10 +64,6 @@ category "Effects";
     @damping.label = "Damping (Hz)";
 
     @mix = 0.3;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -76,8 +74,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node tempo misc::tempo { };
@@ -120,16 +118,11 @@ node dampr filt::svf {
     res = 0;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = dampl->out_low;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = dampr->out_low;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = dampl->out_low;
+    wet1 = dampr->out_low;
 };
 
 io ionode;

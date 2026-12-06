@@ -24,6 +24,8 @@ author "Misha Nasledov";
 description "A state-variable filter across a channel, swept from the composer side.";
 category "Effects";
 
+use "finish";
+
     @cutoff = 1200;
     @cutoff.widget = 1;
     @cutoff.min = 40;
@@ -43,10 +45,6 @@ category "Effects";
     @mode.label = "Mode: low, band, high";
 
     @mix = 1;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -54,8 +52,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node filtl filt::svf {
@@ -101,16 +99,11 @@ node wetr math::add {
     in1 = filtr->out_high * highmix->out;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = wetl->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = wetr->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = wetl->out;
+    wet1 = wetr->out;
 };
 
 io ionode;

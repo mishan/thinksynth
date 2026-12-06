@@ -30,6 +30,8 @@ author "Misha Nasledov";
 description "A resonant band-pass swept by the signal's own envelope or by a pedal.";
 category "Effects";
 
+use "finish";
+
     @low = 420;
     @low.widget = 1;
     @low.min = 100;
@@ -67,10 +69,6 @@ category "Effects";
     @pedal.label = "Pedal";
 
     @mix = 0.85;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -78,8 +76,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # What the channel is doing, in one number. The sum of the two sides,
@@ -116,16 +114,11 @@ node wahr filt::svf {
 # that is what the makeup is: unity at no resonance and three and a
 # quarter times at the top of the knob, which is where the band is
 # narrow enough to need it.
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = wahl->out_band * (1 + @res * 2.5);
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = wahr->out_band * (1 + @res * 2.5);
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = wahl->out_band * (1 + @res * 2.5);
+    wet1 = wahr->out_band * (1 + @res * 2.5);
 };
 
 io ionode;

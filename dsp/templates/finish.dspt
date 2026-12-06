@@ -1,6 +1,7 @@
 # Finish -- the last step of a stereo graph: a voice's left and right
-# through one amplifier envelope. Small on purpose: a piece and a jam
-# room carry every library their graphs use, whole.
+# through one amplifier envelope, or an effect's dry sound against its wet.
+# Small on purpose: a piece and a jam room carry every library their
+# graphs use, whole.
 #
 #   use "finish";
 #   node amp stereoVca { in0 = left->out; in1 = right->out;
@@ -10,7 +11,13 @@
 #                 play = amp->play; };
 #
 # The envelope's knobs are a vca's (synth.dspt): Attack, Decay, Sustain and
-# Release, velocity setting its peak and its sustain.
+# Release, velocity setting its peak and its sustain. An effect graph ends
+# on a dryWet, its Mix from the sound as it came in to the effect's alone:
+#
+#   node mix dryWet { in0 = ionode->in0; in1 = ionode->in1;
+#                     wet0 = echol->out; wet1 = echor->out; };
+#   node ionode { channels = 2; in0 = 0; in1 = 0;
+#                 out0 = mix->out0; out1 = mix->out1; };
 
 template stereoVca {
     description "The vca for a voice with a left and a right: one envelope on the key played into both sides, velocity setting its peak and its sustain.";
@@ -70,4 +77,30 @@ template stereoVca {
     port out1 = right->out;
     port env = env->out;
     port play = env->play;
+};
+
+template dryWet {
+    description "The last step of an effect: the sound as it came in against what the effect made of it, a side each. Mix 0 is the dry sound alone and 1 the wet alone.";
+    tags "effect, mix, dry, wet, stereo";
+
+    @in0;
+    @in0.description = "The dry left side";
+    @in1;
+    @in1.description = "The dry right side";
+    @wet0;
+    @wet0.description = "The effect's left side";
+    @wet1;
+    @wet1.description = "The effect's right side";
+
+    @mix = 0.5;
+    @mix.widget = 1;
+    @mix.min = 0;
+    @mix.max = 1;
+    @mix.label = "Mix";
+
+    node left mixer::fade { in0 = @in0; in1 = @wet0; fade = @mix; };
+    node right mixer::fade { in0 = @in1; in1 = @wet1; fade = @mix; };
+
+    port out0 = left->out;
+    port out1 = right->out;
 };
