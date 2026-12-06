@@ -16650,10 +16650,15 @@ static const char *const kTritave =
     "tuning t { scale = \"7/6 3/2 3/1\"; }; scale m degrees t \"0 2\";\n";
 static const char *const kNarrow =
     "tuning t { scale = \"380.0 5/4 3/1\"; }; scale m degrees t \"0 2\";\n";
-/* Two degrees 1e-11 semitones apart: a gap under any tie tolerance. */
-static const char *const kTiny =
-    "tuning t { scale = \"0.000000001 1200.0\"; };"
-    " scale m degrees t \"0 1\";\n";
+/* Keys 0.02 cent apart, just over the smallest gap a degree scale takes:
+   key 61 midway between members 60 and 62, a tie the lower key wins;
+   and key 61 0.04 cent over 60 and 0.02 under 62, which 62 wins. */
+static const char *const kMidway =
+    "tuning t { scale = \"0.02 0.04 1200.0\"; };"
+    " scale m degrees t \"0 2\";\n";
+static const char *const kNearer =
+    "tuning t { scale = \"0.04 0.06 1200.0\"; };"
+    " scale m degrees t \"0 2\";\n";
 
 /* One stage, under one note a second, two of them. */
 static std::string
@@ -16686,10 +16691,18 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         /* Quantize's nearest by pitch, the lower on a tie: 67 is a step
            from 66 and from 68. */
         { kEdo19, "G4", "quantize { mode = m; }", { 66, 66 } },
+        /* And 59, where rounding puts 60 7e-15 semitones nearer than 58:
+           still a tie. */
+        { kEdo19, "B3", "quantize { mode = m; }", { 58, 58 } },
         { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
         /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
         { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
-        { kTiny, "C#4", "quantize { mode = m; }", { 61, 61 } },
+        /* Keys exactly 0.01 cent apart, the floor itself, which the
+           cents sums put a rounding either side of it. */
+        { "tuning t { scale = \"0.01 1200.0\"; }; scale m degrees t \"0\";\n",
+          "C4", "quantize { mode = m; }", { 60, 60 } },
+        { kMidway, "C#4", "quantize { mode = m; }", { 60, 60 } },
+        { kNearer, "C#4", "quantize { mode = m; }", { 62, 62 } },
         /* The pickup from mode tones, into a target that is not one. */
         { kEdo19, "C#4", "run { mode = m; prob = 1; steps = 3; "
           "time = 0.375 s; }", { 61, 55, 58, 60, 61 } },
@@ -16705,6 +16718,30 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "step = 0.0625 s; }", { 41, 47, 52, 60, 22, 41, 47, 52, 60, 22 } },
         { kTritave, "C4", "bassline { mode = m; pattern = \"rtfod\"; "
           "step = 0.0625 s; }", { 57, 60, 63, 60, 54, 57, 60, 63, 60, 54 } },
+        /* A fifth (11, perfect) to open, then a third (5) above the
+           melody's next note, falling as it rises: contrary, where 11
+           again would be parallel fifths. */
+        { kEdo19, "C4 D#4", "counterpoint { mode = m; below = 0;"
+          " intervals = \"5 6 11p 19p\"; }", { 60, 71, 63, 68 } },
+        /* Against a melody rising A#3 to C4, 66 and 71 both fall from
+           77 and tie in semitones, and the closer 66 wins. Counted in
+           keys, 66's leap of 11 would cost 4 to 71's 1. */
+        { kEdo19, "A#3 C4", "counterpoint { mode = m; below = 0;"
+          " intervals = \"5 6 11p 19p\"; }", { 58, 77, 60, 66 } },
+        /* No mode: the twelve-key rules as they were. From 48, 60
+           leaps 12 for (12 - 3) / 2 = 4 and 59 leaps 11 for 4: a tie
+           the closer 60 wins. Rounding the 4.5 up would give it to 59. */
+        { kEdo19, "G3 D#5", "counterpoint { below = 1; }",
+          { 55, 48, 75, 60 } },
+        /* One degree to 3/1: from key 0 to 126 the voice leaps 2396
+           semitones and scores -1201, and it is still the only voice
+           there is. */
+        { "tuning t { scale = \"3/1\"; }; scale m degrees t \"0\";\n",
+          "C#-1 G9", "counterpoint { mode = m; intervals = \"1p\";"
+          " below = 1; }", { 1, 0, 127, 126 } },
+        /* Below, by the tritave's period of three keys. */
+        { kTritave, "C4", "counterpoint { mode = m; below = 1; pass = 0;"
+          " intervals = \"3p\"; }", { 57, 57 } },
     };
 
     for (const Exact &e : exact)
@@ -16720,6 +16757,37 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             fail(std::string("mode: ") + e.stage + " on " + e.note +
                  " played " + keysText(keys) + ", wanted " +
                  keysText(e.keys));
+    }
+
+    /* The ladders: generators, so a chain of their own. */
+    struct Ladder { const char *tuning, *stage; std::vector<int> keys; };
+    const Ladder ladders[] = {
+        { kEdo19, "ca { mode = m; notes = \"C4\"; rule = 255; trigger = 1;"
+          " width = 9; period = 2 s; }",
+          { 60, 63, 66, 68, 71, 74, 77, 79, 82 } },
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";",
+          "lsystem { mode = m; notes = \"C4\"; axiom = \"-F+F+F+F\";"
+          " depth = 0; step = 0.4 s; }", { 59, 60, 62, 63 } },
+        /* From the member nearest G9, 125; the next is off the top. */
+        { kEdo19, "lsystem { mode = m; notes = \"G9\"; axiom = \"F+F\";"
+          " depth = 0; step = 1 s; }", { 125 } },
+        /* No mode: the whole pool, wrapping by twelve. */
+        { kEdo19, "lsystem { notes = \"C4 E4\"; axiom = \"-F+F+F+F\";"
+          " depth = 0; step = 0.4 s; }", { 52, 60, 64, 72 } },
+    };
+
+    for (const Ladder &l : ladders)
+    {
+        std::vector<int> keys;
+
+        for (const Heard &h : playBody(plugins, synth, l.stage,
+                 std::string(l.tuning) + "chain c { stage src gen::" +
+                 l.stage + "; sink { channel = 1; }; };", 1.5))
+            keys.push_back(h.note);
+
+        if (keys != l.keys)
+            fail(std::string("mode: ") + l.stage + " played " +
+                 keysText(keys) + ", wanted " + keysText(l.keys));
     }
 
     /* The seeded ones: how many, and only keys the mode allows. */
@@ -16894,6 +16962,15 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "scale m degrees t \"0\";", "one degree on every key" },
         { "degree-falling", "tuning t { scale = \"200.0 100.0 2/1\"; }; "
           "scale m degrees t \"0\";", "rising" },
+        /* Keys closer than 0.01 cent: closer than any tie can be told
+           from rounding. */
+        { "degree-gap", "tuning t { scale = \"0.000000001 1200.0\"; }; "
+          "scale m degrees t \"0 1\";", "at least 0.01 cent apart; keys 0 and 1" },
+        { "degree-gap-under", "tuning t { scale = \"0.009 1200.0\"; }; "
+          "scale m degrees t \"0\";", "at least 0.01 cent apart" },
+        { "degree-gap-midway", "tuning t { scale = "
+          "\"0.000000002 0.000000004 1200.0\"; }; "
+          "scale m degrees t \"0 2\";", "at least 0.01 cent apart; keys 0 and 1" },
         { "degree-wide-period", "tuning t { scale = \"" +
           [] { std::string s; for (int i = 1; i <= 129; i++)
                    s += (i > 1 ? " " : "") + std::to_string(i * 10) + ".0";
@@ -16918,6 +16995,27 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
 
     for (const Bad &b : bad)
         expectReject(plugins, synth, b.label, b.body, b.says);
+
+    /* A counterpoint's intervals: a list of keys, and only with a mode. */
+    const struct { const char *label, *params, *says; } counter[] = {
+        { "counter-mode-alone", "mode = m;", "mode and intervals together" },
+        { "counter-intervals-alone", "intervals = \"5\";",
+          "mode and intervals together" },
+        { "counter-empty", "mode = m; intervals = \"\";", "intervals wants" },
+        { "counter-twice", "mode = m; intervals = \"5 5p\";",
+          "intervals wants" },
+        { "counter-fraction", "mode = m; intervals = \"11.5\";",
+          "intervals wants" },
+        { "counter-negative", "mode = m; intervals = \"-1\";",
+          "intervals wants" },
+        { "counter-wide", "mode = m; intervals = \"128\";",
+          "intervals wants" },
+    };
+
+    for (const auto &c : counter)
+        expectReject(plugins, synth, c.label,
+                     modePiece(kEdo19, "C4", std::string("counterpoint { ") +
+                               c.params + " }"), c.says);
 
     /* The same piece, its instrument tuned, loads: the rule refused the
        tuning and not the instrument. */
@@ -18522,7 +18620,7 @@ playedByHand (thcScheduler &sched)
  * The same bargain scripts/dspcheck makes for a .dsp's category. */
 static const char *const kCategories[] = {
     "Start here", "Playing it yourself", "Algorithms", "Timbre as material",
-    "Pieces", "Game music", "The floor", "The eighties", "Disco", NULL
+    "Pieces", "Game music", "The floor", "The eighties", "Disco", "Tunings", NULL
 };
 
 static bool

@@ -76,9 +76,10 @@ struct thcMode
 
         /* Pitch rises with the key, so the nearest member only ever moves
            up. A member at or below key k is always nearer than one below
-           it, however small the gap. Above k, a tie keeps the lower key;
-           the tolerance is for two neighbors an equal step away whose
-           pitches came out of a cents sum a rounding apart. */
+           it. Above k, a tie keeps the lower key; the tolerance is for
+           two neighbors an equal step away whose pitches came out of a
+           cents sum a rounding apart, and is far under the 0.01 cent the
+           loader holds keys apart by, so a real difference decides. */
         int best = first;
 
         for (int k = 0, next = first + 1; k < 128; k++)
@@ -88,9 +89,10 @@ struct thcMode
                 if (!member[next])
                     continue;
 
-                if (pitch[next] > pitch[k] &&
-                    std::fabs(pitch[next] - pitch[k]) + 1e-10 >=
-                    std::fabs(pitch[best] - pitch[k]))
+                const double up = std::fabs(pitch[next] - pitch[k]);
+                const double down = std::fabs(pitch[best] - pitch[k]);
+
+                if (pitch[next] > pitch[k] && up + 1e-9 >= down)
                     break;
 
                 best = next;
@@ -107,6 +109,26 @@ struct thcMode
     bool contains (int key, const bool (&classes)[12]) const
     {
         return period ? member[key] : classes[key % 12];
+    }
+
+    /* A generator's ladder: the member `position' members from the one
+       nearest `first' (0..127), up or down, or -1 off the keyboard. */
+    int ladder (int first, int position) const
+    {
+        int key = nearest[first];
+
+        for (const int step = position < 0 ? -1 : 1; position != 0; )
+        {
+            key += step;
+
+            if (key < 0 || key > 127)
+                return -1;
+
+            if (member[key])
+                position -= step;
+        }
+
+        return key;
     }
 
     /* Semitones between two keys, as heard. A key off the keyboard has no

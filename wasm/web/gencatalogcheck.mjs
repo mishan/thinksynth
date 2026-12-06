@@ -62,6 +62,7 @@ const harness = path.join(native, 'scripts', 'gencheck');
 const SECTIONS = [
     'Start here', 'Playing it yourself', 'Algorithms', 'Timbre as material',
     'Pieces', 'Game music', 'The floor', 'The eighties', 'Disco',
+    'Tunings',
 ];
 
 let failures = 0;

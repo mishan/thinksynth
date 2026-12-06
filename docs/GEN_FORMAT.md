@@ -722,10 +722,10 @@ order -- and at most 128 degrees to its period; a just scale, or one whose
 period is 3/1, does as well as an `edo`.
 
 `mode = NAME;` on `quantize`, `harmonize`, `run`, `follow`, `bassline`,
-`vary` or `cloud` puts the degree scale in place of the stage's `scale`. The
-stage then counts in the mode's keys -- a step is the next key in the mode,
-an octave is the period -- and what it measures in semitones it measures in
-the tuning's sounding pitch:
+`vary`, `cloud` or `counterpoint` puts the degree scale in place of the
+stage's `scale`. The stage then counts in the mode's keys -- a step is the
+next key in the mode, an octave is the period -- and what it measures in
+semitones it measures in the tuning's sounding pitch:
 
 - `quantize` snaps to the member nearest in pitch, the lower on a tie.
 - `harmonize` counts mode tones from the root, which stays where it is;
@@ -738,6 +738,16 @@ the tuning's sounding pitch:
   the note itself where there is none; a leap is a period, and a note no
   period fits either way stays put.
 - `cloud` draws its copies from the members within `pitch` semitones.
+- `counterpoint` takes `intervals` with its `mode`, both or neither:
+  `intervals = "5 6 11p 19p";` is the keys of the tuning the added voice
+  may sit from the melody, `p` after the perfect ones -- the opening's
+  choice, and the parallel rule's. The voice lands on a member of the
+  mode, and motion and leaps are scored in semitones.
+
+`gen::ca` and `gen::lsystem` take a mode too, for their ladder: cell 0 and
+the turtle's start are the member nearest the first of `notes`, and each
+cell to the right, or each `+` and `-`, is the next member up or down. The
+rest of `notes` is not used, and a step off the keyboard is silent.
 
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on
@@ -1515,9 +1525,9 @@ stage, a new chain) contains:
 the Composer's Open and the page's piece menu group by, and nothing else reads
 it — a piece with no category still loads, and lands under Uncategorized.
 
-The eight the shipped corpus uses are `gen/README.md`'s own sections: *Start
+The ones the shipped corpus uses are `gen/README.md`'s own sections: *Start
 here*, *Playing it yourself*, *Algorithms*, *Timbre as material*, *Pieces*,
-*Game music*, *The floor*, *The eighties*. That grouping was already real and
+*Game music*, *The floor*, *The eighties*, *Disco*, *Tunings*. That grouping was already real and
 already curated; what it was not was anywhere a program could see, and it had
 drifted — three pieces were in no section at all by the time the field was
 added.

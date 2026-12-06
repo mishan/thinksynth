@@ -33,6 +33,7 @@
 #include "thcGenFile.h"
 #include "thcNodeHost.h"
 #include "thTuning.h"
+#include "thcIntervals.h"
 
 thcGenLoader::thcGenLoader (const std::map<std::string, thcPlugin *> &plugins)
     : plugins_(plugins), pos_(0), meter_(4),
@@ -956,6 +957,30 @@ thcGenLoader::parseDegrees (const Token &nameTok)
         error(name.line, "degree scales want a tuning with one degree on "
               "every key, rising");
         return false;
+    }
+
+    /* A stage compares distances between these pitches, and two equal
+       ones must compare equal although each came out of a cents sum a
+       rounding apart: thcMode calls distances within 1e-9 semitones a
+       tie. Keys under 0.01 cent apart would let a rounding decide, and no
+       tuning anyone plays comes near: a 128-EDO step is 9.4 cents, a
+       schisma 2. */
+    for (int key = 1; key < 128; key++)
+    {
+        const double gap = 100 * (tuning.note(key) - tuning.note(key - 1));
+
+        /* Less a millionth of a cent, so that keys written exactly at
+           the floor are not refused for a rounding of their sum. */
+        if (gap < 0.01 - 1e-6)
+        {
+            std::ostringstream why;
+
+            why << "degree scales want keys at least 0.01 cent apart; keys "
+                << key - 1 << " and " << key << " are "
+                << std::setprecision(2) << gap << " cent apart";
+            error(name.line, why.str());
+            return false;
+        }
     }
 
     std::vector<bool> degrees(period);
@@ -3622,6 +3647,28 @@ thcGenLoader::parseStageBlock (thcScheduler *sched, size_t chain,
     if (!expectPunct(';'))
         ok = false;
 
+    /* Intervals are counted in a mode's keys, and a mode with no
+       intervals leaves the voice nowhere to sit: a stage that takes
+       intervals has both or neither. */
+    bool takesIntervals = false, hasMode = false, hasIntervals = false;
+
+    for (int i = 0; i < plugin->paramCount(); i++)
+    {
+        const thcParamType type = plugin->paramInfo(i)->type;
+        const bool set = *stage->params.getString(i) != '\0';
+
+        hasMode = hasMode || (type == THC_PARAM_MODE && set);
+        takesIntervals = takesIntervals || type == THC_PARAM_INTERVALS;
+        hasIntervals = hasIntervals || (type == THC_PARAM_INTERVALS && set);
+    }
+
+    if (ok && takesIntervals && hasMode != hasIntervals)
+    {
+        error(stageName.line, "stage " + stageName.text +
+              ": declare mode and intervals together");
+        return false;
+    }
+
     return ok;
 }
 
@@ -3658,6 +3705,25 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
        one tuning, so a literal list or a number would have no tuning to
        be read in. Every mode in a chain is of one tuning, which
        allocateChannels holds the chain's instruments to. */
+    if (pi->type == THC_PARAM_INTERVALS)
+    {
+        const Token list = take();
+        std::map<int, bool> intervals;
+
+        if (list.kind != Token::STRING ||
+            !thcParseIntervals(list.text, intervals))
+        {
+            error(list.line, "intervals wants a quoted list of distinct "
+                  "whole numbers of keys from 1 to 127, a p after the "
+                  "perfect ones: \"5 6 11p 19p\"");
+            return false;
+        }
+
+        stage->params.setString(idx, list.text);
+
+        return expectPunct(';');
+    }
+
     if (pi->type == THC_PARAM_MODE)
     {
         const Token ref = take();

@@ -352,7 +352,13 @@ typedef enum {
      * The bargain once more, and for the reason it exists: a composer has
      * no tuning, so the host resolves the degrees against one at the file
      * boundary and hands over keys and pitches, never degrees. */
-    THC_PARAM_MODE
+    THC_PARAM_MODE,
+
+    /* Intervals in keys of a mode's tuning, `p' after the perfect ones:
+     * "5 6 11p 19p". The string a plugin reads is the list as written,
+     * checked at the file boundary (libthink/thcIntervals.h); a stage
+     * that has one has a `mode' too. */
+    THC_PARAM_INTERVALS
 } thcParamType;
 
 typedef struct {

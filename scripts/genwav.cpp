@@ -440,7 +440,7 @@ static std::string stagesJson (const std::map<std::string, thcPlugin *> &plugins
 {
     static const char *types[] = { "float", "int", "note", "noteset",
                                    "string", "preset", "instrset",
-                                   "mode" };
+                                   "mode", "intervals" };
     std::string out = "[";
 
     for (const auto &p : plugins)
@@ -468,7 +468,8 @@ static std::string stagesJson (const std::map<std::string, thcPlugin *> &plugins
                               in->type == THC_PARAM_STRING ||
                               in->type == THC_PARAM_PRESET ||
                               in->type == THC_PARAM_INSTRSET ||
-                              in->type == THC_PARAM_MODE;
+                              in->type == THC_PARAM_MODE ||
+                              in->type == THC_PARAM_INTERVALS;
 
             if (i)
                 out += ',';

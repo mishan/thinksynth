@@ -1,0 +1,36 @@
+name "Nineteen Counterpoint";
+author "Misha Nasledov";
+description "One 19-EDO melody alone, in stacked fifths, and with a contrary upper voice.";
+category "Tunings";
+seed 1911;
+tempo 80;
+tuning nineteen { edo = 19; };
+scale m degrees nineteen "0 3 6 8 11 14 17";
+scale phrase "C4 D#4 F#4 G#4 B4 G#4 F#4 D#4";
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section alone 4 bars { stack = 0; duet = 0; };
+section fifths 4 bars { dry = 0; duet = 0; };
+section counter 4 bars { dry = 0; stack = 0; };
+section end;
+
+chain dry {
+    stage line gen::euclid { steps = 8; fills = 8; notes = phrase;
+        period = 1 beats; hold = 0.85 beats; vel = 88; };
+    sink { instrument = keys; };
+};
+
+chain stack {
+    stage line gen::euclid { steps = 8; fills = 8; notes = phrase;
+        period = 1 beats; hold = 0.85 beats; vel = 88; };
+    stage harmony xform::harmonize { mode = m; step = 4; voices = 2; below = 0; taper = 0.85; };
+    sink { instrument = keys; };
+};
+
+chain duet {
+    start = 32 beats;
+    stage line gen::euclid { steps = 8; fills = 8; notes = phrase;
+        period = 1 beats; hold = 0.85 beats; vel = 88; };
+    stage harmony xform::counterpoint { mode = m; intervals = "5 6 11p 19p"; below = 0; taper = 0.85; };
+    sink { instrument = keys; };
+};

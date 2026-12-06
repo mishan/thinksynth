@@ -123,8 +123,6 @@ typo in it.
 | [`airports.gen`](airports.gen) | **Free-running time**, and **a piece that carries its instrument.** Seven tape loops whose periods share no factor, so the piece never repeats. The original: `gen::eno_line`, a live `@density` knob, and a slow filter sweep the v1 format had no way to say — and now an `instrument` block, so it is the one piece here that needs no setting up at all. |
 | [`pulse.gen`](pulse.gen) | **Clocked time.** The same machinery with every duration written in `beats`: change the tempo and four Euclidean patterns move together and stay locked. The other half of airports' argument — the clock lives in the value, not in the plugin. |
 | [`loosen.gen`](loosen.gen) | **What a transformer does.** One Euclidean phrase, played straight, humanized, and then quantized, on three channels at once. Mute two and listen to each alone. |
-| [`nineteen-steps.gen`](nineteen-steps.gen) | **Another tuning.** Nineteen equal steps to the octave and a mode of seven of them: `xform::follow` moves a figure through a progression counted in mode steps, `xform::run` leads into its notes, and after sixteen beats `xform::bassline` answers a period down. |
-| [`nineteen-cloud.gen`](nineteen-cloud.gen) | **Variation in a mode.** One phrase four ways, a section each: dry, with `xform::vary`'s ornaments and leaps, with `xform::cloud`'s copies, and with both; every added note is one of the mode's. |
 
 ## Playing it yourself
 
@@ -268,6 +266,20 @@ and its own arrangement.
 | [`mirrorball.gen`](mirrorball.gen) | **Chic.** Two chords for sixty-four bars, and the guitar is the mute: `guitar.dsp` is a string in the Karplus-Strong sense, and its palm is the `Palm Mute` knob. The part is written in two stages, `xform::bassline` turning each root into the sixteenth-note rhythm and `xform::harmonize` spelling a triad on every hit with a few milliseconds of `spread`, which is a strum. The bass is a string too and slides where its notes touch. The chords come from a `gen::euclid` with `ahead = 1`, emitted a cycle early so `xform::run` can put a pickup before a chord; the section's octave slide has a chain `start` three beats before every eighth bar. The claps arrive only in the breakdown, where everything else leaves. |
 | [`philly.gen`](philly.gen) | **The Philadelphia sound.** Four chords under a kit with brushes, congas, a tambourine, a fingered bass, a Rhodes, a Hammond and a string section that runs into its chords: `xform::run` seven degrees over a beat, into one chord in four in the verses and every one in the chorus, as two chains on one instrument that the arrangement plays one at a time. The horns fall off their stabs, `brass.dsp`'s `fall` gated by the release so the note is in tune until it lets go. The Hammond is on `fx/rotary.dsp`, and the rotor's `speed` is a `gen::steps` row a bar long per value across the whole arrangement: slow for the verses, spun up for each chorus. |
 
+## Tunings
+
+Pieces whose keys are not twelve to the octave. Each declares a `tuning`
+and gives its stages a `mode`, a scale picked out of the tuning's degrees,
+so a step, a third and an octave are counted in that tuning's keys
+(docs/GEN_FORMAT.md, 4c).
+
+| piece | the idea |
+| --- | --- |
+| [`nineteen-steps.gen`](nineteen-steps.gen) | **Phrases in a mode.** Nineteen equal steps to the octave and a mode of seven of them: `xform::follow` moves a figure through a progression counted in mode steps, `xform::run` leads into its notes, and after sixteen beats `xform::bassline` answers a period down. |
+| [`nineteen-cloud.gen`](nineteen-cloud.gen) | **Variation in a mode.** One phrase four ways, a section each: dry, with `xform::vary`'s ornaments and leaps, with `xform::cloud`'s copies, and with both; every added note is one of the mode's. |
+| [`nineteen-counterpoint.gen`](nineteen-counterpoint.gen) | **Counterpoint in a mode.** One phrase alone, then with `xform::harmonize` a fifth above it, then with `xform::counterpoint` choosing a voice from intervals counted in 19-EDO keys, moving against the line where the first moved with it. |
+| [`nineteen-ladders.gen`](nineteen-ladders.gen) | **Ladders in a mode.** A `gen::lsystem` turtle climbs the mode's members, a `gen::ca` lays rule 90 across them, and then both play: each generator's ladder starts at its first note and steps a member at a time. |
+
 ## Voicing
 
 A chord is which notes are in it; a voicing is which octave each of them is
@@ -351,7 +363,8 @@ shimmer adds a chain writing a piece knob, `sink { knob = @interval; }`,
 and a knob bound into the master effect.
 nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
 `follow`, `run` and `bassline`; nineteen-cloud `mode` on `vary` and
-`cloud`.
+`cloud`; nineteen-counterpoint on `harmonize` and `counterpoint` with its
+`intervals`; nineteen-ladders on `lsystem` and `ca`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),
