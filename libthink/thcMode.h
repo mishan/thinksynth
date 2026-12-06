@@ -75,9 +75,10 @@ struct thcMode
             return;
 
         /* Pitch rises with the key, so the nearest member only ever moves
-           up. A tie keeps the lower key; the tolerance is for two
-           neighbors an equal step away whose pitches came out of a cents
-           sum a rounding apart. */
+           up. A member at or below key k is always nearer than one below
+           it, however small the gap. Above k, a tie keeps the lower key;
+           the tolerance is for two neighbors an equal step away whose
+           pitches came out of a cents sum a rounding apart. */
         int best = first;
 
         for (int k = 0, next = first + 1; k < 128; k++)
@@ -87,7 +88,8 @@ struct thcMode
                 if (!member[next])
                     continue;
 
-                if (std::fabs(pitch[next] - pitch[k]) + 1e-10 >=
+                if (pitch[next] > pitch[k] &&
+                    std::fabs(pitch[next] - pitch[k]) + 1e-10 >=
                     std::fabs(pitch[best] - pitch[k]))
                     break;
 

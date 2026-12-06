@@ -16650,6 +16650,10 @@ static const char *const kTritave =
     "tuning t { scale = \"7/6 3/2 3/1\"; }; scale m degrees t \"0 2\";\n";
 static const char *const kNarrow =
     "tuning t { scale = \"380.0 5/4 3/1\"; }; scale m degrees t \"0 2\";\n";
+/* Two degrees 1e-11 semitones apart: a gap under any tie tolerance. */
+static const char *const kTiny =
+    "tuning t { scale = \"0.000000001 1200.0\"; };"
+    " scale m degrees t \"0 1\";\n";
 
 /* One stage, under one note a second, two of them. */
 static std::string
@@ -16685,6 +16689,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { kEdo19, "C#4", "quantize { mode = m; }", { 60, 60 } },
         /* Key 61 sounds 0.06 semitones under key 62 and 3.8 over 60. */
         { kNarrow, "C#4", "quantize { mode = m; }", { 62, 62 } },
+        { kTiny, "C#4", "quantize { mode = m; }", { 61, 61 } },
         /* The pickup from mode tones, into a target that is not one. */
         { kEdo19, "C#4", "run { mode = m; prob = 1; steps = 3; "
           "time = 0.375 s; }", { 61, 55, 58, 60, 61 } },
