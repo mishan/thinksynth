@@ -140,10 +140,10 @@ scale fmin "F3 Ab3 C4 Db4 Eb4 F4 Ab4";
 
 A `scale` statement parses its note names once, at load, with one shared
 parser — no plugin ever parses pitch text again (`THC_PARAM_NOTESET` receives
-the resolved list). A NOTESET param accepts either a scale identifier or a
-quoted literal list; the literal is for one-off pools like a single-note tape
-loop, the identifier is for the pool three transformers share. Note names are
-`[A-G]`, optional `#`/`b`, octave; middle C is `C4`.
+the resolved list). A NOTESET param accepts a scale identifier, a phrase's
+name (4c) or a quoted literal list; the literal is for one-off pools like a
+single-note tape loop, the identifier is for the pool three transformers
+share. Note names are `[A-G]`, optional `#`/`b`, octave; middle C is `C4`.
 
 This resolves the question the plugin API left open: pitch pools are not
 strings threaded through param tables — they are declared once and referenced
@@ -751,6 +751,22 @@ the member nearest the first of `notes`, and each cell to the right, each
 `notes` is not used, and a step off the keyboard is silent. A note played
 into a board lights the row that plays it; a key no row plays draws
 nothing.
+
+```
+phrase theme in major19 from C4 "0 2 4 7 . 4 2 -1";
+```
+
+`phrase NAME in MODE from NOTE "..."` writes a melody in a degree scale's
+members. 0 is the anchor, which must be a member; 1 is the next member up
+and -1 the one below, so in a mode of seven members 7 is the anchor a
+period up. A `.` is a rest, as in any note list. The phrase resolves at
+load to the keys and rests a quoted list would, so any NOTESET param
+takes it by name: `notes = theme;`. A degree past either end of the
+keyboard is an error, and an anchor with a `#` or `-` in it is quoted:
+`from "F#4"`. A phrase is declared after its mode and before it is used,
+and its name is a scale's: no scale, degree scale or other phrase may
+share it. A chain that plays one is held to its mode's tuning, as a chain
+with a `mode` is.
 
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on

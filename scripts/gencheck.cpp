@@ -17020,6 +17020,46 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             fail("mode: a source edit lost the degree declarations");
     }
 
+    /* Phrases: offsets counted in members from an anchor, a rest holding
+       its step. 19-EDO's members run 1 3 ... 58 60 63 66 68 ... 123 125;
+       in the tritave every key is one. */
+    struct Phrase { const char *tuning, *phrase; std::vector<int> keys; };
+    const Phrase phrases[] = {
+        { kEdo19, "from C4 \"0 2 4 7 . 4 2 -1\"",
+          { 60, 66, 71, 79, 71, 66, 58 } },
+        { "tuning t { scale = \"9/8 5/4 4/3 3/2 5/3 2/1 3/1\"; };"
+          " scale m degrees t \"0 1 2 3 4 5 6\";",
+          "from C4 \"0 2 4 7 . 4 2 -1\"", { 60, 62, 64, 67, 64, 62, 59 } },
+        /* A short phrase cycles through the eight steps. */
+        { kEdo19, "from \"F#4\" \"-3 0 3\"",
+          { 58, 66, 74, 58, 66, 74, 58, 66 } },
+        /* The lowest member and the highest. */
+        { kEdo19, "from C4 \"-22 24\"", { 1, 125, 1, 125, 1, 125, 1, 125 } },
+    };
+
+    for (const Phrase &ph : phrases)
+    {
+        const std::vector<Heard> heard = playBody(plugins, synth, ph.phrase,
+            std::string(ph.tuning) + "phrase p in m " + ph.phrase + ";"
+            " chain c { stage s gen::euclid { notes = p; steps = 8;"
+            " fills = 8; period = 0.125 s; }; sink { channel = 1; }; };",
+            0.94);
+        std::vector<int> keys;
+
+        for (const Heard &h : heard)
+            keys.push_back(h.note);
+
+        /* Where the fifth step is a rest, the sixth note's onset says the
+           rest held its step. */
+        if (strstr(ph.phrase, " . ") && keys.size() > 4 &&
+            !near(heard[4].at, 0.625))
+            keys.clear();
+
+        if (keys != ph.keys)
+            fail(std::string("phrase ") + ph.phrase + " played " +
+                 keysText(keys) + ", wanted " + keysText(ph.keys));
+    }
+
     /* And what the loader refuses, each by what it says. */
     const std::string keys = "instrument keys { dsp \"pluck.dsp\"; "
                              "tuning = t; };\n";
@@ -17032,8 +17072,61 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         " stage w gen::swap { instruments = \"keys,other\"; };"
         " stage q xform::quantize { mode = m; };"
         " sink { instrument = keys; }; };";
+    const std::string phrased =
+        "phrase p in m from C4 \"0 2\";"
+        "chain c { stage s gen::euclid { notes = p; };"
+        " stage w gen::swap { instruments = \"keys,other\"; };"
+        " sink { instrument = keys; }; };";
+    const std::string edo(kEdo19);
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "phrase-anchor", edo + "phrase p in m from D4 \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-rest-anchor", edo + "phrase p in m from \".\" \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-two-anchors", edo + "phrase p in m from \"C4 G4\" \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-above", edo + "phrase p in m from C4 \"25\";",
+          "phrase degree 25 is outside the keyboard" },
+        { "phrase-below", edo + "phrase p in m from C4 \"-23\";",
+          "phrase degree -23 is outside the keyboard" },
+        { "phrase-huge", edo + "phrase p in m from C4 \"2147483647\";",
+          "outside the keyboard" },
+        { "phrase-fraction", edo + "phrase p in m from C4 \"1.5\";",
+          "invalid phrase degree '1.5'" },
+        { "phrase-empty", edo + "phrase p in m from C4 \"\";",
+          "at least one" },
+        { "phrase-no-mode", "phrase p in m from C4 \"0\";" + edo,
+          "declared degree scale" },
+        { "phrase-in-plain-scale", "scale m \"C4 D4\";"
+          " phrase p in m from C4 \"0\";", "declared degree scale" },
+        { "phrase-used-first", edo + "chain c { stage s gen::euclid"
+          " { notes = p; }; sink { channel = 1; }; };"
+          " phrase p in m from C4 \"0\";", "no scale called 'p'" },
+        { "phrase-named-as-mode", edo + "phrase m in m from C4 \"0\";",
+          "fresh name" },
+        { "phrase-named-as-scale", edo + "scale s \"C4\";"
+          " phrase s in m from C4 \"0\";", "fresh name" },
+        { "phrase-twice", edo + "phrase p in m from C4 \"0\";"
+          " phrase p in m from C4 \"1\";", "fresh name" },
+        { "scale-named-as-phrase", edo + "phrase p in m from C4 \"0\";"
+          " scale p \"C4\";", "is a phrase's name" },
+        { "degrees-named-as-phrase", edo + "phrase p in m from C4 \"0\";"
+          " scale p degrees t \"0\";", "is a phrase's name" },
+        { "phrase-untuned-instrument", edo + "phrase p in m from C4 \"0\";"
+          " instrument keys { dsp \"pluck.dsp\"; };"
+          " chain c { stage s gen::euclid { notes = p; };"
+          " sink { instrument = keys; }; };",
+          "requires instrument tuning 't'" },
+        { "phrase-swap-untuned", edo + keys +
+          "instrument other { dsp \"pluck.dsp\"; };" + phrased,
+          "'other' can be swapped in without it" },
+        { "phrase-and-mode-two-tunings", edo +
+          "tuning u { edo = 17; }; scale n degrees u \"0\";"
+          " phrase p in m from C4 \"0\";"
+          " chain c { stage s gen::euclid { notes = p; };"
+          " stage q xform::quantize { mode = n; };"
+          " sink { channel = 1; }; };", "same tuning" },
         { "edo-129", "tuning t { edo = 129; };", "from 1 to 128" },
         { "edo-fraction", "tuning t { edo = 1.5; };", "from 1 to 128" },
         { "edo-and-scale", "tuning t { edo = 19; scale = \"2/1\"; };",
@@ -17115,6 +17208,11 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                  "instrument other { dsp \"pluck.dsp\"; tuning = t; };" +
                  swapping, 0.05).empty())
         fail("mode: a chain swapping between instruments of its tuning");
+
+    if (playBody(plugins, synth, "tuned phrase swap", kEdo19 + keys +
+                 "instrument other { dsp \"pluck.dsp\"; tuning = t; };" +
+                 phrased, 0.05).empty())
+        fail("phrase: a chain swapping between instruments of its tuning");
 }
 
 static void
