@@ -1,0 +1,32 @@
+name "Over the Period";
+author "Misha Nasledov";
+description "The same eight-step electric piano phrase crosses an octave and then a tritave.";
+category "Tunings";
+seed 192;
+tempo 80;
+
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+tuning tritave { scale = "9/8 5/4 4/3 3/2 5/3 2/1 3/1"; };
+scale seven degrees tritave "0 1 2 3 4 5 6";
+
+phrase octaveLine in major19 from C4 "0 2 4 7 . 4 2 -1";
+phrase tritaveLine in seven from C4 "0 2 4 7 . 4 2 -1";
+instrument oct { dsp "rhodes.dsp"; tuning = nineteen; };
+instrument tri { dsp "rhodes.dsp"; tuning = tritave; };
+
+section octave 4 bars { b = 0; };
+section triple 4 bars { a = 0; };
+section together 4 bars {};
+section end;
+
+chain a {
+    stage line gen::euclid { steps = 8; fills = 8; period = 1 beats;
+        hold = 0.7 beats; notes = octaveLine; vel = 82; };
+    sink { instrument = oct; };
+};
+chain b {
+    stage line gen::euclid { steps = 8; fills = 8; period = 1 beats;
+        hold = 0.7 beats; notes = tritaveLine; vel = 76; };
+    sink { instrument = tri; };
+};

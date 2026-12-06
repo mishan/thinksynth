@@ -264,6 +264,7 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     warnings_.clear();
     tokens_.clear();
     scales_.clear();
+    phrases_.clear();
     modes_.clear();
     chainTunings_.clear();
     presets_.clear();
@@ -653,6 +654,12 @@ thcGenLoader::parseStatement (thcScheduler *sched)
         return expectPunct(';');
     }
 
+    if (t.text == "phrase")
+    {
+        take();
+        return parsePhrase();
+    }
+
     if (t.text == "scale")
     {
         take();
@@ -852,6 +859,12 @@ thcGenLoader::parseScale (void)
     Token nameTok = take();
     const Token &v = peek();
 
+    if (phrases_.count(nameTok.text))
+    {
+        error(nameTok.line, "scale " + nameTok.text + " is a phrase's name");
+        return false;
+    }
+
     if (modes_.count(nameTok.text))
     {
         error(nameTok.line, "duplicate degree scale " + nameTok.text);
@@ -880,6 +893,110 @@ thcGenLoader::parseScale (void)
     }
 
     scales_[nameTok.text] = resolved;
+
+    return expectPunct(';');
+}
+
+/* `phrase theme in major19 from C4 "0 2 4 7 . 4 2 -1";'
+ *
+ * A melody counted in a degree scale's members: 0 is the anchor, which
+ * has to be one, 1 the next member up, -1 the one below, and a `.' a
+ * rest. It resolves here, once, to the keys and rests a quoted note
+ * list would, so a stage given one by name never knows it was a phrase;
+ * all it carries past this point is its mode's tuning, which a chain
+ * that plays it is held to as it is by a mode.
+ */
+bool
+thcGenLoader::parsePhrase (void)
+{
+    const Token name = take();
+
+    if (name.kind != Token::WORD || scales_.count(name.text) ||
+        modes_.count(name.text))
+    {
+        error(name.line, "phrase wants a fresh name");
+        return false;
+    }
+
+    const Token in = take();
+    const Token ref = take();
+    auto mode = modes_.find(ref.text);
+
+    if (in.kind != Token::WORD || in.text != "in" ||
+        ref.kind != Token::WORD || mode == modes_.end())
+    {
+        error(ref.line, "phrase wants 'in' and a declared degree scale");
+        return false;
+    }
+
+    const Token from = take();
+    const Token anchor = take();
+    const std::vector<int> &members = mode->second.members;
+    std::vector<int> note;
+    std::string bad;
+
+    if (from.kind != Token::WORD || from.text != "from" ||
+        (anchor.kind != Token::WORD && anchor.kind != Token::STRING) ||
+        !thParseNoteList(anchor.text, note, bad) || note.size() != 1 ||
+        !std::binary_search(members.begin(), members.end(), note[0]))
+    {
+        error(anchor.line, "phrase wants 'from' and an anchor, one note "
+              "in " + ref.text);
+        return false;
+    }
+
+    const Token list = take();
+
+    if (list.kind != Token::STRING)
+    {
+        error(list.line, "phrase wants a quoted list of degrees");
+        return false;
+    }
+
+    const int origin = (int)(std::lower_bound(members.begin(),
+                                              members.end(), note[0]) -
+                             members.begin());
+    std::vector<int> keys;
+    std::istringstream words(list.text);
+    std::string word;
+
+    while (words >> word)
+    {
+        if (word == ".")
+        {
+            keys.push_back(-1);
+            continue;
+        }
+
+        std::istringstream item(word);
+        int degree;
+
+        item.imbue(std::locale::classic());
+
+        if (!(item >> degree) || !item.eof())
+        {
+            error(list.line, "invalid phrase degree '" + word + "'");
+            return false;
+        }
+
+        if (degree < -origin || degree >= (int)members.size() - origin)
+        {
+            error(list.line, "phrase degree " + word + " is outside the "
+                  "keyboard");
+            return false;
+        }
+
+        keys.push_back(members[origin + degree]);
+    }
+
+    if (keys.empty())
+    {
+        error(list.line, "phrase wants at least one degree or rest");
+        return false;
+    }
+
+    scales_[name.text] = keys;
+    phrases_[name.text] = mode->second.tuning;
 
     return expectPunct(';');
 }
@@ -1004,7 +1121,7 @@ thcGenLoader::parseDegrees (const Token &nameTok)
     }
 
     std::ostringstream payload;
-    bool playable = false;
+    std::vector<int> members;
 
     payload.imbue(std::locale::classic());
     payload << std::setprecision(17) << period;
@@ -1014,17 +1131,19 @@ thcGenLoader::parseDegrees (const Token &nameTok)
         const bool in = degrees[((key - plain.middle) % period + period) %
                                 period];
 
-        playable = playable || in;
+        if (in)
+            members.push_back(key);
+
         payload << ' ' << tuning.note(key) << ' ' << in;
     }
 
-    if (!playable)
+    if (members.empty())
     {
         error(name.line, "degree scale has no playable keys");
         return false;
     }
 
-    modes_[nameTok.text] = { name.text, payload.str() };
+    modes_[nameTok.text] = { name.text, payload.str(), std::move(members) };
 
     return expectPunct(';');
 }
@@ -3735,14 +3854,8 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
             return false;
         }
 
-        auto entry = chainTunings_.emplace(chainIndex, mode->second.tuning);
-
-        if (!entry.second && entry.first->second != mode->second.tuning)
-        {
-            error(ref.line, "degree stages in a chain require the same "
-                  "tuning");
+        if (!requireChainTuning(chainIndex, mode->second.tuning, ref.line))
             return false;
-        }
 
         stage->params.setString(idx, mode->second.payload);
 
@@ -4211,6 +4324,12 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
             return false;
         }
 
+        auto phrase = phrases_.find(ref.text);
+
+        if (phrase != phrases_.end() &&
+            !requireChainTuning(chainIndex, phrase->second, ref.line))
+            return false;
+
         stage->params.setString(idx, noteListToString(s->second));
 
         return expectPunct(';');
@@ -4218,6 +4337,21 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
 
     error(v.line, "stage " + stageName + ": '" + pname.text +
           "' has no value");
+    return false;
+}
+
+/* The first tuning a chain's modes or phrases name is the one the rest,
+   and every instrument it plays, are held to. */
+bool
+thcGenLoader::requireChainTuning (size_t chain, const std::string &tuning,
+                                  int line)
+{
+    auto entry = chainTunings_.emplace(chain, tuning);
+
+    if (entry.first->second == tuning)
+        return true;
+
+    error(line, "degree stages in a chain require the same tuning");
     return false;
 }
 
