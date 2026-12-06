@@ -112,6 +112,26 @@ struct thcMode
         return period ? member[key] : classes[key % 12];
     }
 
+    /* A generator's ladder: the member `position' members from the one
+       nearest `first' (0..127), up or down, or -1 off the keyboard. */
+    int ladder (int first, int position) const
+    {
+        int key = nearest[first];
+
+        for (const int step = position < 0 ? -1 : 1; position != 0; )
+        {
+            key += step;
+
+            if (key < 0 || key > 127)
+                return -1;
+
+            if (member[key])
+                position -= step;
+        }
+
+        return key;
+    }
+
     /* Semitones between two keys, as heard. A key off the keyboard has no
        pitch here and is counted as a semitone a key. */
     double distance (int a, int b) const

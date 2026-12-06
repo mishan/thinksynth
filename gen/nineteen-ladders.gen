@@ -1,0 +1,31 @@
+name "Nineteen Ladders";
+author "Misha Nasledov";
+description "A climbing turtle melody and a cellular answering voice share seven degrees of 19-EDO.";
+category "Tunings";
+seed 19;
+tempo 80;
+tuning nineteen { edo = 19; };
+scale m degrees nineteen "0 3 6 8 11 14 17";
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section climb 4 bars { cells = 0; };
+section answer 4 bars { turtle = 0; };
+section together 4 bars {};
+section end;
+
+chain turtle {
+    stage melody gen::lsystem {
+        mode = m; notes = "C4"; depth = 0;
+        axiom = ">F+F+F_F+F-r+F+F+F+F_F--F--F--F-r";
+        step = 0.5 beats; hold = 0.45 beats; vel = 88;
+    };
+    sink { instrument = keys; };
+};
+
+chain cells {
+    stage ripple gen::ca {
+        mode = m; notes = "F2"; rule = 90; width = 11;
+        trigger = 0; period = 1 beats; hold = 0.65 beats; vel = 74;
+    };
+    sink { instrument = keys; };
+};

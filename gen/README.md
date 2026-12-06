@@ -278,6 +278,7 @@ so a step, a third and an octave are counted in that tuning's keys
 | [`nineteen-steps.gen`](nineteen-steps.gen) | **Phrases in a mode.** Nineteen equal steps to the octave and a mode of seven of them: `xform::follow` moves a figure through a progression counted in mode steps, `xform::run` leads into its notes, and after sixteen beats `xform::bassline` answers a period down. |
 | [`nineteen-cloud.gen`](nineteen-cloud.gen) | **Variation in a mode.** One phrase four ways, a section each: dry, with `xform::vary`'s ornaments and leaps, with `xform::cloud`'s copies, and with both; every added note is one of the mode's. |
 | [`nineteen-counterpoint.gen`](nineteen-counterpoint.gen) | **Counterpoint in a mode.** One phrase alone, then with `xform::harmonize` a fifth above it, then with `xform::counterpoint` choosing a voice from intervals counted in 19-EDO keys, moving against the line where the first moved with it. |
+| [`nineteen-ladders.gen`](nineteen-ladders.gen) | **Ladders in a mode.** A `gen::lsystem` turtle climbs the mode's members, a `gen::ca` lays rule 90 across them, and then both play: each generator's ladder starts at its first note and steps a member at a time. |
 
 ## Voicing
 
@@ -363,7 +364,7 @@ and a knob bound into the master effect.
 nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
 `follow`, `run` and `bassline`; nineteen-cloud `mode` on `vary` and
 `cloud`; nineteen-counterpoint on `harmonize` and `counterpoint` with its
-`intervals`.
+`intervals`; nineteen-ladders on `lsystem` and `ca`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),

@@ -744,6 +744,11 @@ semitones it measures in the tuning's sounding pitch:
   choice, and the parallel rule's. The voice lands on a member of the
   mode, and motion and leaps are scored in semitones.
 
+`gen::ca` and `gen::lsystem` take a mode too, for their ladder: cell 0 and
+the turtle's start are the member nearest the first of `notes`, and each
+cell to the right, or each `+` and `-`, is the next member up or down. The
+rest of `notes` is not used, and a step off the keyboard is silent.
+
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on
 whatever that channel is tuned to. Above, C4 and G5 are keys 60 and 79 of

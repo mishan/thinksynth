@@ -57,9 +57,10 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 enum { P_RULE, P_WIDTH, P_SCATTER, P_TRIGGER, P_NOTES, P_PERIOD,
-       P_HOLD, P_VEL, P_COUNT };
+       P_HOLD, P_VEL, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -91,6 +92,8 @@ composer_init (thcComposerInfo *info)
         { "hold",    "time before note-off", THC_PARAM_FLOAT,
           0.01, 60, 0.2, NULL, "s" },
         { "vel",     "velocity", THC_PARAM_INT, 1, 127, 84, NULL, NULL },
+        { "mode",    "a degree scale the piece declares; its ladder starts "
+          "at the first note", THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -106,6 +109,7 @@ composer_init (thcComposerInfo *info)
 struct State {
     const thcParams *params;
     std::mt19937     rng;
+    thcMode          mode;
 
     int  pool[128];
     int  poolLen;
@@ -123,6 +127,7 @@ State::reparseNotes (void)
 {
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
     poolLen = 0;
     while (s && *s && poolLen < 128)
     {
@@ -141,6 +146,11 @@ State::degreeToMidi (int degree) const
 {
     if (poolLen == 0)
         return -1;
+
+    /* The mode's members from the one nearest the first note, as in
+       gen::lsystem. */
+    if (mode.period)
+        return mode.ladder(pool[0], degree);
 
     int idx = degree % poolLen;
     int oct = degree / poolLen;
@@ -188,7 +198,7 @@ composer_param_changed (void *state, int index)
 {
     State *st = static_cast<State *>(state);
 
-    if (index == paramIndex[P_NOTES])
+    if (index == paramIndex[P_NOTES] || index == paramIndex[P_MODE])
         st->reparseNotes();
 
     /* A new width or start is a new automaton; a new rule is the same

@@ -16749,6 +16749,37 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                  keysText(e.keys));
     }
 
+    /* The ladders: generators, so a chain of their own. */
+    struct Ladder { const char *tuning, *stage; std::vector<int> keys; };
+    const Ladder ladders[] = {
+        { kEdo19, "ca { mode = m; notes = \"C4\"; rule = 255; trigger = 1;"
+          " width = 9; period = 2 s; }",
+          { 60, 63, 66, 68, 71, 74, 77, 79, 82 } },
+        { "tuning t { scale = \"5/4 3/2 3/1\"; }; scale m degrees t \"0 2\";",
+          "lsystem { mode = m; notes = \"C4\"; axiom = \"-F+F+F+F\";"
+          " depth = 0; step = 0.4 s; }", { 59, 60, 62, 63 } },
+        /* From the member nearest G9, 125; the next is off the top. */
+        { kEdo19, "lsystem { mode = m; notes = \"G9\"; axiom = \"F+F\";"
+          " depth = 0; step = 1 s; }", { 125 } },
+        /* No mode: the whole pool, wrapping by twelve. */
+        { kEdo19, "lsystem { notes = \"C4 E4\"; axiom = \"-F+F+F+F\";"
+          " depth = 0; step = 0.4 s; }", { 52, 60, 64, 72 } },
+    };
+
+    for (const Ladder &l : ladders)
+    {
+        std::vector<int> keys;
+
+        for (const Heard &h : playBody(plugins, synth, l.stage,
+                 std::string(l.tuning) + "chain c { stage src gen::" +
+                 l.stage + "; sink { channel = 1; }; };", 1.5))
+            keys.push_back(h.note);
+
+        if (keys != l.keys)
+            fail(std::string("mode: ") + l.stage + " played " +
+                 keysText(keys) + ", wanted " + keysText(l.keys));
+    }
+
     /* The seeded ones: how many, and only keys the mode allows. */
     struct Drawn { const char *tuning, *note, *stage; std::vector<int> allowed;
                    size_t count; };

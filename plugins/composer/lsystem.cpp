@@ -64,13 +64,14 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcMode.h"
 
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
 #include "thMath.h"
 
 enum { P_AXIOM, P_RULES, P_DEPTH, P_NOTES, P_STEP, P_HOLD, P_VEL,
-       P_ACCENT, P_COUNT };
+       P_ACCENT, P_MODE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -96,6 +97,8 @@ composer_init (thcComposerInfo *info)
         { "vel",   "velocity", THC_PARAM_INT, 1, 127, 80, NULL, NULL },
         { "accent", "velocity each > adds and each < takes away",
           THC_PARAM_INT, 0, 64, 12, NULL, NULL },
+        { "mode",    "a degree scale the piece declares; its ladder starts "
+          "at the first note", THC_PARAM_MODE, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -110,6 +113,7 @@ composer_init (thcComposerInfo *info)
 
 struct State {
     const thcParams *params;
+    thcMode mode;
 
     int  pool[128];
     int  poolLen;
@@ -133,6 +137,7 @@ State::reparseNotes (void)
 {
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
+    mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
     poolLen = 0;
     while (s && *s && poolLen < 128)
     {
@@ -148,12 +153,17 @@ State::reparseNotes (void)
 
 /* Degree 0 is pool[0]; past either end the ladder wraps an octave up or
  * down, so `+++++' on a five-note scale lands an octave and a bit out
- * rather than pinning to the top. */
+ * rather than pinning to the top. Under a mode the ladder is the mode's
+ * members, counted from the one nearest pool[0] and silent off the
+ * keyboard: the rest of the pool has no place in it. */
 int
 State::degreeToMidi (int degree) const
 {
     if (poolLen == 0)
         return -1;
+
+    if (mode.period)
+        return mode.ladder(pool[0], degree);
 
     int idx = degree % poolLen;
     int oct = degree / poolLen;
@@ -347,13 +357,15 @@ composer_param_changed (void *state, int index)
 {
     State *st = static_cast<State *>(state);
 
-    if (index == paramIndex[P_NOTES])
+    if (index == paramIndex[P_NOTES] || index == paramIndex[P_MODE])
         st->reparseNotes();
 
     /* The derivation depends on all three; the interpretation also on
-       the pool. Re-deriving on any of them is cheap and always right. */
+       the pool and the mode. Re-deriving on any of them is cheap and
+       always right. */
     if (index == paramIndex[P_AXIOM] || index == paramIndex[P_RULES] ||
-        index == paramIndex[P_DEPTH] || index == paramIndex[P_NOTES])
+        index == paramIndex[P_DEPTH] || index == paramIndex[P_NOTES] ||
+        index == paramIndex[P_MODE])
     {
         st->derive();
         st->interpret();
