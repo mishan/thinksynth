@@ -29,6 +29,8 @@ author "Misha Nasledov";
 description "A comb-filter reverb for a channel, with a damped tail.";
 category "Effects";
 
+use "finish";
+
     @decay = 0.82;
     @decay.widget = 1;
     @decay.min = 0;
@@ -60,10 +62,6 @@ category "Effects";
     @diffuse.label = "Diffusion";
 
     @mix = 0.25;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -71,8 +69,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # Left: 29.7, 37.1, 41.1 and 43.7 milliseconds at size 1, as hertz.
@@ -118,16 +116,11 @@ node apl1 delay::allpass { in = apl0->out;       delay = @diffuse * @size * 0.34
 node apr0 delay::allpass { in = dampr->out_low;  delay = @diffuse * @size * 1.08;  gain = 0.7; };
 node apr1 delay::allpass { in = apr0->out;       delay = @diffuse * @size * 0.38;  gain = 0.7; };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = apl1->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = apr1->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = apl1->out;
+    wet1 = apr1->out;
 };
 
 io ionode;

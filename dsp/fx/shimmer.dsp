@@ -30,6 +30,8 @@ author "Misha Nasledov";
 description "A long reverb with a pitch shift in its feedback: the tail climbs an octave each time round.";
 category "Effects";
 
+use "finish";
+
     @predelay = 20 ms;
     @predelay.widget = 1;
     @predelay.min = 0;
@@ -89,10 +91,6 @@ category "Effects";
     @interval.label = "Interval (ratio)";
 
     @mix = 0.35;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -100,8 +98,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node pre delay::echo {
@@ -159,16 +157,11 @@ node highr filt::svf {
     res = 0;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = highl->out_low;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = highr->out_low;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = highl->out_low;
+    wet1 = highr->out_low;
 };
 
 io ionode;

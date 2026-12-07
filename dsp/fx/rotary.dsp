@@ -57,6 +57,8 @@ author "Misha Nasledov";
 description "A two-rotor rotating speaker with a spin-up: the Leslie.";
 category "Effects";
 
+use "finish";
+
     @speed = 0;
     @speed.widget = 1;
     @speed.min = 0;
@@ -120,10 +122,6 @@ category "Effects";
     @doppler.label = "Doppler";
 
     @mix = 0.8;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
     @drive = 0;
     @drive.widget = 1;
@@ -137,8 +135,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # The two rotors chasing the knob. Everything about the spin-up is in
@@ -166,27 +164,24 @@ node drumrate math::add {
 node satl dist::saturate { in = ionode->in0; factor = 1 + @drive; };
 node satr dist::saturate { in = ionode->in1; factor = 1 + @drive; };
 
-node drivel mixer::fade {
+node drive dryWet {
     in0 = ionode->in0;
-    in1 = satl->out / (1 + @drive);
-    fade = min(@drive, 1);
-};
-node driver mixer::fade {
-    in0 = ionode->in1;
-    in1 = satr->out / (1 + @drive);
-    fade = min(@drive, 1);
+    in1 = ionode->in1;
+    wet0 = satl->out / (1 + @drive);
+    wet1 = satr->out / (1 + @drive);
+    mix = min(@drive, 1);
 };
 
 # The crossover. One filter a side, and both of its outputs used: the
 # high goes round with the horn and the low with the drum.
 node splitl filt::svf {
-    in = drivel->out;
+    in = drive->out0;
     cutoff = @xover;
     res = 0;
 };
 
 node splitr filt::svf {
-    in = driver->out;
+    in = drive->out1;
     cutoff = @xover;
     res = 0;
 };
@@ -268,16 +263,11 @@ node drumampr mixer::mul {
     in1 = (1 - @trem * 0.5) + (1 - drumlfo->out) * @trem * 0.5;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = hornampl->out * 0.9 + drumampl->out * 0.9;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = hornampr->out * 0.9 + drumampr->out * 0.9;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = hornampl->out * 0.9 + drumampl->out * 0.9;
+    wet1 = hornampr->out * 0.9 + drumampr->out * 0.9;
 };
 
 io ionode;

@@ -28,6 +28,8 @@ author "Misha Nasledov";
 description "A stereo string-ensemble chorus: a slow and a fast LFO on bucket-brigade-dark delay lines.";
 category "Effects";
 
+use "finish";
+
     @rate = 0.6;
     @rate.widget = 1;
     @rate.min = 0.1;
@@ -59,10 +61,6 @@ category "Effects";
     @tone.label = "Tone (Hz)";
 
     @mix = 0.5;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -72,8 +70,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node slowl delay::chorus {
@@ -128,16 +126,11 @@ node darkr filt::svf {
     res = 0;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = darkl->out_low * 2;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = darkr->out_low * 2;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = darkl->out_low * 2;
+    wet1 = darkr->out_low * 2;
 };
 
 io ionode;

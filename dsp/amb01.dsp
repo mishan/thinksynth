@@ -3,26 +3,16 @@ author "Leif Ames";
 description "4 oscs in a stereo mix";
 category "Strings and pads";
 
+use "finish";
+
     @a = 0.7 ms;
-    @a.widget = 1;
-    @a.min = 0;
     @a.max = 2000ms;
-    @a.label = "Attack";
     @d = 50 ms;
-    @d.widget = 1;
     @d.min = 0;
     @d.max = 2000ms;
-    @d.label = "Decay";
     @s = 0.7;    # 1 = full, 0 = off
-    @s.widget = 1;
-    @s.min = 0;
-    @s.max = 1;
-    @s.label = "Sustain";
     @r = 100 ms;
-    @r.widget = 1;
-    @r.min = 0;
     @r.max = 5000ms;
-    @r.label = "Release";
 
     @centerdetune = -0.523;
     @centerdetune.widget = 1;
@@ -90,25 +80,11 @@ category "Strings and pads";
 
 node ionode {
     channels = 2;
-    out0 = lmixer->out;
-    out1 = rmixer->out;
-    play = env->play;
+    out0 = amp->out0;
+    out1 = amp->out1;
+    play = amp->play;
 
     amp = 0.5;            # Amplitude before filtering
-};
-
-node suscalc math::mul {
-    in0 = ionode->velocity;
-    in1 = @s;
-};
-
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = suscalc->out;
-    r = @r;
-    p = ionode->velocity;
-    trigger = ionode->trigger;
 };
 
 node fmap env::map {
@@ -198,14 +174,11 @@ node rfilt filt::ink2 {
     res = @res;
 };
 
-node lmixer mixer::mul {
+node amp stereoVca {
     in0 = lfilt->out;
-    in1 = env->out;
-};
-
-node rmixer mixer::mul {
-    in0 = rfilt->out;
-    in1 = env->out;
+    in1 = rfilt->out;
+    trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
 
 io ionode;

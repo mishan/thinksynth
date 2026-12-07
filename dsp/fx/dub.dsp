@@ -26,6 +26,8 @@ author "Misha Nasledov";
 description "A dub echo: repeats darkened, thinned and saturated on every lap, timed in beats, and a Runaway that lets the tail build.";
 category "Effects";
 
+use "finish";
+
     @beats = 0.75;
     @beats.widget = 1;
     @beats.min = 0.25;
@@ -81,10 +83,6 @@ category "Effects";
     @input.label = "Input";
 
     @mix = 0.35;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
     # The ring. Not a knob: the taps are clamped to it.
     @ring = 8000 ms;
@@ -96,8 +94,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 node tempo misc::tempo { };
@@ -158,16 +156,11 @@ node wowr delay::chorus {
     phase = 0.3;
 };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = wowl->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = wowr->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = wowl->out;
+    wet1 = wowr->out;
 };
 
 io ionode;

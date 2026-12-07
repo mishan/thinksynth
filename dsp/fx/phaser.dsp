@@ -36,6 +36,8 @@ author "Misha Nasledov";
 description "Six allpass stages swept by one LFO against the dry signal.";
 category "Effects";
 
+use "finish";
+
     @centre = 600;
     @centre.widget = 1;
     @centre.min = 100;
@@ -60,10 +62,6 @@ category "Effects";
     # needs the two signals to be the same size. Away from it the
     # notches fill in, which is a gentler effect and not a different one.
     @mix = 0.5;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -71,8 +69,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # Triangle: the notches should spend their time travelling rather than
@@ -118,16 +116,11 @@ node r3 filt::allpass { in = r2->out;     freq = sweepr->out; };
 node r4 filt::allpass { in = r3->out;     freq = sweepr->out; };
 node r5 filt::allpass { in = r4->out;     freq = sweepr->out; };
 
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = l5->out;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = r5->out;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = l5->out;
+    wet1 = r5->out;
 };
 
 io ionode;

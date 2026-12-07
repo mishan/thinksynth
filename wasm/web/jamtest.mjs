@@ -1106,7 +1106,7 @@ async function switchRaces (pages)
  * piece from the top on both pages, and a third page joining after it
  * catches up with village.gen, not airports.gen. All three tapes are
  * genwav's for it, and all three documents hold village.gen, its four
- * graphs and ts1.dsp's libraries, and nothing of airports.gen's -- which
+ * graphs and their libraries, and nothing of airports.gen's -- which
  * the tabs say too, and the node editor's menu, which lists no library.
  * Then, stopped, A switches to colony.gen and B's Play plays it. */
 async function switchTogether (pages, browser)
@@ -1124,8 +1124,8 @@ async function switchTogether (pages, browser)
     await switchTo(A, SWITCH_PIECE);
 
     const graphs = ['amb01.dsp', 'bdshaped.dsp', 'hat0.dsp', 'ts1.dsp'];
-    const files = [...graphs, 'templates/synth.dspt', 'templates/tsvoice.dspt',
-                   SWITCH_PIECE].sort();
+    const files = [...graphs, 'templates/finish.dspt', 'templates/synth.dspt',
+                   'templates/tsvoice.dspt', SWITCH_PIECE].sort();
     const village = [files, files, graphs];
 
     for (const { label, page } of pages)
@@ -1229,8 +1229,9 @@ async function switchTogether (pages, browser)
        here is B's. */
     await switchTo(A, PAINT_PIECE);
 
-    const colonyFiles = ['amb01.dsp', 'colony.gen', 'templates/synth.dspt',
-                         'templates/tsvoice.dspt', 'ts1.dsp'];
+    const colonyFiles = ['amb01.dsp', 'colony.gen', 'templates/finish.dspt',
+                         'templates/synth.dspt', 'templates/tsvoice.dspt',
+                         'ts1.dsp'];
     const wrong = await shows(B.page, [colonyFiles, colonyFiles,
                                        ['amb01.dsp', 'ts1.dsp']]);
 
@@ -1574,9 +1575,9 @@ async function pasteTogether (pages)
     for (const { label, page } of pages)
     {
         const wrong = await shows(page, [
-            ['amb01.dsp', 'colony.gen', 'templates/synth.dspt',
-             'templates/tsvoice.dspt', 'ts1.dsp'],
-            ['amb01.dsp', 'colony.gen'],
+            ['amb01.dsp', 'colony.gen', 'templates/finish.dspt',
+             'templates/synth.dspt', 'templates/tsvoice.dspt', 'ts1.dsp'],
+            ['amb01.dsp', 'colony.gen', 'templates/finish.dspt'],
             ['amb01.dsp']]);
 
         if (wrong === null)
@@ -1596,8 +1597,10 @@ async function pasteTogether (pages)
     {
         const wrong = await shows(page, [
             ['amb01.dsp', 'colony.gen', 'fx/space.dsp', 'organ0.dsp',
-             'templates/synth.dspt', 'templates/tsvoice.dspt', 'ts1.dsp'],
-            ['amb01.dsp', 'colony.gen', 'fx/space.dsp', 'organ0.dsp'],
+             'templates/finish.dspt', 'templates/synth.dspt',
+             'templates/tsvoice.dspt', 'ts1.dsp'],
+            ['amb01.dsp', 'colony.gen', 'fx/space.dsp', 'organ0.dsp',
+             'templates/finish.dspt'],
             ['amb01.dsp', 'fx/space.dsp', 'organ0.dsp']]);
         const loaded = await page.waitForFunction(
             () => window.jam.instruments().some((i) => i.dsp === 'organ0.dsp'),
@@ -3182,7 +3185,8 @@ async function editTogether (pages)
 
     ok(`a value set on the canvas is in both peers' copy of ${file}`);
 
-    /* And it is the edit the desktop makes. */
+    /* And it is the edit the desktop makes, with the shipped libraries
+       the file uses. */
     const scratch = path.join(os.tmpdir(), 'jamtest-edit.dsp');
 
     fs.writeFileSync(scratch, before);
@@ -3190,7 +3194,8 @@ async function editTogether (pages)
     const want = execFileSync(
         path.join(nativeBuild, 'scripts', 'dspedit'),
         [scratch, 'set-value', where.name, arg, value],
-        { encoding: 'utf8' });
+        { encoding: 'utf8',
+          env: { ...process.env, THINK_DSP_PATH: path.join(top, 'dsp') } });
 
     if (mine === want)
         ok(`and it is what NodeEdit writes for ${where.name}.${arg} = ` +

@@ -39,6 +39,8 @@ author "Misha Nasledov";
 description "A drifting, band-limited polysynth: three unison oscillators spread in stereo, a second oscillator, a sub, and a 24 dB filter.";
 category "Leads and stabs";
 
+use "finish";
+
     @wave1 = 0;
     @wave1.widget = 1;
     @wave1.min = 0;
@@ -187,38 +189,28 @@ category "Leads and stabs";
     @fr.group = "Filter Envelope";
 
     @a = 5 ms;
-    @a.widget = 1;
-    @a.min = 0 ms;
     @a.max = 3000 ms;
-    @a.label = "Attack";
     @a.group = "Envelope";
 
     @d = 400 ms;
-    @d.widget = 1;
     @d.min = 0 ms;
     @d.max = 5000 ms;
-    @d.label = "Decay";
     @d.group = "Envelope";
 
     @s = 0.7;
-    @s.widget = 1;
     @s.min = 0.01;
-    @s.max = 1;
-    @s.label = "Sustain";
     @s.group = "Envelope";
 
     @r = 300 ms;
-    @r.widget = 1;
     @r.min = 70 ms;
     @r.max = 5000 ms;
-    @r.label = "Release";
     @r.group = "Envelope";
 
 node ionode {
     channels = 2;
-    out0 = vcal->out;
-    out1 = vcar->out;
-    play = env->play;
+    out0 = amp->out0;
+    out1 = amp->out1;
+    play = amp->play;
 };
 
 node pitch misc::midi2freq {
@@ -310,16 +302,11 @@ node lp2l filt::svf { in = lp1l->out_low; cutoff = cut->out; res = @res; };
 node lp1r filt::svf { in = mixr->out * 0.2; cutoff = cut->out; res = 0; };
 node lp2r filt::svf { in = lp1r->out_low; cutoff = cut->out; res = @res; };
 
-node env env::adsr {
-    a = @a;
-    d = @d;
-    s = @s * ionode->velocity;
-    r = @r;
-    p = ionode->velocity;
+node amp stereoVca {
+    in0 = lp2l->out_low;
+    in1 = lp2r->out_low;
     trigger = ionode->trigger;
+    velocity = ionode->velocity;
 };
-
-node vcal mixer::mul { in0 = lp2l->out_low; in1 = env->out; };
-node vcar mixer::mul { in0 = lp2r->out_low; in1 = env->out; };
 
 io ionode;

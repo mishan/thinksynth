@@ -93,8 +93,10 @@ int main (int argc, char **argv)
     string champion, why;
     size_t depth = 0;
 
-    params.population = 6;
-    params.tune = 3;
+    /* Five members, each edit tuned for one generation: enough to find a
+       filter on the way to the target, and quick under the sanitizers. */
+    params.population = 5;
+    params.tune = 1;
     params.kinds = "splice";
 
     /* Toward the graph with the filter. */
@@ -143,6 +145,10 @@ int main (int argc, char **argv)
         bool rescored = true;
 
         toward.heard = "the bare graph";
+        /* Nothing bred, so every member comes through with the distance
+           it was scored at, and every one is checked. */
+        toward.mutation = 0;
+        toward.crossover = 0;
         rescored = NodeBreed::generation(&synth, bare, flock, toward, 3,
                                          other, again, depthAgain, why);
 
@@ -302,6 +308,8 @@ int main (int argc, char **argv)
         };
         p.population = 6;
         p.kinds = "";
+        /* These ears hear no constant, so tuning has nothing to find. */
+        p.tune = 0;
 
         NodeBreed::Flock flock;
         bool kept = true;

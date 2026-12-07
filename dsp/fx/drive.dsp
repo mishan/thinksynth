@@ -66,6 +66,8 @@ author "Misha Nasledov";
 description "A gated power-curve saturation whose dirt follows how hard the channel is played.";
 category "Effects";
 
+use "finish";
+
     @drive = 0.3;
     @drive.widget = 1;
     @drive.min = 0;
@@ -109,10 +111,6 @@ category "Effects";
     @level.label = "Level";
 
     @mix = 1;
-    @mix.widget = 1;
-    @mix.min = 0;
-    @mix.max = 1;
-    @mix.label = "Mix";
 
 node ionode {
     channels = 2;
@@ -120,8 +118,8 @@ node ionode {
     in0 = 0;
     in1 = 0;
 
-    out0 = mixl->out;
-    out1 = mixr->out;
+    out0 = mix->out0;
+    out1 = mix->out1;
 };
 
 # How hard the channel is being played, in one number, from both sides.
@@ -170,16 +168,11 @@ node toner filt::svf {
 # every sample toward full scale hands back something close to a square
 # wave, and at `Drive' past about 4 the wet signal is louder than
 # anything that went in.
-node mixl mixer::fade {
+node mix dryWet {
     in0 = ionode->in0;
-    in1 = tonel->out_low * @level;
-    fade = @mix;
-};
-
-node mixr mixer::fade {
-    in0 = ionode->in1;
-    in1 = toner->out_low * @level;
-    fade = @mix;
+    in1 = ionode->in1;
+    wet0 = tonel->out_low * @level;
+    wet1 = toner->out_low * @level;
 };
 
 io ionode;

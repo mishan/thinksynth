@@ -257,8 +257,13 @@ think_harness(dspcompile HID EXTRA "${PROJECT_SOURCE_DIR}/game/thgMarbles.cpp"
 target_include_directories(dspcompile PRIVATE "${PROJECT_SOURCE_DIR}/game")
 
 # Compiled voices against the engine's, to the bit: each patch compiled at
-# build time by dspcompile, whose plugins it loads to read the graph.
+# build time by dspcompile, whose plugins it loads to read the graph, and
+# the source tree's template libraries the patch's `use' lines name.
 set(THINK_COMPILED "${CMAKE_CURRENT_BINARY_DIR}/compiled")
+file(GLOB THINK_COMPILE_LIBRARIES CONFIGURE_DEPENDS
+     "${PROJECT_SOURCE_DIR}/dsp/templates/*.dspt")
+set(THINK_COMPILE ${CMAKE_COMMAND} -E env
+    "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp" $<TARGET_FILE:dspcompile>)
 foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
               "Amp;${PROJECT_SOURCE_DIR}/dsp/fx/amp.dsp"
               "Filter;${PROJECT_SOURCE_DIR}/dsp/fx/filter.dsp"
@@ -301,9 +306,9 @@ foreach(voice "Dxbell;${PROJECT_SOURCE_DIR}/dsp/dxbell.dsp;-c;box,marbles,life"
   add_custom_command(
       OUTPUT "${THINK_COMPILED}/thv${vname}.h"
       COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_COMPILED}"
-      COMMAND dspcompile -p "${PROJECT_BINARY_DIR}/plugins/" -r 32000 ${vflags}
+      COMMAND ${THINK_COMPILE} -p "${PROJECT_BINARY_DIR}/plugins/" -r 32000 ${vflags}
               "${vfile}" ${vname} > "${THINK_COMPILED}/thv${vname}.h"
-      DEPENDS dspcompile plugins "${vfile}"
+      DEPENDS dspcompile plugins "${vfile}" ${THINK_COMPILE_LIBRARIES}
       VERBATIM)
   list(APPEND THINK_COMPILED_VOICES "${THINK_COMPILED}/thv${vname}.h")
 endforeach()
@@ -328,9 +333,10 @@ if(NOT THINK_FAST_MATH)
     add_custom_command(
         OUTPUT "${THINK_ENGINE}/thv${uname}.h"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${THINK_ENGINE}"
-        COMMAND dspcompile --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
+        COMMAND ${THINK_COMPILE} --engine -p "${PROJECT_BINARY_DIR}/plugins/" -r 1152000
                 "${PROJECT_SOURCE_DIR}/${ufile}" ${uname} > "${THINK_ENGINE}/thv${uname}.h"
         DEPENDS dspcompile plugins "${PROJECT_SOURCE_DIR}/${ufile}"
+                ${THINK_COMPILE_LIBRARIES}
         VERBATIM)
     list(APPEND THINK_ENGINE_HEADERS "${THINK_ENGINE}/thv${uname}.h")
     string(APPEND THINK_ENGINE_INCLUDES "#include \"thv${uname}.h\"\n")
@@ -1459,6 +1465,9 @@ add_test(NAME lifecheck COMMAND lifecheck)
 add_test(NAME compilecheck
          COMMAND compilecheck -p "${PROJECT_BINARY_DIR}/plugins/"
                  "${PROJECT_SOURCE_DIR}/dsp")
+# THINK_DSP_PATH for the libraries the shipped effects use.
+set_tests_properties(compilecheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 add_test(NAME exprcheck
          COMMAND exprcheck -p "${PROJECT_BINARY_DIR}/plugins/")
 set_tests_properties(exprcheck PROPERTIES
@@ -1534,6 +1543,8 @@ add_test(NAME fxcheck
                  "${PROJECT_SOURCE_DIR}/dsp/fx/sieve.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/fx/shift.dsp"
                  "${PROJECT_SOURCE_DIR}/dsp/fx/morph.dsp")
+set_tests_properties(fxcheck PROPERTIES
+                     ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 
 if(THINK_GUI)
   # Needs no corpus and no display -- it draws to an image surface.
@@ -1624,6 +1635,8 @@ if(NOT THINK_FAST_MATH)
                    -v "${PROJECT_SOURCE_DIR}/video/" -d "${PROJECT_SOURCE_DIR}/dsp/"
                    -c "${CMAKE_CURRENT_SOURCE_DIR}/compiled/"
                    -g "${THINK_RANDOM}/")
+  set_tests_properties(compiledcheck PROPERTIES
+                       ENVIRONMENT "THINK_DSP_PATH=${PROJECT_SOURCE_DIR}/dsp")
 endif()
 add_test(NAME notebendcheck
          COMMAND notebendcheck -p "${PROJECT_BINARY_DIR}/plugins/")
