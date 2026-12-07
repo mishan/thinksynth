@@ -15605,6 +15605,27 @@ checkDrawnControls (const std::map<std::string, thcPlugin *> &plugins,
     if (!acc->plugin->capture(acc->state, pattern).empty())
         fail("accent kept a drawn pattern over a param change");
 
+    /* A click on a long pattern marks its step and keeps the rest: 300
+       steps across 100 wide, so x = 1 is step 3. */
+    {
+        std::string want(300, '.');
+
+        want[299] = 'x';
+        acc->params.setString(pattern, want);
+        want[3] = 'x';
+        gesture(acc, THC_IN_PRESS, 1, 50, 1);
+        gesture(acc, THC_IN_RELEASE, 1, 50, 1);
+
+        const std::string got = acc->plugin->capture(acc->state, pattern);
+
+        if (got != want)
+            fail("a click on a 300-step accent pattern captured " +
+                 std::to_string(got.size()) + " steps, not the 300 with "
+                 "step 3 marked");
+
+        acc->params.setString(pattern, "");
+    }
+
     ring->plugin->paramChanged(ring->state, fills);
     ring->plugin->paramChanged(ring->state, rotate);
 
