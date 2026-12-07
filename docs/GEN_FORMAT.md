@@ -779,6 +779,20 @@ phrase theme in major19 from C4 rise;
 phrase answer in major19 from "F#4" rise;
 ```
 
+Each degree or rest occupies one slot. In a motif or inline phrase,
+`_` extends the preceding attack by one slot. For example, `0 0 _ .`
+has two attacks on the root, lasting one and two slots, followed by a
+slot of silence. Consecutive ties extend the same attack. A tie at the
+start of a term or after a rest is an error. Leading and trailing rests
+count toward the phrase length, including in an all-rest phrase.
+The modifiers move whole notes: `retrograde "0 _ 2 ."` is `. 2 0 _`,
+the held note keeping its length and the trailing rest leading, and
+`invert` and `shift` keep every attack's slot and length.
+
+The loader resolves tied phrases to timed notes. Playback support for
+these phrases is pending. Existing note-set parameters such as Euclid's
+`notes` accept tie-free phrases and give a load error for a tied phrase.
+
 Write `phrase answer in major19 from G5 invert rise;` to reverse the
 direction of each degree offset around G5. For example, `2` plays two
 selected degrees below G5 and `-1` plays one above. Rests keep their

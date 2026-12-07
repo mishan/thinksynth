@@ -919,7 +919,8 @@ isPhraseWord (const std::string &word)
 }
 
 bool
-thcGenLoader::readDegreePattern (const Token &list, DegreePattern &steps)
+thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
+                                 DegreePattern &steps)
 {
     std::istringstream words(list.text);
     std::string word;
@@ -928,7 +929,24 @@ thcGenLoader::readDegreePattern (const Token &list, DegreePattern &steps)
     {
         if (word == ".")
         {
-            steps.push_back(std::nullopt);
+            ++steps.slots;
+            continue;
+        }
+
+        if (word == "_")
+        {
+            if (steps.notes.empty() ||
+                steps.notes.back().start + steps.notes.back().length !=
+                steps.slots)
+            {
+                error(list.line, context + " slot " +
+                      std::to_string(steps.slots + 1) + ": tie needs a "
+                      "preceding note in this term; use '.' for silence");
+                return false;
+            }
+
+            ++steps.notes.back().length;
+            ++steps.slots;
             continue;
         }
 
@@ -943,10 +961,10 @@ thcGenLoader::readDegreePattern (const Token &list, DegreePattern &steps)
             return false;
         }
 
-        steps.push_back(degree);
+        steps.notes.push_back({degree, steps.slots++, 1});
     }
 
-    if (steps.empty())
+    if (steps.slots == 0)
     {
         error(list.line, "expected at least one degree or rest");
         return false;
@@ -989,7 +1007,8 @@ thcGenLoader::parseMotif (void)
 
     DegreePattern steps;
 
-    if (!readDegreePattern(list, steps) || !expectPunct(';'))
+    if (!readDegreePattern(list, "motif '" + name.text + "' term 1",
+                           steps) || !expectPunct(';'))
         return false;
 
     motifs_.emplace(name.text, std::move(steps));
@@ -997,15 +1016,23 @@ thcGenLoader::parseMotif (void)
     return true;
 }
 
+const thcGenLoader::ResolvedPhrase *
+thcGenLoader::resolvedPhrase (const std::string &name) const
+{
+    auto it = phrases_.find(name);
+    return it == phrases_.end() ? nullptr : &it->second;
+}
+
 /* `phrase theme in major19 from C4 "0 2 4 7 . 4 2 -1";'
  *
  * A melody counted in a degree scale's members: 0 is the anchor, which
- * has to be one, 1 the next member up, -1 the one below, and a `.' a
- * rest, written in quotes or as a motif's name. It resolves here, once,
- * to the keys and rests a quoted note list would, so a stage given one
- * by name never knows it was a phrase; all it carries past this point is
- * its mode's tuning, which a chain that plays it is held to as it is by
- * a mode.
+ * has to be one, 1 the next member up, -1 the one below, a `.' a rest
+ * and a `_' one more slot of the attack before it, written in quotes or
+ * as a motif's name. It resolves here, once, to spans of keys over
+ * slots. One without ties is a note list in scales_ as well, the keys
+ * and rests a quoted list would give, so a stage given one by name never
+ * knows it was a phrase; all it carries past this point is its mode's
+ * tuning, which a chain that plays it is held to as it is by a mode.
  */
 bool
 thcGenLoader::parsePhrase (void)
@@ -1013,7 +1040,7 @@ thcGenLoader::parsePhrase (void)
     const Token name = take();
 
     if (name.kind != Token::WORD || scales_.count(name.text) ||
-        modes_.count(name.text))
+        phrases_.count(name.text) || modes_.count(name.text))
     {
         error(name.line, "phrase wants a fresh name");
         return false;
@@ -1049,11 +1076,16 @@ thcGenLoader::parsePhrase (void)
     const int origin = (int)(std::lower_bound(members.begin(),
                                               members.end(), note[0]) -
                              members.begin());
-    std::vector<int> keys;
+    ResolvedPhrase phrase;
 
-    for (;;)
+    phrase.tuning = mode->second.tuning;
+
+    for (size_t term = 1; ; ++term)
     {
-        if (!appendPhraseTerm(members, origin, keys))
+        const std::string context = "phrase '" + name.text + "' term " +
+                                    std::to_string(term);
+
+        if (!appendPhraseTerm(members, origin, context, phrase))
             return false;
 
         if (peek().kind != Token::WORD || peek().text != "then")
@@ -1062,13 +1094,25 @@ thcGenLoader::parsePhrase (void)
         take();
     }
 
-    scales_[name.text] = keys;
-    phrases_[name.text] = mode->second.tuning;
+    if (!expectPunct(';'))
+        return false;
 
-    return expectPunct(';');
+    if (!phrase.hasTies)
+    {
+        std::vector<int> keys(phrase.slots, -1);
+
+        for (const auto &note : phrase.notes)
+            keys[note.start] = note.key;
+
+        scales_[name.text] = std::move(keys);
+    }
+
+    phrases_.emplace(name.text, std::move(phrase));
+
+    return true;
 }
 
-/* One term of a phrase, its keys and rests added to `keys': a quoted
+/* One term of a phrase, its spans and slots added to `phrase': a quoted
  * list or a motif's name, after any of `invert', which turns each
  * degree's sign over, `retrograde', which reads the term last to first,
  * and `shift N', which moves this term's anchor N members. An invert or
@@ -1076,7 +1120,8 @@ thcGenLoader::parsePhrase (void)
  */
 bool
 thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
-                                std::vector<int> &keys)
+                                const std::string &context,
+                                ResolvedPhrase &phrase)
 {
     Token list = take();
     bool invert = false, retrograde = false;
@@ -1127,7 +1172,7 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
 
     if (list.kind == Token::STRING)
     {
-        if (!readDegreePattern(list, literal))
+        if (!readDegreePattern(list, context, literal))
             return false;
     }
     else
@@ -1144,19 +1189,14 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         steps = &motif->second;
     }
 
-    const size_t first = keys.size();
+    const size_t first = phrase.notes.size();
 
-    for (const auto &degree : *steps)
+    for (const auto &note : steps->notes)
     {
-        if (!degree)
-        {
-            keys.push_back(-1);
-            continue;
-        }
-
         /* Widened first, so that turning over the most negative int
            cannot overflow. */
-        const long long offset = invert ? -(long long)*degree : *degree;
+        const long long offset = invert ? -(long long)note.degree :
+                                          note.degree;
 
         if (offset < -origin || offset >= (int)members.size() - origin)
         {
@@ -1165,11 +1205,20 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
             return false;
         }
 
-        keys.push_back(members[origin + offset]);
+        const size_t start = retrograde ?
+            steps->slots - note.start - note.length : note.start;
+
+        phrase.notes.push_back({members[origin + offset],
+                                phrase.slots + start, note.length});
+
+        if (note.length > 1)
+            phrase.hasTies = true;
     }
 
     if (retrograde)
-        std::reverse(keys.begin() + first, keys.end());
+        std::reverse(phrase.notes.begin() + first, phrase.notes.end());
+
+    phrase.slots += steps->slots;
 
     return true;
 }
@@ -4487,6 +4536,19 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
             return false;
         }
 
+        if (const auto *phrase = resolvedPhrase(ref.text))
+        {
+            if (phrase->hasTies)
+            {
+                error(ref.line, "phrase '" + ref.text + "' has ties; play "
+                      "it with gen::phrase");
+                return false;
+            }
+
+            if (!requireChainTuning(chainIndex, phrase->tuning, ref.line))
+                return false;
+        }
+
         std::map<std::string, std::vector<int> >::const_iterator s =
             scales_.find(ref.text);
 
@@ -4496,12 +4558,6 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
                   "' has been declared");
             return false;
         }
-
-        auto phrase = phrases_.find(ref.text);
-
-        if (phrase != phrases_.end() &&
-            !requireChainTuning(chainIndex, phrase->second, ref.line))
-            return false;
 
         stage->params.setString(idx, noteListToString(s->second));
 

@@ -17148,6 +17148,54 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             fail("mode: a source edit lost the degree declarations");
     }
 
+    /* Spans: a tie lengthens the attack before it, and retrograde,
+       invert, shift and then move whole spans, a rest-only term included. */
+    {
+        struct Spans { const char *phrase; size_t slots;
+                       std::vector<thcGenLoader::NoteSpan> notes; };
+        const Spans spans[] = {
+            { "knock", 8, { { 60, 0, 1 }, { 60, 1, 2 }, { 66, 4, 2 },
+                            { 71, 6, 1 } } },
+            { "\". . .\"", 3, {} },
+            { "\". 0 _ _\"", 4, { { 60, 1, 3 } } },
+            { "retrograde short", 4, { { 66, 1, 1 }, { 60, 2, 2 } } },
+            { "invert short", 4, { { 60, 0, 2 }, { 55, 2, 1 } } },
+            { "\"0 _\" then shift 1 retrograde invert short", 6,
+              { { 60, 0, 2 }, { 58, 3, 1 }, { 63, 4, 2 } } },
+            { "retrograde invert \"0 _ 2 .\"", 4,
+              { { 55, 1, 1 }, { 60, 2, 2 } } },
+            { "short then retrograde short", 8,
+              { { 60, 0, 2 }, { 66, 2, 1 }, { 66, 5, 1 }, { 60, 6, 2 } } },
+            { "retrograde short then short", 8,
+              { { 66, 1, 1 }, { 60, 2, 2 }, { 60, 4, 2 }, { 66, 6, 1 } } },
+            { "short then retrograde \". . .\" then short", 11,
+              { { 60, 0, 2 }, { 66, 2, 1 }, { 60, 7, 2 }, { 66, 9, 1 } } },
+        };
+
+        for (const Spans &sp : spans)
+        {
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+            const std::string piece = std::string(kEdo19) +
+                "motif knock \"0 0 _ . 2 _ 4 .\"; motif short \"0 _ 2 .\";"
+                " phrase p in m from C4 " + sp.phrase + ";";
+            const thcGenLoader::ResolvedPhrase *got =
+                loader.loadText(piece, "spans.gen", &sched) ?
+                loader.resolvedPhrase("p") : nullptr;
+            bool same = got && got->slots == sp.slots &&
+                        got->notes.size() == sp.notes.size() &&
+                        got->hasTies == !sp.notes.empty();
+
+            for (size_t i = 0; same && i < sp.notes.size(); i++)
+                same = got->notes[i].key == sp.notes[i].key &&
+                       got->notes[i].start == sp.notes[i].start &&
+                       got->notes[i].length == sp.notes[i].length;
+
+            if (!same)
+                fail(std::string("phrase spans of ") + sp.phrase);
+        }
+    }
+
     /* Phrases: offsets counted in members from an anchor, a rest holding
        its step. 19-EDO's members run 1 3 ... 58 60 63 66 68 ... 123 125;
        in the tritave every key is one. */
@@ -17278,6 +17326,16 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     const std::string edo(kEdo19);
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "tie-first", edo + "phrase p in m from C4 \"_\";",
+          "phrase 'p' term 1 slot 1" },
+        { "tie-after-rest", "motif knock \"0 . _\";",
+          "motif 'knock' term 1 slot 3" },
+        { "tie-across-join", edo + "phrase p in m from C4 \"0\" then \"_ 2\";",
+          "phrase 'p' term 2 slot 1" },
+        { "tie-in-noteset", edo + "phrase p in m from C4 \"0 _\";"
+          "chain c { stage s gen::euclid { notes = p; };"
+          " sink { channel = 1; }; };",
+          "phrase 'p' has ties; play it with gen::phrase" },
         { "motif-named-invert", "motif invert \"0\";", "named 'invert'" },
         { "motif-named-retrograde", "motif retrograde \"0\";",
           "named 'retrograde'" },
