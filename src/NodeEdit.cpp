@@ -956,13 +956,39 @@ static string joinLines (const vector<string> &lines, bool endsWithNewline)
  * reading, is refused and changes nothing.
  */
 
+/* thLexString, kept for the last few texts: an edit lexes the one text
+   several times over, to find its templates and its uses and to check it,
+   and the tokens are the text's alone. */
+static bool lexKept (const string &source, vector<thLexToken> &t)
+{
+    struct Kept { string text; bool ok; vector<thLexToken> tokens; };
+    thread_local Kept kept[4];
+    thread_local size_t next = 0;
+
+    for (const Kept &k : kept)
+        if (!k.tokens.empty() && k.text == source)
+        {
+            t = k.tokens;
+            return k.ok;
+        }
+
+    const bool ok = thLexString(source, t);
+    Kept &k = kept[next++ % 4];
+
+    k.text = source;
+    k.ok = ok;
+    k.tokens = t;
+
+    return ok;
+}
+
 /* True if `source' reads, templates written out and the grammar's; else
    what it said first. */
 static bool reads (const string &source, string &why)
 {
     vector<thLexToken> t;
 
-    if (!thLexString(source, t))
+    if (!lexKept(source, t))
         return false;
 
     string said;
@@ -983,7 +1009,7 @@ static vector<pair<size_t, size_t> > templateSpans (const string &source,
     vector<pair<size_t, size_t> > spans;
     vector<thLexToken> t;
 
-    if (source.find("template") == string::npos || !thLexString(source, t))
+    if (source.find("template") == string::npos || !lexKept(source, t))
         return spans;
 
     int depth = 0;
@@ -1039,7 +1065,7 @@ static vector<pair<size_t, size_t> > useSpans (const string &source)
     vector<pair<size_t, size_t> > spans;
     vector<thLexToken> t;
 
-    if (source.find("use") == string::npos || !thLexString(source, t))
+    if (source.find("use") == string::npos || !lexKept(source, t))
         return spans;
 
     int depth = 0;
@@ -1083,7 +1109,7 @@ static vector<string> libraryBlocks (const string &source)
     vector<string> out, names;
     string unread;
 
-    if (source.find("use") == string::npos || !thLexString(source, t))
+    if (source.find("use") == string::npos || !lexKept(source, t))
         return out;
     thTemplateUsesAll(t, names, unread);
     for (const string &name : names)
@@ -1582,7 +1608,7 @@ static bool unreadable (const string &source, string &why)
                (line[c + 3] == ' ' || line[c + 3] == '\t' || line[c + 3] == '"');
     }
 
-    if (thLexString(source, t))
+    if (lexKept(source, t))
     {
         templateSpans(source, &open);
 
