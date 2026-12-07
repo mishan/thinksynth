@@ -1118,6 +1118,8 @@ thcGenLoader::parsePhrase (void)
  * and `shift N', which moves this term's anchor N members. An invert or
  * a retrograde given twice cancels.
  */
+static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
+
 bool
 thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
                                 const std::string &context,
@@ -1187,6 +1189,16 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         }
 
         steps = &motif->second;
+    }
+
+    /* A tie-free phrase becomes a list of keys allocated whole, and
+       size_t is 32 bits in the browser build; a limit far past any tune
+       keeps the sum of a term repeated with `then' from wrapping. */
+    if (steps->slots > MAX_PHRASE_SLOTS - phrase.slots)
+    {
+        error(list.line, context + " makes the phrase longer than " +
+              std::to_string(MAX_PHRASE_SLOTS) + " slots");
+        return false;
     }
 
     const size_t first = phrase.notes.size();

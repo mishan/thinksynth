@@ -17490,8 +17490,17 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         " stage w gen::swap { instruments = \"keys,other\"; };"
         " sink { instrument = keys; }; };";
     const std::string edo(kEdo19);
+    std::string rests, longPhrase = "phrase p in m from C4 r";
+    for (int i = 0; i < 1024; i++)
+    {
+        rests += ". ";
+        longPhrase += " then r";
+    }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "phrase-too-long",
+          edo + "motif r \"" + rests + "\";" + longPhrase + ";",
+          "phrase 'p' term 1025 makes the phrase longer than 1048576 slots" },
         { "tie-first", edo + "phrase p in m from C4 \"_\";",
           "phrase 'p' term 1 slot 1" },
         { "tie-after-rest", "motif knock \"0 . _\";",
