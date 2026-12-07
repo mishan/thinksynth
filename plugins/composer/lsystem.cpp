@@ -115,7 +115,7 @@ struct State {
     const thcParams *params;
     thcMode mode;
 
-    int  pool[128];
+    std::vector<int> pool;
     int  poolLen;
 
     std::string derived;
@@ -138,17 +138,19 @@ State::reparseNotes (void)
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
     mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
-    poolLen = 0;
-    while (s && *s && poolLen < 128)
+    pool.clear();
+    while (s && *s)
     {
         int n = atoi(s);
 
         if (n >= 0 && n <= 127)
-            pool[poolLen++] = n;
+            pool.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
+
+    poolLen = (int)pool.size();
 }
 
 /* Degree 0 is pool[0]; past either end the ladder wraps an octave up or

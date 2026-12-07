@@ -116,7 +116,7 @@ struct State {
     const thcParams *params;
     std::mt19937     rng;
 
-    int  pool[128];
+    std::vector<int> pool;
     int  poolLen;
 
     std::vector<Genome> pop;
@@ -139,17 +139,19 @@ State::reparseNotes (void)
 {
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
-    poolLen = 0;
-    while (s && *s && poolLen < 128)
+    pool.clear();
+    while (s && *s)
     {
         int n = atoi(s);
 
         if (n >= 0 && n <= 127)
-            pool[poolLen++] = n;
+            pool.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
+
+    poolLen = (int)pool.size();
 }
 
 int

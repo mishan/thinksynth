@@ -9510,7 +9510,8 @@ checkPhrasing (const std::map<std::string, thcPlugin *> &plugins,
     {
         const char *need[] = { "lsystem", "euclid", "form", "swing", "echo",
                                "chance", "ratchet", "level", "humanize",
-                               "eno_line", NULL };
+                               "eno_line", "quantize", "vary", "evolve",
+                               NULL };
 
         for (int i = 0; need[i] != NULL; i++)
             if (plugins.find(need[i]) == plugins.end())
@@ -9601,6 +9602,83 @@ checkPhrasing (const std::map<std::string, thcPlugin *> &plugins,
             !near(h[1].at, 2))
             fail("pool rest: `C4 . E4' should sound C4 at 0 and E4 at 2, "
                  "with the rest taking its turn between");
+    }
+
+    /* A note list plays to its end, however long; a phrase given by name
+       is a list like any other. The only D4 and E4 here are the 129th and
+       130th entries, so a stage that reads the whole list sounds one of
+       them. An `at' below zero is anywhere on the tape. */
+    {
+        std::string list;
+
+        for (int i = 0; i < 128; i++)
+            list += "C4 ";
+
+        list += "D4 E4";
+
+        const std::string src =
+            "  stage src gen::euclid { period = 1 s; hold = 0.5 s; ";
+        const std::string fast =
+            "  stage src gen::euclid { steps = 1; fills = 1;"
+            " period = 0.05 s; hold = 0.02 s; ";
+        const struct
+        {
+            const char *what;
+            std::string stages;
+            double      seconds, at;
+            int         note;
+        } rows[] = {
+            { "euclid notes, 129th",
+              fast + "notes = \"" + list + "\"; };\n", 6.5, 6.4, 62 },
+            { "euclid notes, 130th",
+              fast + "notes = \"" + list + "\"; };\n", 6.5, 6.45, 64 },
+            { "euclid fill",
+              fast + "every = 1; fill = \"" + list + "\"; };\n",
+              6.5, 6.4, 62 },
+            { "lsystem notes",
+              "  stage src gen::lsystem { axiom = \"" +
+              std::string(128, '+') + "F\"; rules = \"\"; depth = 0;"
+              " notes = \"" + list + "\"; step = 1 s; hold = 0.5 s; };\n",
+              0.5, 0, 62 },
+            { "quantize scale",
+              src + "steps = 1; fills = 1; notes = \"D4\"; };\n"
+              "  stage q xform::quantize { scale = \"" + list + "\"; };\n",
+              0.5, 0, 62 },
+            { "vary scale",
+              src + "steps = 2; fills = 2; notes = \"C3 C4\"; };\n"
+              "  stage v xform::vary { scale = \"" + list + "\";"
+              " approach = 1; };\n",
+              1.5, 1, 52 },
+            { "eno_line notes",
+              "  stage src gen::eno_line { notes = \"" + list + "\";"
+              " period = 0.01 s; prob = 1; hold = 0.005 s; };\n",
+              10, -1, 62 },
+            { "evolve notes",
+              "  stage src gen::evolve { notes = \"" + list + "\";"
+              " mutate = 1; density = 1; smooth = 0; step = 0.02 s;"
+              " hold = 0.01 s; };\n",
+              30, -1, 62 },
+        };
+
+        for (const auto &row : rows)
+        {
+            const std::vector<Heard> h = playBody(plugins, synth, row.what,
+                "chain c {\n" + row.stages +
+                "  sink { channel = 1; };\n"
+                "};\n", row.seconds);
+            bool heard = false;
+
+            for (const Heard &n : h)
+                if (n.note == row.note && (row.at < 0 || near(n.at, row.at)))
+                    heard = true;
+
+            if (!heard)
+                fail(std::string(row.what) + ": a list of 130 notes never "
+                     "sounded " + std::to_string(row.note) +
+                     (row.at < 0 ? std::string()
+                                 : " at " + std::to_string(row.at) + " s") +
+                     "; " + std::to_string(h.size()) + " notes heard");
+        }
     }
 
     /* form: the pattern is bars, counted from zero, and a note in a

@@ -23,6 +23,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 #include "thcomposer.h"
 #include "thcMode.h"
@@ -58,7 +59,7 @@ struct State {
     /* The scale across every octave: pitch classes matter, octaves are
        the note's own business. pool holds the set as given; snapping
        works modulo 12 against it. */
-    int  pool[128];
+    std::vector<int> pool;
     int  poolLen;
 
     void reparse (void);
@@ -72,17 +73,19 @@ State::reparse (void)
 
     const char *s = params->get_string(params->ctx, paramIndex[P_SCALE]);
 
-    poolLen = 0;
-    while (s && *s && poolLen < 128)
+    pool.clear();
+    while (s && *s)
     {
         int n = atoi(s);
 
         if (n >= 0 && n <= 127)
-            pool[poolLen++] = n;
+            pool.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
+
+    poolLen = (int)pool.size();
 }
 
 /* Nearest member of the set in absolute pitch, searching every octave

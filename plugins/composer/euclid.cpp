@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <vector>
 
 #ifndef THC_NO_DRAW
 #include <cairo.h>
@@ -121,13 +122,13 @@ struct State {
     const thcParams *params;
     int              pos;       /* current step, for tick and for draw   */
     int              onsetNum;  /* which onset we are at, cycles the pool*/
-    int              pool[128];
+    std::vector<int> pool;
     int              poolLen;
 
     /* The fill pool and its own place in the queue, and which time round
        the ring this is -- counted from the first, so `every = 4' fills
        on cycles 3, 7, 11 and the first three bars are the riff. */
-    int              fill[128];
+    std::vector<int> fill;
     int              fillLen;
     int              fillNum;
     int              cycle;
@@ -153,22 +154,22 @@ struct State {
 
 /* One pool, from a resolved list of MIDI numbers. */
 static int
-parsePool (const char *s, int *out)
+parsePool (const char *s, std::vector<int> &out)
 {
-    int len = 0;
+    out.clear();
 
-    while (s && *s && len < 128)
+    while (s && *s)
     {
         int n = atoi(s);
 
         if ((n >= 0 && n <= 127) || n == -1)   /* -1 is a rest        */
-            out[len++] = n;
+            out.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
 
-    return len;
+    return (int)out.size();
 }
 
 void
