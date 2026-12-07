@@ -768,6 +768,28 @@ and its name is a scale's: no scale, degree scale or other phrase may
 share it. A chain that plays one is held to its mode's tuning, as a chain
 with a `mode` is.
 
+Declare a `motif` once to reuse its offsets and rests at several anchors
+or in different modes. A phrase can name any previously declared motif.
+Each use checks the keyboard range against that phrase's anchor and mode.
+A motif may not be named `invert` or `retrograde`.
+
+```
+motif rise "0 2 4 7 . 4 2 -1";
+phrase theme in major19 from C4 rise;
+phrase answer in major19 from "F#4" rise;
+```
+
+Write `phrase answer in major19 from G5 invert rise;` to reverse the
+direction of each degree offset around G5. For example, `2` plays two
+selected degrees below G5 and `-1` plays one above. Rests keep their
+positions. The loader checks the inverted pitches against the keyboard.
+
+Use `from C4 retrograde rise` to read a motif or a quoted list
+backward, including its rests. The anchor still names degree zero. For
+example, `0 2 . -1` becomes `-1 . 2 0`. Combine the modifiers with
+`retrograde invert rise` for an inverted line in reverse order. Either
+order gives the same line; applying either modifier twice cancels it.
+
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on
 whatever that channel is tuned to. Above, C4 and G5 are keys 60 and 79 of

@@ -17023,13 +17023,35 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     /* Phrases: offsets counted in members from an anchor, a rest holding
        its step. 19-EDO's members run 1 3 ... 58 60 63 66 68 ... 123 125;
        in the tritave every key is one. */
-    struct Phrase { const char *tuning, *phrase; std::vector<int> keys; };
+    struct Phrase
+    {
+        const char *tuning, *phrase;
+        std::vector<int> keys;
+        int restStep = 4;
+    };
     const Phrase phrases[] = {
         { kEdo19, "from C4 \"0 2 4 7 . 4 2 -1\"",
           { 60, 66, 71, 79, 71, 66, 58 } },
         { "tuning t { scale = \"9/8 5/4 4/3 3/2 5/3 2/1 3/1\"; };"
           " scale m degrees t \"0 1 2 3 4 5 6\";",
           "from C4 \"0 2 4 7 . 4 2 -1\"", { 60, 62, 64, 67, 64, 62, 59 } },
+        { kEdo19, "from \"F#4\" rise", { 66, 71, 77, 85, 77, 71, 63 } },
+        { kEdo19, "from G5 invert rise", { 79, 74, 68, 60, 68, 74, 82 } },
+        { "tuning t { scale = \"9/8 5/4 4/3 3/2 5/3 2/1 3/1\"; };"
+          " scale m degrees t \"0 1 2 3 4 5 6\";",
+          "from G4 invert rise", { 67, 65, 63, 60, 63, 65, 68 } },
+        { kEdo19, "from G5 invert invert rise",
+          { 79, 85, 90, 98, 90, 85, 77 } },
+        { kEdo19, "from C4 retrograde rise",
+          { 58, 66, 71, 79, 71, 66, 60 }, 3 },
+        { kEdo19, "from C4 retrograde retrograde rise",
+          { 60, 66, 71, 79, 71, 66, 58 } },
+        { kEdo19, "from G5 retrograde invert rise",
+          { 82, 74, 68, 60, 68, 74, 79 }, 3 },
+        { kEdo19, "from G5 invert retrograde rise",
+          { 82, 74, 68, 60, 68, 74, 79 }, 3 },
+        { kEdo19, "from C4 retrograde invert \"0 1 2\"",
+          { 55, 58, 60, 55, 58, 60, 55, 58 } },
         /* A short phrase cycles through the eight steps. */
         { kEdo19, "from \"F#4\" \"-3 0 3\"",
           { 58, 66, 74, 58, 66, 74, 58, 66 } },
@@ -17040,7 +17062,8 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     for (const Phrase &ph : phrases)
     {
         const std::vector<Heard> heard = playBody(plugins, synth, ph.phrase,
-            std::string(ph.tuning) + "phrase p in m " + ph.phrase + ";"
+            std::string(ph.tuning) + "motif rise \"0 2 4 7 . 4 2 -1\";"
+            " phrase p in m " + ph.phrase + ";"
             " chain c { stage s gen::euclid { notes = p; steps = 8;"
             " fills = 8; period = 0.125 s; }; sink { channel = 1; }; };",
             0.94);
@@ -17049,11 +17072,13 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         for (const Heard &h : heard)
             keys.push_back(h.note);
 
-        /* Where the fifth step is a rest, the sixth note's onset says the
-           rest held its step. */
-        if (strstr(ph.phrase, " . ") && keys.size() > 4 &&
-            !near(heard[4].at, 0.625))
-            keys.clear();
+        /* Seven notes fill eight steps, so the rest held its step where
+           every note after it is a step late. */
+        if (ph.keys.size() == 7)
+            for (size_t i = 0; i < heard.size(); i++)
+                if (!near(heard[i].at,
+                          0.125 * (i + ((int)i >= ph.restStep))))
+                    fail(std::string("phrase rest timing: ") + ph.phrase);
 
         if (keys != ph.keys)
             fail(std::string("phrase ") + ph.phrase + " played " +
@@ -17080,6 +17105,20 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     const std::string edo(kEdo19);
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "motif-named-invert", "motif invert \"0\";", "named 'invert'" },
+        { "motif-named-retrograde", "motif retrograde \"0\";",
+          "named 'retrograde'" },
+        { "motif-forward", edo + "phrase p in m from C4 later;"
+          " motif later \"0\";", "declared motif" },
+        { "motif-duplicate", "motif p \"0\"; motif p \"1\";",
+          "fresh motif name" },
+        { "motif-range", edo + "motif p \"24\"; phrase low in m from C4 p;"
+          " phrase high in m from G5 p;", "outside the keyboard" },
+        { "motif-malformed", "motif p \"0 2x\";", "invalid phrase degree" },
+        { "inverted-extreme", edo + "motif big \"-2147483648\";"
+          " phrase p in m from C4 invert big;", "outside the keyboard" },
+        { "inverted-missing", edo + "phrase p in m from C4 invert missing;",
+          "declared motif" },
         { "phrase-anchor", edo + "phrase p in m from D4 \"0\";",
           "an anchor, one note in m" },
         { "phrase-rest-anchor", edo + "phrase p in m from \".\" \"0\";",
