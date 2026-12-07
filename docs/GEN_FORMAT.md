@@ -825,7 +825,7 @@ phrase exchange in major19 from C4 call then retrograde call;
 
 This makes one ordered list of sixteen slots, including both rests and
 both occurrences of the note at the join. Terms may also be quoted degree
-lists. Euclid cycles through up to 128 slots and advances one slot per
+lists. Euclid cycles through every slot and advances one slot per
 onset, even when the phrase is longer than its ring.
 
 Use `shift N` to move one term's anchor by a signed integer number of
