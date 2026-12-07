@@ -266,6 +266,7 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     scales_.clear();
     phrases_.clear();
     modes_.clear();
+    motifs_.clear();
     chainTunings_.clear();
     presets_.clear();
     tunings_.clear();
@@ -654,6 +655,12 @@ thcGenLoader::parseStatement (thcScheduler *sched)
         return expectPunct(';');
     }
 
+    if (t.text == "motif")
+    {
+        take();
+        return parseMotif();
+    }
+
     if (t.text == "phrase")
     {
         take();
@@ -897,14 +904,108 @@ thcGenLoader::parseScale (void)
     return expectPunct(';');
 }
 
+/* The words a phrase term is read with, which no motif may be named. */
+static bool
+isPhraseWord (const std::string &word)
+{
+    static const char *const words[] = {
+        "then", "invert", "retrograde", "shift", NULL };
+
+    for (int i = 0; words[i] != NULL; i++)
+        if (word == words[i])
+            return true;
+
+    return false;
+}
+
+bool
+thcGenLoader::readDegreePattern (const Token &list, DegreePattern &steps)
+{
+    std::istringstream words(list.text);
+    std::string word;
+
+    while (words >> word)
+    {
+        if (word == ".")
+        {
+            steps.push_back(std::nullopt);
+            continue;
+        }
+
+        std::istringstream item(word);
+        int degree;
+
+        item.imbue(std::locale::classic());
+
+        if (!(item >> degree) || !item.eof())
+        {
+            error(list.line, "invalid phrase degree '" + word + "'");
+            return false;
+        }
+
+        steps.push_back(degree);
+    }
+
+    if (steps.empty())
+    {
+        error(list.line, "expected at least one degree or rest");
+        return false;
+    }
+
+    return true;
+}
+
+/* `motif rise "0 2 4 7 . 4 2 -1";'
+ *
+ * A phrase's degrees and rests with no mode or anchor yet, so that
+ * phrases in different modes and from different anchors can share them.
+ * Each phrase that names it checks its degrees against its own keyboard.
+ */
+bool
+thcGenLoader::parseMotif (void)
+{
+    const Token name = take();
+
+    if (name.kind == Token::WORD && isPhraseWord(name.text))
+    {
+        error(name.line, "motif cannot be named '" + name.text +
+              "', a word a phrase is read with");
+        return false;
+    }
+
+    if (name.kind != Token::WORD || motifs_.count(name.text))
+    {
+        error(name.line, "motif wants a fresh motif name");
+        return false;
+    }
+
+    const Token list = take();
+
+    if (list.kind != Token::STRING)
+    {
+        error(list.line, "motif wants a quoted list of degrees");
+        return false;
+    }
+
+    DegreePattern steps;
+
+    if (!readDegreePattern(list, steps) || !expectPunct(';'))
+        return false;
+
+    motifs_.emplace(name.text, std::move(steps));
+
+    return true;
+}
+
 /* `phrase theme in major19 from C4 "0 2 4 7 . 4 2 -1";'
  *
  * A melody counted in a degree scale's members: 0 is the anchor, which
  * has to be one, 1 the next member up, -1 the one below, and a `.' a
- * rest. It resolves here, once, to the keys and rests a quoted note
- * list would, so a stage given one by name never knows it was a phrase;
- * all it carries past this point is its mode's tuning, which a chain
- * that plays it is held to as it is by a mode.
+ * rest, written in quotes or as a motif's name. It resolves here, once,
+ * to the keys and rests a quoted note list would, so a stage given one
+ * by name never knows it was a phrase; all it carries past this point is
+ * its mode's tuning, which a chain that plays it is held to as it is by
+ * a mode.
  */
 bool
 thcGenLoader::parsePhrase (void)
@@ -945,60 +1046,132 @@ thcGenLoader::parsePhrase (void)
         return false;
     }
 
-    const Token list = take();
-
-    if (list.kind != Token::STRING)
-    {
-        error(list.line, "phrase wants a quoted list of degrees");
-        return false;
-    }
-
     const int origin = (int)(std::lower_bound(members.begin(),
                                               members.end(), note[0]) -
                              members.begin());
     std::vector<int> keys;
-    std::istringstream words(list.text);
-    std::string word;
 
-    while (words >> word)
+    for (;;)
     {
-        if (word == ".")
-        {
-            keys.push_back(-1);
-            continue;
-        }
-
-        std::istringstream item(word);
-        int degree;
-
-        item.imbue(std::locale::classic());
-
-        if (!(item >> degree) || !item.eof())
-        {
-            error(list.line, "invalid phrase degree '" + word + "'");
+        if (!appendPhraseTerm(members, origin, keys))
             return false;
-        }
 
-        if (degree < -origin || degree >= (int)members.size() - origin)
-        {
-            error(list.line, "phrase degree " + word + " is outside the "
-                  "keyboard");
-            return false;
-        }
+        if (peek().kind != Token::WORD || peek().text != "then")
+            break;
 
-        keys.push_back(members[origin + degree]);
-    }
-
-    if (keys.empty())
-    {
-        error(list.line, "phrase wants at least one degree or rest");
-        return false;
+        take();
     }
 
     scales_[name.text] = keys;
     phrases_[name.text] = mode->second.tuning;
 
     return expectPunct(';');
+}
+
+/* One term of a phrase, its keys and rests added to `keys': a quoted
+ * list or a motif's name, after any of `invert', which turns each
+ * degree's sign over, `retrograde', which reads the term last to first,
+ * and `shift N', which moves this term's anchor N members. An invert or
+ * a retrograde given twice cancels.
+ */
+bool
+thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
+                                std::vector<int> &keys)
+{
+    Token list = take();
+    bool invert = false, retrograde = false;
+
+    for (;; list = take())
+    {
+        if (list.kind != Token::WORD)
+            break;
+
+        if (list.text == "invert")
+            invert = !invert;
+        else if (list.text == "retrograde")
+            retrograde = !retrograde;
+        else if (list.text == "shift")
+        {
+            const bool sign = peek().kind == Token::PUNCT &&
+                              (peek().text == "+" || peek().text == "-");
+            const std::string prefix = sign ? take().text : "";
+            const Token number = take();
+            std::istringstream input(prefix + number.text);
+            int count;
+
+            input.imbue(std::locale::classic());
+
+            if (number.kind != Token::NUMBER || !(input >> count) ||
+                !input.eof())
+            {
+                error(number.line, "shift wants a signed integer degree "
+                      "count");
+                return false;
+            }
+
+            if (count < -origin || count >= (int)members.size() - origin)
+            {
+                error(number.line, "shift moves the phrase anchor outside "
+                      "the keyboard");
+                return false;
+            }
+
+            origin += count;
+        }
+        else
+            break;
+    }
+
+    DegreePattern literal;
+    const DegreePattern *steps = &literal;
+
+    if (list.kind == Token::STRING)
+    {
+        if (!readDegreePattern(list, literal))
+            return false;
+    }
+    else
+    {
+        auto motif = motifs_.find(list.text);
+
+        if (list.kind != Token::WORD || motif == motifs_.end())
+        {
+            error(list.line, "phrase wants a quoted list of degrees or a "
+                  "declared motif");
+            return false;
+        }
+
+        steps = &motif->second;
+    }
+
+    const size_t first = keys.size();
+
+    for (const auto &degree : *steps)
+    {
+        if (!degree)
+        {
+            keys.push_back(-1);
+            continue;
+        }
+
+        /* Widened first, so that turning over the most negative int
+           cannot overflow. */
+        const long long offset = invert ? -(long long)*degree : *degree;
+
+        if (offset < -origin || offset >= (int)members.size() - origin)
+        {
+            error(list.line, "phrase degree " + std::to_string(offset) +
+                  " is outside the keyboard");
+            return false;
+        }
+
+        keys.push_back(members[origin + offset]);
+    }
+
+    if (retrograde)
+        std::reverse(keys.begin() + first, keys.end());
+
+    return true;
 }
 
 /* `scale major19 degrees nineteen "0 3 6 8 11 14 17";'

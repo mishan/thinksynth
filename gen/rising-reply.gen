@@ -1,0 +1,29 @@
+name "Rising Reply";
+author "Misha Nasledov";
+description "The backward reply first lands on C4, then two selected degrees higher.";
+category "Tunings";
+seed 192;
+tempo 80;
+
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+
+motif call "0 2 4 7 . 4 2 -1";
+phrase exchange in major19 from C4 call then retrograde call;
+phrase lifted in major19 from C4 call then shift 2 retrograde call;
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section exchange 4 bars { upper = 0; };
+section shifted 8 bars { lower = 0; };
+section end;
+
+chain lower {
+    stage line gen::euclid { steps = 8; fills = 8; period = 1 beats;
+        hold = 0.7 beats; notes = exchange; vel = 82; };
+    sink { instrument = keys; };
+};
+chain upper {
+    stage line gen::euclid { steps = 8; fills = 8; period = 1 beats;
+        hold = 0.7 beats; notes = lifted; vel = 78; };
+    sink { instrument = keys; };
+};

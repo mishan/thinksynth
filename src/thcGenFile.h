@@ -21,6 +21,7 @@
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <utility>
 #include <string>
@@ -129,7 +130,13 @@ private:
     bool parseStatement (thcScheduler *sched);
     bool parseKnobStatement (thcScheduler *sched);
     bool parseScale (void);
+    /* A motif's degrees, a rest an empty step. */
+    using DegreePattern = std::vector<std::optional<int> >;
+    bool readDegreePattern (const Token &list, DegreePattern &steps);
+    bool parseMotif (void);
     bool parsePhrase (void);
+    bool appendPhraseTerm (const std::vector<int> &members, int origin,
+                           std::vector<int> &keys);
     bool requireChainTuning (size_t chain, const std::string &tuning,
                              int line);
     bool parseDegrees (const Token &nameTok);
@@ -295,6 +302,7 @@ private:
     };
     std::map<std::string, DegreeMode> modes_;
     std::map<std::string, std::string> phrases_;
+    std::map<std::string, DegreePattern> motifs_;
     std::map<size_t, std::string> chainTunings_;
 
     /* Presets, in declaration order within each one: a preset is a
