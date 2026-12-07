@@ -789,9 +789,20 @@ The modifiers move whole notes: `retrograde "0 _ 2 ."` is `. 2 0 _`,
 the held note keeping its length and the trailing rest leading, and
 `invert` and `shift` keep every attack's slot and length.
 
-The loader resolves tied phrases to timed notes. Playback support for
-these phrases is pending. Existing note-set parameters such as Euclid's
-`notes` accept tie-free phrases and give a load error for a tied phrase.
+`gen::phrase` plays a phrase as written, ties and all:
+
+```
+stage play gen::phrase { phrase = theme; step = 0.5 beats; gate = 0.9; };
+```
+
+Each note lasts its slots times `step`, times `gate`, the part of it
+that sounds (1 by default; 0 plays nothing while the phrase goes on
+counting). A rest is a slot of silence, at either end of the loop too.
+The chain and its instruments are held to the phrase's tuning. A `step`
+in beats follows a tempo change from the next slot; a note already
+sounding keeps its length. The defaults are a 250 ms slot and velocity
+84. Note-set parameters such as Euclid's `notes` take a tie-free phrase
+as its keys and rests, and refuse a tied one.
 
 Write `phrase answer in major19 from G5 invert rise;` to reverse the
 direction of each degree offset around G5. For example, `2` plays two

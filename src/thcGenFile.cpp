@@ -4042,6 +4042,38 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
     if (!expectPunct('='))
         return false;
 
+    /* A phrase param names a declared phrase and is handed its spans,
+       ties and all (THC_PARAM_PHRASE); its chain is held to the
+       phrase's tuning, as a note set given a phrase is. */
+    if (pi->type == THC_PARAM_PHRASE)
+    {
+        const Token ref = take();
+        const ResolvedPhrase *phrase = resolvedPhrase(ref.text);
+
+        if (ref.kind != Token::WORD || phrase == nullptr)
+        {
+            error(ref.line, "'" + pname.text + "' wants a declared "
+                  "phrase's name");
+            return false;
+        }
+
+        if (!requireChainTuning(chainIndex, phrase->tuning, ref.line))
+            return false;
+
+        std::ostringstream payload;
+
+        payload.imbue(std::locale::classic());
+        payload << phrase->slots;
+
+        for (const auto &note : phrase->notes)
+            payload << ' ' << note.key << ' ' << note.start << ' '
+                    << note.length;
+
+        stage->params.setString(idx, payload.str());
+
+        return expectPunct(';');
+    }
+
     /* A mode names a degree scale and nothing else: a degree is a key of
        one tuning, so a literal list or a number would have no tuning to
        be read in. Every mode in a chain is of one tuning, which

@@ -1,0 +1,24 @@
+name "Knock and Ring";
+author "Misha Nasledov";
+description "One electric piano plays each degree twice, then lets it ring for the same two slots.";
+category "Tunings";
+seed 19;
+tempo 96;
+
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+
+motif knocks "0 0 . . 2 2 . . 4 4 . . 2 2 . .";
+motif rings  "0 _ . . 2 _ . . 4 _ . . 2 _ . .";
+phrase study in major19 from C4 knocks then rings
+    then shift 2 knocks then shift 2 rings;
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section study 8 bars { };
+section end;
+
+chain piano {
+    stage line gen::phrase { phrase = study; step = 0.5 beats; gate = 1;
+        vel = 84; };
+    sink { instrument = keys; };
+};
