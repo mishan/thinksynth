@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <vector>
 
 #include "thcomposer.h"
 
@@ -72,7 +73,7 @@ composer_init (thcComposerInfo *info)
 struct State {
     const thcParams *params;
     std::mt19937     rng;
-    int              pool[128];
+    std::vector<int> pool;
     int              poolLen;
 
     void reparseNotes (void);
@@ -86,17 +87,19 @@ State::reparseNotes (void)
 {
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
-    poolLen = 0;
-    while (s && *s && poolLen < 128)
+    pool.clear();
+    while (s && *s)
     {
         int n = atoi(s);
 
         if (n >= 0 && n <= 127)
-            pool[poolLen++] = n;
+            pool.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
+
+    poolLen = (int)pool.size();
 }
 
 extern "C" THINK_PLUGIN_API void *

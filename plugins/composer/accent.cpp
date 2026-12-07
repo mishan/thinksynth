@@ -52,6 +52,7 @@
 #include <cstddef>
 #include <cmath>
 #include <cstring>
+#include <string>
 
 #ifndef THC_NO_DRAW
 #include <cairo.h>
@@ -59,9 +60,7 @@
 
 #include "thcomposer.h"
 
-/* The longest pattern the picture edits, and how many steps an empty one
-   offers to be drawn into. */
-#define MAX_PATTERN 256
+/* How many steps an empty pattern offers to be drawn into. */
 #define EMPTY_STEPS 16
 
 enum { P_PATTERN, P_GRID, P_STRONG, P_WEAK, P_BAR, P_FROM, P_TO,
@@ -108,7 +107,7 @@ struct State {
     const thcParams *params;
 
     bool touched;                   /* `drawn' is the pattern, not the param */
-    char drawn[MAX_PATTERN + 1];
+    std::string drawn;
     char paintTo;                   /* what the drag paints                 */
     int  paintAt;                   /* the step the drag last painted       */
     int  lastStep;                  /* where the last note fell, for draw   */
@@ -119,7 +118,7 @@ static const char *
 patternOf (const State *st)
 {
     if (st->touched)
-        return st->drawn;
+        return st->drawn.c_str();
 
     const char *p = st->params->get_string(st->params->ctx,
                                            paramIndex[P_PATTERN]);
@@ -134,7 +133,6 @@ composer_create (const thcParams *params)
 
     st->params = params;
     st->touched = false;
-    st->drawn[0] = 0;
     st->paintTo = 'x';
     st->paintAt = -1;
     st->lastStep = -1;
@@ -261,9 +259,6 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     if (empty)
         len = EMPTY_STEPS;
 
-    if (len > MAX_PATTERN)
-        len = MAX_PATTERN;
-
     const double cw = w / len;
     const double ch = h * 0.55 < cw * 3 ? h * 0.55 : cw * 3;
     const double top = (h - ch) / 2 - h * 0.08;
@@ -322,8 +317,7 @@ composer_input (void *state, const thcInputEvent *ev)
        EMPTY_STEPS for none -- is nothing, and touches nothing. */
     {
         const size_t n = strlen(patternOf(st));
-        const int steps = n == 0 ? EMPTY_STEPS
-                                 : (int)(n > MAX_PATTERN ? MAX_PATTERN : n);
+        const int steps = n == 0 ? EMPTY_STEPS : (int)n;
         const int at = (int)floor(ev->x / (ev->w / steps));
 
         if (at < 0 || at >= steps)
@@ -332,25 +326,14 @@ composer_input (void *state, const thcInputEvent *ev)
 
     if (!st->touched)
     {
-        const char *p = patternOf(st);
-        size_t n = strlen(p);
-
-        if (n > MAX_PATTERN)
-            n = MAX_PATTERN;
-
-        memcpy(st->drawn, p, n);
-        st->drawn[n] = 0;
+        st->drawn = patternOf(st);
         st->touched = true;
     }
 
-    int len = (int)strlen(st->drawn);
+    if (st->drawn.empty())
+        st->drawn.assign(EMPTY_STEPS, '.');
 
-    if (len == 0)
-    {
-        memset(st->drawn, '.', EMPTY_STEPS);
-        st->drawn[EMPTY_STEPS] = 0;
-        len = EMPTY_STEPS;
-    }
+    const int len = (int)st->drawn.size();
 
     const int i = (int)floor(ev->x / (ev->w / len));
 
@@ -377,8 +360,8 @@ composer_input (void *state, const thcInputEvent *ev)
 
     /* No marks at all is no pattern: every note as it came, which is
        what an empty one means and what a row of dots would not. */
-    if (strspn(st->drawn, ".") == (size_t)len)
-        st->drawn[0] = 0;
+    if (st->drawn.find_first_not_of('.') == std::string::npos)
+        st->drawn.clear();
 }
 
 /* The drawn pattern, as the param's text. */
@@ -387,5 +370,6 @@ composer_capture (void *state, int index)
 {
     State *st = static_cast<State *>(state);
 
-    return index == paramIndex[P_PATTERN] && st->touched ? st->drawn : NULL;
+    return index == paramIndex[P_PATTERN] && st->touched ? st->drawn.c_str()
+                                                         : NULL;
 }

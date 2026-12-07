@@ -50,7 +50,8 @@
  * The derivation is capped (MAX_DERIVED / MAX_EVENTS) because rules
  * like F=FF are exponential and an editor slider goes to 8; hitting the
  * cap truncates the tail rather than failing, which for music is the
- * right kind of wrong.
+ * right kind of wrong. An axiom no rule rewrote is not capped: it is a
+ * tune somebody wrote out, and every note of it plays.
  */
 
 #include <cmath>
@@ -115,10 +116,11 @@ struct State {
     const thcParams *params;
     thcMode mode;
 
-    int  pool[128];
+    std::vector<int> pool;
     int  poolLen;
 
     std::string derived;
+    bool        written;        /* derived is the axiom, unrewritten    */
 
     /* The interpreted phrase: (step offset, MIDI note, steps long, net
        accent marks). */
@@ -138,17 +140,19 @@ State::reparseNotes (void)
     const char *s = params->get_string(params->ctx, paramIndex[P_NOTES]);
 
     mode.load(params->get_string(params->ctx, paramIndex[P_MODE]));
-    poolLen = 0;
-    while (s && *s && poolLen < 128)
+    pool.clear();
+    while (s && *s)
     {
         int n = atoi(s);
 
         if (n >= 0 && n <= 127)
-            pool[poolLen++] = n;
+            pool.push_back(n);
 
         if ((s = strchr(s, ',')))
             s++;
     }
+
+    poolLen = (int)pool.size();
 }
 
 /* Degree 0 is pool[0]; past either end the ladder wraps an octave up or
@@ -267,6 +271,8 @@ State::derive (void)
         if (derived.size() >= MAX_DERIVED)
             break;
     }
+
+    written = derived == (axiom != NULL ? axiom : "");
 }
 
 void
@@ -295,7 +301,7 @@ State::interpret (void)
 
                 last = -1;
 
-                if (midi >= 0 && phrase.size() < MAX_EVENTS)
+                if (midi >= 0 && (written || phrase.size() < MAX_EVENTS))
                 {
                     phrase.push_back({ t.at, midi, 1, accent });
                     last = (int)phrase.size() - 1;
