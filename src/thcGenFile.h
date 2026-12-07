@@ -21,7 +21,6 @@
 
 #include <map>
 #include <memory>
-#include <optional>
 #include <set>
 #include <utility>
 #include <string>
@@ -95,6 +94,18 @@ public:
     const std::string &pieceAuthor (void) const { return author_; }
     const std::string &pieceDescription (void) const { return description_; }
 
+    struct NoteSpan {
+        int key;
+        size_t start, length;
+    };
+    struct ResolvedPhrase {
+        std::string tuning;
+        size_t slots = 0;
+        std::vector<NoteSpan> notes;
+        bool hasTies = false;
+    };
+    const ResolvedPhrase *resolvedPhrase (const std::string &name) const;
+
     /* Where the piece is filed, or empty. Free text in the format and a
        documented list the shipped corpus is held to (scripts/gencheck), which
        is the difference between a category and a schema: a piece of one's own
@@ -130,13 +141,21 @@ private:
     bool parseStatement (thcScheduler *sched);
     bool parseKnobStatement (thcScheduler *sched);
     bool parseScale (void);
-    /* A motif's degrees, a rest an empty step. */
-    using DegreePattern = std::vector<std::optional<int> >;
-    bool readDegreePattern (const Token &list, DegreePattern &steps);
+    struct DegreeSpan {
+        int degree;
+        size_t start, length;
+    };
+    struct DegreePattern {
+        size_t slots = 0;
+        std::vector<DegreeSpan> notes;
+    };
+    bool readDegreePattern (const Token &list, const std::string &context,
+                            DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
     bool appendPhraseTerm (const std::vector<int> &members, int origin,
-                           std::vector<int> &keys);
+                           const std::string &context,
+                           ResolvedPhrase &phrase);
     bool requireChainTuning (size_t chain, const std::string &tuning,
                              int line);
     bool parseDegrees (const Token &nameTok);
@@ -292,8 +311,8 @@ private:
     std::map<std::string, std::vector<int> > scales_;
 
     /* Degree scales: the tuning each is of, the THC_PARAM_MODE text a
-       stage is handed, and the member keys, rising. Phrases, which are
-       note lists in scales_ as well: the tuning of each one's mode. And
+       stage is handed, and the member keys, rising. Tie-free phrases also
+       have a note-list representation in scales_. And
        per chain index, the tuning its modes and phrases are of, which
        every instrument it plays must have. */
     struct DegreeMode {
@@ -301,7 +320,7 @@ private:
         std::vector<int> members;
     };
     std::map<std::string, DegreeMode> modes_;
-    std::map<std::string, std::string> phrases_;
+    std::map<std::string, ResolvedPhrase> phrases_;
     std::map<std::string, DegreePattern> motifs_;
     std::map<size_t, std::string> chainTunings_;
 

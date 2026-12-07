@@ -358,7 +358,13 @@ typedef enum {
      * "5 6 11p 19p". The string a plugin reads is the list as written,
      * checked at the file boundary (libthink/thcIntervals.h); a stage
      * that has one has a `mode' too. */
-    THC_PARAM_INTERVALS
+    THC_PARAM_INTERVALS,
+
+    /* A declared phrase, which the loader writes as its slot count and
+     * then, for each note in order, its key, first slot and length in
+     * slots: "8 60 0 1 60 1 2 66 4 2". Ties are lengths here, where a
+     * note set has room only for one key or rest per onset. */
+    THC_PARAM_PHRASE
 } thcParamType;
 
 typedef struct {

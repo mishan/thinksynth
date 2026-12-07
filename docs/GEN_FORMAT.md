@@ -779,6 +779,31 @@ phrase theme in major19 from C4 rise;
 phrase answer in major19 from "F#4" rise;
 ```
 
+Each degree or rest occupies one slot. In a motif or inline phrase,
+`_` extends the preceding attack by one slot. For example, `0 0 _ .`
+has two attacks on the root, lasting one and two slots, followed by a
+slot of silence. Consecutive ties extend the same attack. A tie at the
+start of a term or after a rest is an error. Leading and trailing rests
+count toward the phrase length, including in an all-rest phrase.
+The modifiers move whole notes: `retrograde "0 _ 2 ."` is `. 2 0 _`,
+the held note keeping its length and the trailing rest leading, and
+`invert` and `shift` keep every attack's slot and length.
+
+`gen::phrase` plays a phrase as written, ties and all:
+
+```
+stage play gen::phrase { phrase = theme; step = 0.5 beats; gate = 0.9; };
+```
+
+Each note lasts its slots times `step`, times `gate`, the part of it
+that sounds (1 by default; 0 plays nothing while the phrase goes on
+counting). A rest is a slot of silence, at either end of the loop too.
+The chain and its instruments are held to the phrase's tuning. A `step`
+in beats follows a tempo change from the next slot; a note already
+sounding keeps its length. The defaults are a 250 ms slot and velocity
+84. Note-set parameters such as Euclid's `notes` take a tie-free phrase
+as its keys and rests, and refuse a tied one.
+
 Write `phrase answer in major19 from G5 invert rise;` to reverse the
 direction of each degree offset around G5. For example, `2` plays two
 selected degrees below G5 and `-1` plays one above. Rests keep their
@@ -800,7 +825,7 @@ phrase exchange in major19 from C4 call then retrograde call;
 
 This makes one ordered list of sixteen slots, including both rests and
 both occurrences of the note at the join. Terms may also be quoted degree
-lists. Euclid cycles through up to 128 slots and advances one slot per
+lists. Euclid cycles through every slot and advances one slot per
 onset, even when the phrase is longer than its ring.
 
 Use `shift N` to move one term's anchor by a signed integer number of

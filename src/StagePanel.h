@@ -148,9 +148,10 @@ public:
      * freshly written stage would read back as something else.
      *
      * Empty for a preset, an instrument set, a mode and its intervals, and
-     * the rule above is why rather than in spite of. "Write every param"
-     * exists so a piece survives a plugin's *defaults* changing -- and
-     * those four have no default that can be written at all, because the
+     * a phrase, and the rule above is why rather than in spite of. "Write
+     * every param" exists so a piece survives a plugin's *defaults*
+     * changing -- and those five have no default that can be written at
+     * all, because the
      * only legal value names something this piece declares, or is counted
      * in one, and a plugin has never heard of the piece. Falling through to the numeric case would write
      * `from = 0;', which the loader rejects by name and line: a generated

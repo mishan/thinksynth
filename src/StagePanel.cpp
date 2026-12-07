@@ -241,7 +241,8 @@ string StagePanel::defaultText (const thcPlugin *plugin, int param)
         case THC_PARAM_STRING:
             return "\"" + pi->defString + "\"";
 
-        /* The four with nothing to write. See the header. */
+        /* The five with nothing to write. See the header. */
+        case THC_PARAM_PHRASE:
         case THC_PARAM_INTERVALS:
         case THC_PARAM_MODE:
         case THC_PARAM_PRESET:
@@ -381,8 +382,9 @@ static thPanelRow rowFor (const thcPlugin::ParamInfo *pi,
             return row;
 
         /* Shown and not offered: a degree scale is written against the
-           piece's tuning, which this row cannot see, and intervals against
-           the degree scale. */
+           piece's tuning, which this row cannot see, intervals against
+           the degree scale, and a phrase against a degree scale too. */
+        case THC_PARAM_PHRASE:
         case THC_PARAM_INTERVALS:
         case THC_PARAM_MODE:
             row.kind = thPanelRow::READONLY;
@@ -392,6 +394,9 @@ static thPanelRow rowFor (const thcPlugin::ParamInfo *pi,
             row.desc += pi->type == THC_PARAM_MODE
                 ? "A degree scale this piece declares; edit the text to "
                   "change it."
+                : pi->type == THC_PARAM_PHRASE
+                ? "A phrase this piece declares; edit the text to change "
+                  "it."
                 : "Keys of the mode's tuning; edit the text to change it.";
 
             return row;
@@ -743,6 +748,10 @@ thPanelResult StagePanel::propose (const string &row, const string &valueText,
 
             case THC_PARAM_INTERVALS:
                 return thPanelResult::refuse("intervals are edited in the "
+                                             "text");
+
+            case THC_PARAM_PHRASE:
+                return thPanelResult::refuse("a phrase is edited in the "
                                              "text");
 
             case THC_PARAM_PRESET:

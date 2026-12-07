@@ -17148,6 +17148,220 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             fail("mode: a source edit lost the degree declarations");
     }
 
+    /* Spans: a tie lengthens the attack before it, and retrograde,
+       invert, shift and then move whole spans, a rest-only term included. */
+    {
+        struct Spans { const char *phrase; size_t slots;
+                       std::vector<thcGenLoader::NoteSpan> notes; };
+        const Spans spans[] = {
+            { "knock", 8, { { 60, 0, 1 }, { 60, 1, 2 }, { 66, 4, 2 },
+                            { 71, 6, 1 } } },
+            { "\". . .\"", 3, {} },
+            { "\". 0 _ _\"", 4, { { 60, 1, 3 } } },
+            { "retrograde short", 4, { { 66, 1, 1 }, { 60, 2, 2 } } },
+            { "invert short", 4, { { 60, 0, 2 }, { 55, 2, 1 } } },
+            { "\"0 _\" then shift 1 retrograde invert short", 6,
+              { { 60, 0, 2 }, { 58, 3, 1 }, { 63, 4, 2 } } },
+            { "retrograde invert \"0 _ 2 .\"", 4,
+              { { 55, 1, 1 }, { 60, 2, 2 } } },
+            { "short then retrograde short", 8,
+              { { 60, 0, 2 }, { 66, 2, 1 }, { 66, 5, 1 }, { 60, 6, 2 } } },
+            { "retrograde short then short", 8,
+              { { 66, 1, 1 }, { 60, 2, 2 }, { 60, 4, 2 }, { 66, 6, 1 } } },
+            { "short then retrograde \". . .\" then short", 11,
+              { { 60, 0, 2 }, { 66, 2, 1 }, { 60, 7, 2 }, { 66, 9, 1 } } },
+        };
+
+        for (const Spans &sp : spans)
+        {
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+            const std::string piece = std::string(kEdo19) +
+                "motif knock \"0 0 _ . 2 _ 4 .\"; motif short \"0 _ 2 .\";"
+                " phrase p in m from C4 " + sp.phrase + ";";
+            const thcGenLoader::ResolvedPhrase *got =
+                loader.loadText(piece, "spans.gen", &sched) ?
+                loader.resolvedPhrase("p") : nullptr;
+            bool same = got && got->slots == sp.slots &&
+                        got->notes.size() == sp.notes.size() &&
+                        got->hasTies == !sp.notes.empty();
+
+            for (size_t i = 0; same && i < sp.notes.size(); i++)
+                same = got->notes[i].key == sp.notes[i].key &&
+                       got->notes[i].start == sp.notes[i].start &&
+                       got->notes[i].length == sp.notes[i].length;
+
+            if (!same)
+                fail(std::string("phrase spans of ") + sp.phrase);
+        }
+    }
+
+    /* gen::phrase: each note as long as its slots times `step' times
+       `gate', a rest a slot of silence, at either end of the loop too.
+       At 120 BPM a step of 0.5 beats is a 250 ms slot. */
+    {
+        const auto player = [](const std::string &terms, const char *step,
+                               const char *gate)
+        {
+            return "tempo 120; phrase p in m from C4 " + terms + ";"
+                " chain c { stage s gen::phrase { phrase = p; step = " +
+                step + "; gate = " + gate + "; vel = 73; };"
+                " sink { channel = 1; }; };";
+        };
+        struct Played
+        {
+            const char *terms, *gate;
+            std::vector<double> attacks, durations;
+        };
+        const Played played[] = {
+            { "\"0 0 . .\"", "1", { 0, 0.25, 1 }, { 0.25, 0.25, 0.25 } },
+            { "\"0 0 . .\"", "0.5", { 0, 0.25, 1 },
+              { 0.125, 0.125, 0.125 } },
+            { "\"0 _ . .\"", "1", { 0, 1 }, { 0.5, 0.5 } },
+            { "retrograde \"0 _ . .\"", "1", { 0.5 }, { 0.5 } },
+            { "\". . . .\"", "1", {}, {} },
+            { "\"0 _ . .\"", "0", {}, {} },
+        };
+
+        for (const Played &pl : played)
+        {
+            const std::vector<Heard> notes = playBody(plugins, synth,
+                "phrase player",
+                kEdo19 + player(pl.terms, "0.5 beats", pl.gate), 1.05);
+            bool same = notes.size() == pl.attacks.size();
+
+            for (size_t i = 0; same && i < notes.size(); i++)
+                same = near(notes[i].at, pl.attacks[i]) &&
+                       near(notes[i].dur, pl.durations[i]) &&
+                       notes[i].vel == 73;
+
+            if (!same)
+                fail(std::string("gen::phrase played ") + pl.terms +
+                     " at gate " + pl.gate + " wrong");
+        }
+
+        /* One member above C4, at the same time and length in both. */
+        for (const char *tuning : { kEdo19, kTritave })
+        {
+            const std::vector<Heard> notes = playBody(plugins, synth,
+                "tuned phrase player",
+                tuning + player("\"1 _ . .\"", "250 ms", "1"), 0.8);
+
+            if (notes.size() != 1 ||
+                notes[0].note != (tuning == kEdo19 ? 63 : 62) ||
+                !near(notes[0].at, 0) || !near(notes[0].dur, 0.5))
+                fail("gen::phrase pitch or length across tunings");
+        }
+
+        /* A stage written with no phrase, as the Composer writes a new
+           one, loads and stays silent. */
+        if (!playBody(plugins, synth, "unset phrase player",
+                      std::string(kEdo19) + "chain c { stage s gen::phrase"
+                      " { }; sink { channel = 1; }; };", 0.5).empty())
+            fail("gen::phrase with no phrase played");
+
+        /* A second attack on a sounding key: the first note's off reaches
+           the synth before the new on. A stop releases a held note, and
+           a seek into one is silent until the next attack. */
+        {
+            RecordingTap tap;
+            thcScheduler clock(synth);
+            thcGenLoader loader(plugins);
+
+            clock.setAuditionSynchronous(true);
+            clock.setNoteTap(&tap);
+
+            const std::string piece = std::string(kEdo19) +
+                "instrument keys { dsp \"rhodes.dsp\"; tuning = t; };"
+                "phrase p in m from C4 \"0 0 _ .\";"
+                "chain c { stage s gen::phrase { phrase = p;"
+                " step = 250 ms; }; sink { instrument = keys; }; };";
+
+            if (!loader.loadText(piece, "release.gen", &clock))
+                fail("could not load the gen::phrase release piece");
+            else
+            {
+                const std::string key =
+                    std::to_string(clock.instrument("keys")->channel) +
+                    ":60";
+
+                clock.start();
+                tap.calls.clear();
+                clock.stepTransportTo(0.26);
+
+                if (tap.calls != std::vector<std::string>{
+                        "on " + key, "off " + key, "on " + key })
+                    fail("gen::phrase's second attack came before the "
+                         "first note's release");
+
+                clock.stop();
+
+                if (!tap.down.empty())
+                    fail("stopping gen::phrase left a tied note down");
+
+                clock.seek(0.4);
+                clock.start();
+                tap.calls.clear();
+                clock.stepTransportTo(0.99);
+
+                if (tap.count("on ") || !tap.down.empty())
+                    fail("a seek into a gen::phrase tie sounded it");
+
+                clock.stepTransportTo(1.01);
+
+                if (tap.count("on ") != 1)
+                    fail("gen::phrase did not play its next attack after "
+                         "a seek");
+
+                clock.stop();
+                drainSynth();
+            }
+        }
+
+        /* A tempo change at 0.3 s, in the second slot of a four-slot
+           note: in beats the slots after that one are twice as long, so
+           the loop's next attack is at 0.5 + 2 * 0.5 = 1.5 s rather than
+           1 s; in seconds nothing moves. The note already sounding keeps
+           the length it was played with. */
+        for (const char *step : { "0.5 beats", "0.25 s" })
+        {
+            thcScheduler clock(synth);
+            thcGenLoader loader(plugins);
+
+            if (!loader.loadText(kEdo19 + player("\"0 _ _ _\"", step, "1"),
+                                 "clock.gen", &clock))
+            {
+                fail("could not load the gen::phrase tempo piece");
+                continue;
+            }
+
+            const bool beats = std::string(step) == "0.5 beats";
+            std::vector<thcEvent> heard;
+            sigc::connection conn = clock.sigDelivered.connect(
+                [&](const thcEvent &e)
+                {
+                    if (e.type == THC_EV_NOTE)
+                        heard.push_back(e);
+                });
+
+            clock.start();
+            clock.stepTransportTo(0.3);
+            clock.setTempo(60);
+            clock.stepTransportTo(1.6);
+
+            if (heard.size() < 2 || !near(heard[0].u.note.duration, 1) ||
+                !near(heard[1].at, beats ? 1.5 : 1) ||
+                !near(heard[1].u.note.duration, beats ? 2 : 1))
+                fail(std::string("gen::phrase at ") + step +
+                     " moved the wrong attack or release on a tempo "
+                     "change");
+
+            conn.disconnect();
+            clock.stop();
+            drainSynth();
+        }
+    }
+
     /* Phrases: offsets counted in members from an anchor, a rest holding
        its step. 19-EDO's members run 1 3 ... 58 60 63 66 68 ... 123 125;
        in the tritave every key is one. */
@@ -17276,8 +17490,30 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         " stage w gen::swap { instruments = \"keys,other\"; };"
         " sink { instrument = keys; }; };";
     const std::string edo(kEdo19);
+    std::string rests, longPhrase = "phrase p in m from C4 r";
+    for (int i = 0; i < 1024; i++)
+    {
+        rests += ". ";
+        longPhrase += " then r";
+    }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "phrase-too-long",
+          edo + "motif r \"" + rests + "\";" + longPhrase + ";",
+          "phrase 'p' term 1025 makes the phrase longer than 1048576 slots" },
+        { "tie-first", edo + "phrase p in m from C4 \"_\";",
+          "phrase 'p' term 1 slot 1" },
+        { "tie-after-rest", "motif knock \"0 . _\";",
+          "motif 'knock' term 1 slot 3" },
+        { "tie-across-join", edo + "phrase p in m from C4 \"0\" then \"_ 2\";",
+          "phrase 'p' term 2 slot 1" },
+        { "phrase-param-scale", edo + "chain c { stage s gen::phrase"
+          " { phrase = m; }; sink { channel = 1; }; };",
+          "'phrase' wants a declared phrase's name" },
+        { "tie-in-noteset", edo + "phrase p in m from C4 \"0 _\";"
+          "chain c { stage s gen::euclid { notes = p; };"
+          " sink { channel = 1; }; };",
+          "phrase 'p' has ties; play it with gen::phrase" },
         { "motif-named-invert", "motif invert \"0\";", "named 'invert'" },
         { "motif-named-retrograde", "motif retrograde \"0\";",
           "named 'retrograde'" },
