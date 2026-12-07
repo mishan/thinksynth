@@ -909,7 +909,7 @@ static bool
 isPhraseWord (const std::string &word)
 {
     static const char *const words[] = {
-        "then", "invert", "retrograde", NULL };
+        "then", "invert", "retrograde", "shift", NULL };
 
     for (int i = 0; words[i] != NULL; i++)
         if (word == words[i])
@@ -1070,8 +1070,9 @@ thcGenLoader::parsePhrase (void)
 
 /* One term of a phrase, its keys and rests added to `keys': a quoted
  * list or a motif's name, after any of `invert', which turns each
- * degree's sign over, and `retrograde', which reads the term last to
- * first. Either given twice cancels.
+ * degree's sign over, `retrograde', which reads the term last to first,
+ * and `shift N', which moves this term's anchor N members. An invert or
+ * a retrograde given twice cancels.
  */
 bool
 thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
@@ -1089,6 +1090,34 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
             invert = !invert;
         else if (list.text == "retrograde")
             retrograde = !retrograde;
+        else if (list.text == "shift")
+        {
+            const bool sign = peek().kind == Token::PUNCT &&
+                              (peek().text == "+" || peek().text == "-");
+            const std::string prefix = sign ? take().text : "";
+            const Token number = take();
+            std::istringstream input(prefix + number.text);
+            int count;
+
+            input.imbue(std::locale::classic());
+
+            if (number.kind != Token::NUMBER || !(input >> count) ||
+                !input.eof())
+            {
+                error(number.line, "shift wants a signed integer degree "
+                      "count");
+                return false;
+            }
+
+            if (count < -origin || count >= (int)members.size() - origin)
+            {
+                error(number.line, "shift moves the phrase anchor outside "
+                      "the keyboard");
+                return false;
+            }
+
+            origin += count;
+        }
         else
             break;
     }

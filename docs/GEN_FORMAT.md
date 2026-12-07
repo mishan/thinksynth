@@ -771,7 +771,7 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde` or `then`.
+A motif may not be named `invert`, `retrograde`, `then` or `shift`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -802,6 +802,12 @@ This makes one ordered list of sixteen slots, including both rests and
 both occurrences of the note at the join. Terms may also be quoted degree
 lists. Euclid cycles through up to 128 slots and advances one slot per
 onset, even when the phrase is longer than its ring.
+
+Use `shift N` to move one term's anchor by a signed integer number of
+selected degrees. For example, `call then shift 2 retrograde call` places
+only the reply two degrees higher. With inversion, an offset `d` sounds at
+`N - d` from the original anchor. Rests keep their slots. Each shift must
+land on the keyboard, and each sounding degree must fit from that anchor.
 
 Every mode in a chain is of one tuning, and every instrument the chain
 plays must be tuned to it. A sink to a bare channel plays the keys on

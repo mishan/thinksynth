@@ -282,6 +282,7 @@ so a step, a third and an octave are counted in that tuning's keys
 | [`nineteen-boards.gen`](nineteen-boards.gen) | **Boards in a mode.** A `gen::grid` bass figure, then a `gen::life` glider, then both: each board's rows are the mode's members from its first note up, so the glider steps down the 19-EDO degrees and wraps to the top. |
 | [`over-the-period.gen`](over-the-period.gen) | **A motif in two tunings.** One `motif`, eight steps counted in mode members from C4, played in 19-EDO and then in a just tritave: the same numbers cross an octave in one and a 3/1 in the other. |
 | [`call-and-return.gen`](call-and-return.gen) | **Terms joined with `then`.** One motif, then the same motif backward: a sixteen-step phrase on an eight-step ring, from C4 and then from G5 with the reply inverted too. |
+| [`rising-reply.gen`](rising-reply.gen) | **One term shifted.** The call and its backward reply from C4, then the same call with `shift 2` on the reply alone, so the reply sounds two mode members higher. |
 
 ## Voicing
 
@@ -369,7 +370,7 @@ nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
 `cloud`; nineteen-counterpoint on `harmonize` and `counterpoint` with its
 `intervals`; nineteen-ladders on `lsystem` and `ca`; nineteen-boards on
 `grid` and `life`; over-the-period adds a `phrase` and a `motif`;
-call-and-return joins terms with `then`.
+call-and-return joins terms with `then`; rising-reply adds `shift`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),
