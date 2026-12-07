@@ -9681,6 +9681,35 @@ checkPhrasing (const std::map<std::string, thcPlugin *> &plugins,
         }
     }
 
+    /* An axiom no rule rewrites is a tune written out, and plays whole
+       however long: 600 notes a hundredth apart, the last a D4. Rules
+       that grow without end are still held to a phrase's worth. */
+    {
+        std::vector<Heard> h = playBody(plugins, synth, "long axiom",
+            "chain c {\n"
+            "  stage src gen::lsystem { axiom = \"" + std::string(599, 'F') +
+            "+F\"; rules = \"\"; depth = 0; notes = \"C4 D4\";"
+            " step = 0.01 s; hold = 0.005 s; };\n"
+            "  sink { channel = 1; };\n"
+            "};\n", 5.995);
+
+        if (h.size() != 600 || h.back().note != 62 || !near(h.back().at, 5.99))
+            fail("a 600-note axiom at depth 0 should play all 600, the last "
+                 "a D4 at 5.99 s; heard " + std::to_string(h.size()));
+
+        h = playBody(plugins, synth, "runaway rules",
+            "chain c {\n"
+            "  stage src gen::lsystem { axiom = \"F\"; rules = \"F=FF\";"
+            " depth = 20; notes = \"C4\"; step = 0.01 s; hold = 0.005 s;"
+            " };\n"
+            "  sink { channel = 1; };\n"
+            "};\n", 8);
+
+        if (h.empty() || h.size() > 512)
+            fail("F=FF at depth 20 should be held to 512 notes a phrase; "
+                 "heard " + std::to_string(h.size()) + " in 8 s");
+    }
+
     /* form: the pattern is bars, counted from zero, and a note in a
        resting bar is dropped. Two notes a bar, `x.' over one-second
        bars: the first, third and fifth seconds sound. */
