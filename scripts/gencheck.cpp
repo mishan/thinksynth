@@ -17085,6 +17085,43 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                  keysText(keys) + ", wanted " + keysText(ph.keys));
     }
 
+    /* Two terms joined, sixteen steps on an eight-step ring: twice
+       round, every key and rest in its step. */
+    {
+        const std::string body = std::string(kEdo19) +
+            "motif call \"0 2 4 7 . 4 2 -1\";"
+            " phrase p in m from C4 call then retrograde call;"
+            " chain c { stage s gen::euclid { notes = p; steps = 8;"
+            " fills = 8; period = 0.125 s; }; sink { channel = 1; }; };";
+        const std::vector<Heard> heard = playBody(plugins, synth,
+                                                  "joined motifs", body,
+                                                  3.94);
+        const int cycle[] = { 60, 66, 71, 79, -1, 71, 66, 58,
+                              58, 66, 71, -1, 79, 71, 66, 60 };
+        size_t event = 0;
+
+        for (int step = 0; step < 32; step++)
+        {
+            const int key = cycle[step % 16];
+
+            if (key < 0)
+                continue;
+
+            if (event >= heard.size() || heard[event].note != key ||
+                !near(heard[event].at, step * 0.125))
+            {
+                fail("joined phrase diverged at step " +
+                     std::to_string(step + 1));
+                break;
+            }
+
+            event++;
+        }
+
+        if (event != heard.size())
+            fail("unexpected events in the joined phrase");
+    }
+
     /* And what the loader refuses, each by what it says. */
     const std::string keys = "instrument keys { dsp \"pluck.dsp\"; "
                              "tuning = t; };\n";
@@ -17108,6 +17145,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "motif-named-invert", "motif invert \"0\";", "named 'invert'" },
         { "motif-named-retrograde", "motif retrograde \"0\";",
           "named 'retrograde'" },
+        { "motif-named-then", "motif then \"0\";", "named 'then'" },
         { "motif-forward", edo + "phrase p in m from C4 later;"
           " motif later \"0\";", "declared motif" },
         { "motif-duplicate", "motif p \"0\"; motif p \"1\";",
@@ -17118,6 +17156,10 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "inverted-extreme", edo + "motif big \"-2147483648\";"
           " phrase p in m from C4 invert big;", "outside the keyboard" },
         { "inverted-missing", edo + "phrase p in m from C4 invert missing;",
+          "declared motif" },
+        { "join-trailing", edo + "motif a \"1\";"
+          " phrase p in m from C4 a then;", "declared motif" },
+        { "join-unknown", edo + "phrase p in m from C4 \"1\" then missing;",
           "declared motif" },
         { "phrase-anchor", edo + "phrase p in m from D4 \"0\";",
           "an anchor, one note in m" },

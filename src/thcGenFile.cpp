@@ -909,7 +909,7 @@ static bool
 isPhraseWord (const std::string &word)
 {
     static const char *const words[] = {
-        "invert", "retrograde", NULL };
+        "then", "invert", "retrograde", NULL };
 
     for (int i = 0; words[i] != NULL; i++)
         if (word == words[i])
@@ -1051,8 +1051,16 @@ thcGenLoader::parsePhrase (void)
                              members.begin());
     std::vector<int> keys;
 
-    if (!appendPhraseTerm(members, origin, keys))
-        return false;
+    for (;;)
+    {
+        if (!appendPhraseTerm(members, origin, keys))
+            return false;
+
+        if (peek().kind != Token::WORD || peek().text != "then")
+            break;
+
+        take();
+    }
 
     scales_[name.text] = keys;
     phrases_[name.text] = mode->second.tuning;
