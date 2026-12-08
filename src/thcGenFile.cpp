@@ -15,6 +15,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -917,7 +918,8 @@ static bool
 isPhraseWord (const std::string &word)
 {
     static const char *const words[] = {
-        "then", "invert", "retrograde", "shift", "with", NULL };
+        "then", "invert", "retrograde", "shift", "with", "repeat",
+        NULL };
 
     for (int i = 0; words[i] != NULL; i++)
         if (word == words[i])
@@ -967,10 +969,10 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
         }
 
         int degree = 0;
-        if (kind == PatternKind::Rhythm && word != "x")
+        if (kind == PatternKind::Rhythm && word != "x" && word != "X")
         {
             error(list.line, context + " slot " +
-                  std::to_string(steps.slots + 1) + ": expected x, _ or .");
+                  std::to_string(steps.slots + 1) + ": expected x, X, _ or .");
             return false;
         }
         if (kind != PatternKind::Rhythm && !readDegree(word, degree))
@@ -981,7 +983,7 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
             return false;
         }
 
-        steps.notes.push_back({degree, steps.slots++, 1});
+        steps.notes.push_back({degree, steps.slots++, 1, word == "X"});
     }
 
     if (kind != PatternKind::Pitches && steps.slots == 0)
@@ -1030,11 +1032,15 @@ thcGenLoader::fitRhythm (const Token &list, const std::string &context,
                          const DegreePattern &pitches, DegreePattern &steps)
 {
     take(); // with
+    const bool reverseRhythm = peek().kind == Token::WORD && peek().text == "retrograde";
+    if (reverseRhythm)
+        take();
     const Token name = take();
     auto rhythm = rhythms_.find(name.text);
     if (name.kind != Token::WORD || rhythm == rhythms_.end())
     {
-        error(name.line, context + " wants a declared rhythm after 'with'");
+        error(name.line, context + " wants a declared rhythm after " +
+              (reverseRhythm ? "'with retrograde'" : "'with'"));
         return false;
     }
     // A rest or a tie takes a slot with no attack of its own.
@@ -1055,6 +1061,12 @@ thcGenLoader::fitRhythm (const Token &list, const std::string &context,
         return false;
     }
     steps = rhythm->second;
+    if (reverseRhythm)
+    {
+        std::reverse(steps.notes.begin(), steps.notes.end());
+        for (auto &note : steps.notes)
+            note.start = steps.slots - note.start - note.length;
+    }
     for (size_t i = 0; i < steps.notes.size(); ++i)
         steps.notes[i].degree = pitches.notes[i].degree;
     return true;
@@ -1167,19 +1179,8 @@ thcGenLoader::parsePhrase (void)
 
     phrase.tuning = mode->second.tuning;
 
-    for (size_t term = 1; ; ++term)
-    {
-        const std::string context = "phrase '" + name.text + "' term " +
-                                    std::to_string(term);
-
-        if (!appendPhraseTerm(members, origin, context, phrase))
-            return false;
-
-        if (peek().kind != Token::WORD || peek().text != "then")
-            break;
-
-        take();
-    }
+    if (!appendPhraseSequence(members, origin, name.text, phrase))
+        return false;
 
     if (!expectPunct(';'))
         return false;
@@ -1199,14 +1200,65 @@ thcGenLoader::parsePhrase (void)
     return true;
 }
 
+static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
+
+/* A group is a range of the phrase being built. Keep open ranges on a
+   stack so nesting needs neither recursive parsing nor temporary phrases. */
+bool
+thcGenLoader::appendPhraseSequence (const std::vector<int> &members, int origin,
+                                    const std::string &name, ResolvedPhrase &phrase)
+{
+    struct Range { size_t slot, note; int line; };
+    std::vector<Range> groups;
+    for (size_t term = 1; ; ++term)
+    {
+        while (peek().kind == Token::PUNCT && peek().text == "(")
+            groups.push_back({phrase.slots, phrase.notes.size(), take().line});
+
+        const std::string context = "phrase '" + name + "' term " + std::to_string(term);
+        if (!groups.empty() && peek().kind == Token::PUNCT && peek().text == ")")
+        {
+            error(peek().line, context + ": expected a phrase term before ')'");
+            return false;
+        }
+        Range range = {phrase.slots, phrase.notes.size(), peek().line};
+        if (!appendPhraseTerm(members, origin, context, phrase))
+            return false;
+
+        for (;;)
+        {
+            if (peek().kind == Token::WORD && peek().text == "repeat" &&
+                !repeatPhraseRange(phrase, range.slot, range.note, context))
+                return false;
+            if (peek().kind != Token::PUNCT || peek().text != ")")
+                break;
+            if (groups.empty())
+            {
+                error(peek().line, context + ": unexpected ')'");
+                return false;
+            }
+            take();
+            range = groups.back();
+            groups.pop_back();
+        }
+        if (peek().kind != Token::WORD || peek().text != "then")
+            break;
+        take();
+    }
+    if (!groups.empty())
+    {
+        error(groups.back().line, "phrase '" + name + "': expected ')' to close group");
+        return false;
+    }
+    return true;
+}
+
 /* One term of a phrase, its spans and slots added to `phrase': a quoted
  * list or a motif's name, after any of `invert', which turns each
  * degree's sign over, `retrograde', which reads the term last to first,
  * and `shift N', which moves this term's anchor N members. An invert or
  * a retrograde given twice cancels.
  */
-static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
-
 bool
 thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
                                 const std::string &context,
@@ -1319,7 +1371,7 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
             steps->slots - note.start - note.length : note.start;
 
         phrase.notes.push_back({members[origin + offset],
-                                phrase.slots + start, note.length});
+                                phrase.slots + start, note.length, note.accented});
 
         if (note.length > 1)
             phrase.hasTies = true;
@@ -1329,7 +1381,45 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         std::reverse(phrase.notes.begin() + first, phrase.notes.end());
 
     phrase.slots += steps->slots;
+    return true;
+}
 
+bool
+thcGenLoader::repeatPhraseRange (ResolvedPhrase &phrase, size_t start, size_t first,
+                                 const std::string &context)
+{
+    take(); // repeat
+    const Token count = take();
+    const char *last = count.text.data() + count.text.size();
+    size_t plays = 0;
+    const auto parsed = std::from_chars(count.text.data(), last, plays);
+    if (count.kind != Token::NUMBER || parsed.ec != std::errc() ||
+        parsed.ptr != last || plays == 0)
+    {
+        error(count.line, context + ": repeat wants a positive integer count");
+        return false;
+    }
+    const size_t slots = phrase.slots - start;
+    if (slots > (MAX_PHRASE_SLOTS - start) / plays)
+    {
+        error(count.line, context + " makes the phrase longer than " +
+              std::to_string(MAX_PHRASE_SLOTS) + " slots");
+        return false;
+    }
+    const size_t end = phrase.notes.size();
+    if (end > first)
+    {
+        for (size_t copy = 1; copy < plays; ++copy)
+        {
+            for (size_t i = first; i < end; ++i)
+            {
+                NoteSpan note = phrase.notes[i];
+                note.start += copy * slots;
+                phrase.notes.push_back(note);
+            }
+        }
+    }
+    phrase.slots = start + plays * slots;
     return true;
 }
 
@@ -4178,6 +4268,19 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
         for (const auto &note : phrase->notes)
             payload << ' ' << note.key << ' ' << note.start << ' '
                     << note.length;
+
+        // Keep the original triples readable by hosts without accents.
+        bool firstAccent = true;
+        for (const auto &note : phrase->notes)
+        {
+            if (note.accented)
+            {
+                if (firstAccent)
+                    payload << " |";
+                payload << ' ' << note.start;
+                firstAccent = false;
+            }
+        }
 
         stage->params.setString(idx, payload.str());
 

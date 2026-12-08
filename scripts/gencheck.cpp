@@ -17218,6 +17218,23 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
             " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";";
         const struct { const char *fitted, *written; } fits[] = {
+            { "(rise with knock then shift 2 rise with reply) repeat 2"
+              " then retrograde rise with knock",
+              "rise with knock then shift 2 rise with reply then rise with knock"
+              " then shift 2 rise with reply then retrograde rise with knock" },
+            { "\"1\" then ((\"0 _\" then \"0\") repeat 2 then \". .\") repeat 2 then \"4\"",
+              "\"1 0 _ 0 0 _ 0 . . 0 _ 0 0 _ 0 . . 4\"" },
+            { "(\". .\" then \".\") repeat 2 then \"0\"",
+              "\". . . . . . 0\"" },
+            { "rise with knock repeat 3 then shift 2 rise with retrograde knock",
+              "rise with knock then rise with knock then rise with knock"
+              " then shift 2 rise with retrograde knock" },
+            { "\"0 _\" repeat 1 then \".\" repeat 3 then \"0 _\" repeat 2",
+              "\"0 _ . . . 0 _ 0 _\"" },
+            { "rise with retrograde knock then rise with knock",
+              "\". 0 0 _ . 2 _ 4\" then \"0 0 _ . 2 _ 4 .\"" },
+            { "retrograde \"0 0 2 4\" with retrograde knock",
+              "\"4 2 _ . 0 _ 0 .\"" },
             { "\"0 0 2 4\" with knock then \"4 2 1 0\" with knock",
               "\"0 0 _ . 2 _ 4 .\" then \"4 2 _ . 1 _ 0 .\"" },
             { "rise with knock then retrograde rise with reply",
@@ -17226,12 +17243,34 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         for (const auto &fit : fits)
         {
             const std::string fitted = tapeBody(plugins, synth, "fitted",
-                kEdo19 + rhythms + player(fit.fitted, "0.5 beats", "1"), 4.1);
+                kEdo19 + rhythms + player(fit.fitted, "0.5 beats", "1"), 10.1);
             const std::string written = tapeBody(plugins, synth, "written",
-                kEdo19 + player(fit.written, "0.5 beats", "1"), 4.1);
+                kEdo19 + rhythms + player(fit.written, "0.5 beats", "1"), 10.1);
             if (fitted.empty() || fitted != written)
                 fail(std::string("a fitted rhythm plays unlike it written out: ") +
                      fit.fitted);
+        }
+
+        for (int boost : {0, 20, 90})
+        {
+            const std::string piece = std::string(kEdo19) +
+                "rhythm back \"x X _ .\"; motif pair \"0 2\";"
+                "phrase p in m from C4 pair with back then pair with retrograde back"
+                " then retrograde pair with back;"
+                "chain c { stage s gen::phrase { phrase = p; step = 250 ms; vel = 72;"
+                " accent = " + std::to_string(boost) + "; }; sink { channel = 1; }; };";
+            const auto heard = playBody(plugins, synth, "accented phrase", piece, 2.95);
+            const int loud = std::min(127, 72 + boost);
+            const int velocities[] = {72, loud, loud, 72, loud, 72};
+            const int keys[] = {60, 66, 60, 66, 66, 60};
+            const double starts[] = {0, 0.25, 1.25, 1.75, 2.25, 2.75};
+            const double gates[] = {0.25, 0.5, 0.5, 0.25, 0.5, 0.25};
+            if (heard.size() != 6)
+                fail("accented phrase attack count");
+            else for (size_t i = 0; i < heard.size(); ++i)
+                if (heard[i].vel != velocities[i] || heard[i].note != keys[i] ||
+                    !near(heard[i].at, starts[i]) || !near(heard[i].dur, gates[i]))
+                    fail("accented phrase changed pitch, velocity or timing");
         }
 
         struct Played
@@ -17524,6 +17563,16 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "group-empty", edo + "phrase p in m from C4 ();", "expected a phrase term" },
+        { "group-dangling", edo + "phrase p in m from C4 (\"0\" then );", "expected a phrase term" },
+        { "group-unclosed", edo + "phrase p in m from C4 (\"0\";", "close group" },
+        { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
+        { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
+          "longer than 1048576 slots" },
+        { "repeat-zero", edo + "phrase p in m from C4 \".\" repeat 0;", "positive integer" },
+        { "repeat-fraction", edo + "phrase p in m from C4 \"0\" repeat 1.25;", "positive integer" },
+        { "repeat-too-long", edo + "phrase p in m from C4 \"0\" then \".\" repeat 1048576;",
+          "longer than 1048576 slots" },
         { "phrase-too-long",
           edo + "motif r \"" + rests + "\";" + longPhrase + ";",
           "phrase 'p' term 1025 makes the phrase longer than 1048576 slots" },
@@ -17537,6 +17586,8 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "rhythm 'r' has 2 attacks; given 1 degree" },
         { "rhythm-too-many", edo + "rhythm r \"x _ x\"; phrase p in m from C4 \"0 1 2\" with r;",
           "rhythm 'r' has 2 attacks; given 3 degrees" },
+        { "missing-reversed-rhythm", edo + "phrase p in m from C4 \"0\" with retrograde;",
+          "declared rhythm after 'with retrograde'" },
         { "rhythm-unknown", edo + "phrase p in m from C4 \"0\" with missing;", "declared rhythm" },
         { "rhythm-invalid", "rhythm r \"x 0\";", "rhythm 'r' slot 2" },
         { "rhythm-orphan", "rhythm r \"x . _\";", "rhythm 'r' slot 3" },
@@ -17545,6 +17596,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "rhythm-named-then", "rhythm then \"x\";",
           "rhythm cannot be named 'then'" },
         { "motif-named-with", "motif with \"0\";", "motif cannot be named 'with'" },
+        { "rhythm-named-repeat", "rhythm repeat \"x\";", "rhythm cannot be named 'repeat'" },
         { "rhythm-one-attack", edo + "rhythm r \"x\"; phrase p in m from C4 \"\" with r;",
           "rhythm 'r' has 1 attack; given 0 degrees" },
         { "rhythm-non-degree", edo + "rhythm r \"x\"; phrase p in m from C4 \".\" with r;",

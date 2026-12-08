@@ -285,6 +285,7 @@ so a step, a third and an octave are counted in that tuning's keys
 | [`rising-reply.gen`](rising-reply.gen) | **One term shifted.** The call and its backward reply from C4, then the same call with `shift 2` on the reply alone, so the reply sounds two mode members higher. |
 | [`knock-and-ring.gen`](knock-and-ring.gen) | **Ties, played.** One `gen::phrase` on an electric piano: each degree struck twice, then the same two slots as one held note, then both again two mode members higher. |
 | [`one-motif-two-rhythms.gen`](one-motif-two-rhythms.gen) | **A motif fitted to two rhythms.** Four degrees from C4 to a named `rhythm`, then the same four to another that enters a slot late and holds its last note. |
+| [`call-twice.gen`](call-twice.gen) | **A group repeated.** A call and its answer two mode members up, in parentheses with `repeat 2`, then the call backward; the first attack of each term is accented. |
 
 ## Voicing
 
@@ -374,7 +375,8 @@ nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on
 `grid` and `life`; over-the-period adds a `phrase` and a `motif`;
 call-and-return joins terms with `then`; rising-reply adds `shift`;
 knock-and-ring ties in a phrase, played by `gen::phrase`;
-one-motif-two-rhythms fits a motif to a named `rhythm`.
+one-motif-two-rhythms fits a motif to a named `rhythm`;
+call-twice repeats a group of terms and accents an attack with `X`.
 
 Language: `tempo` and `beats` (pulse), free-running seconds (airports,
 weather), `scale` (airports, hands, loosen, weather), `preset` (tide, bloom),

@@ -771,7 +771,8 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde`, `then`, `shift` or `with`.
+A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`
+or `repeat`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -807,6 +808,45 @@ rhythm takes `""`. A motif with a rest or tie of its own already has a
 rhythm, and `with` refuses it. Declare a rhythm before its first use; a rhythm
 may not take a name a motif may not. Modifiers apply to the fitted term:
 `retrograde rise with knock` fits first, then reverses.
+
+Place `retrograde` after `with` to mirror the rhythm before filling its
+attacks. For the declarations above, `rise with retrograde knock` plays
+`. 0 0 _ . 2 _ 4`. The pitches stay in their written order. The final
+rest becomes a leading rest and tied notes keep their full lengths.
+`retrograde rise with knock` instead plays `. 4 2 _ . 0 _ 0`.
+
+Append `repeat N` to play a complete term N times. The count is a
+positive decimal integer and includes the first play. For example:
+
+```
+phrase verse in major19 from C4
+    rise with knock repeat 3 then shift 2 rise with retrograde knock;
+```
+
+Each copy keeps the fitted pitches, accents, holds, and all rest slots.
+Adjacent attacks on the same key remain separate. The loader checks the
+expanded phrase against its 1,048,576-slot limit before copying the term.
+
+Parentheses group a sequence of terms. A following `repeat` counts plays
+of the entire group. Groups can nest. Pitch and rhythm modifiers go on
+the individual terms inside a group.
+
+```
+phrase verse in major19 from C4
+    (rise with knock then shift 2 rise with reply) repeat 2
+    then retrograde rise with knock;
+```
+
+Each eight-slot term contributes its full length, so the ending begins
+at slot 32 even if the answer ends with a rest.
+
+In a named rhythm, uppercase `X` starts an accented note and consumes
+one degree just like `x`. For example, `"x X _ ."` accents the second
+attack and sustains it for two slots. Both kinds of retrograde carry
+the accent with the mirrored attack. In `gen::phrase`, `accent` adds
+velocity units (default 20, range 0 to 127) to the current `vel` for
+marked attacks, capped at 127. Set `accent = 0` for a flat velocity.
+Note-set consumers read pitches and rests only.
 
 `gen::phrase` plays a phrase as written, ties and all:
 

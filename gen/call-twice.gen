@@ -1,0 +1,27 @@
+name "Call Twice";
+author "Misha Nasledov";
+description "One electric piano plays a call and its answer twice, then the call backward, its first attacks accented.";
+category "Tunings";
+seed 19;
+tempo 80;
+
+tuning nineteen { edo = 19; };
+scale major19 degrees nineteen "0 3 6 8 11 14 17";
+rhythm knock "X x _ . x _ x .";
+
+motif call "0 0 2 4";
+motif answer "4 2 1 0";
+phrase exchange in major19 from C4
+    (call with knock then shift 2 answer with knock) repeat 2
+    then retrograde call with knock;
+
+instrument keys { dsp "rhodes.dsp"; tuning = nineteen; };
+
+section study 10 bars { };
+section end;
+
+chain piano {
+    stage line gen::phrase { phrase = exchange; step = 0.5 beats;
+        gate = 0.9; vel = 72; accent = 20; };
+    sink { instrument = keys; };
+};
