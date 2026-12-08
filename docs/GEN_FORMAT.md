@@ -771,7 +771,8 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde`, `then`, `shift` or `with`.
+A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`
+or `repeat`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -813,6 +814,31 @@ attacks. For the declarations above, `rise with retrograde knock` plays
 `. 0 0 _ . 2 _ 4`. The pitches stay in their written order. The final
 rest becomes a leading rest and tied notes keep their full lengths.
 `retrograde rise with knock` instead plays `. 4 2 _ . 0 _ 0`.
+
+Append `repeat N` to play a complete term N times. The count is a
+positive decimal integer and includes the first play. For example:
+
+```
+phrase verse in major19 from C4
+    rise with knock repeat 3 then shift 2 rise with retrograde knock;
+```
+
+Each copy keeps the fitted pitches, accents, holds, and all rest slots.
+Adjacent attacks on the same key remain separate. The loader checks the
+expanded phrase against its 1,048,576-slot limit before copying the term.
+
+Parentheses group a sequence of terms. A following `repeat` counts plays
+of the entire group. Groups can nest. Pitch and rhythm modifiers go on
+the individual terms inside a group.
+
+```
+phrase verse in major19 from C4
+    (rise with knock then shift 2 rise with reply) repeat 2
+    then retrograde rise with knock;
+```
+
+Each eight-slot term contributes its full length, so the ending begins
+at slot 32 even if the answer ends with a rest.
 
 In a named rhythm, uppercase `X` starts an accented note and consumes
 one degree just like `x`. For example, `"x X _ ."` accents the second

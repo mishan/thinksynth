@@ -17218,6 +17218,19 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
             " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";";
         const struct { const char *fitted, *written; } fits[] = {
+            { "(rise with knock then shift 2 rise with reply) repeat 2"
+              " then retrograde rise with knock",
+              "rise with knock then shift 2 rise with reply then rise with knock"
+              " then shift 2 rise with reply then retrograde rise with knock" },
+            { "\"1\" then ((\"0 _\" then \"0\") repeat 2 then \". .\") repeat 2 then \"4\"",
+              "\"1 0 _ 0 0 _ 0 . . 0 _ 0 0 _ 0 . . 4\"" },
+            { "(\". .\" then \".\") repeat 2 then \"0\"",
+              "\". . . . . . 0\"" },
+            { "rise with knock repeat 3 then shift 2 rise with retrograde knock",
+              "rise with knock then rise with knock then rise with knock"
+              " then shift 2 rise with retrograde knock" },
+            { "\"0 _\" repeat 1 then \".\" repeat 3 then \"0 _\" repeat 2",
+              "\"0 _ . . . 0 _ 0 _\"" },
             { "rise with retrograde knock then rise with knock",
               "\". 0 0 _ . 2 _ 4\" then \"0 0 _ . 2 _ 4 .\"" },
             { "retrograde \"0 0 2 4\" with retrograde knock",
@@ -17230,9 +17243,9 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         for (const auto &fit : fits)
         {
             const std::string fitted = tapeBody(plugins, synth, "fitted",
-                kEdo19 + rhythms + player(fit.fitted, "0.5 beats", "1"), 4.1);
+                kEdo19 + rhythms + player(fit.fitted, "0.5 beats", "1"), 10.1);
             const std::string written = tapeBody(plugins, synth, "written",
-                kEdo19 + player(fit.written, "0.5 beats", "1"), 4.1);
+                kEdo19 + rhythms + player(fit.written, "0.5 beats", "1"), 10.1);
             if (fitted.empty() || fitted != written)
                 fail(std::string("a fitted rhythm plays unlike it written out: ") +
                      fit.fitted);
@@ -17550,6 +17563,16 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "group-empty", edo + "phrase p in m from C4 ();", "expected a phrase term" },
+        { "group-dangling", edo + "phrase p in m from C4 (\"0\" then );", "expected a phrase term" },
+        { "group-unclosed", edo + "phrase p in m from C4 (\"0\";", "close group" },
+        { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
+        { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
+          "longer than 1048576 slots" },
+        { "repeat-zero", edo + "phrase p in m from C4 \".\" repeat 0;", "positive integer" },
+        { "repeat-fraction", edo + "phrase p in m from C4 \"0\" repeat 1.25;", "positive integer" },
+        { "repeat-too-long", edo + "phrase p in m from C4 \"0\" then \".\" repeat 1048576;",
+          "longer than 1048576 slots" },
         { "phrase-too-long",
           edo + "motif r \"" + rests + "\";" + longPhrase + ";",
           "phrase 'p' term 1025 makes the phrase longer than 1048576 slots" },
@@ -17573,6 +17596,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "rhythm-named-then", "rhythm then \"x\";",
           "rhythm cannot be named 'then'" },
         { "motif-named-with", "motif with \"0\";", "motif cannot be named 'with'" },
+        { "rhythm-named-repeat", "rhythm repeat \"x\";", "rhythm cannot be named 'repeat'" },
         { "rhythm-one-attack", edo + "rhythm r \"x\"; phrase p in m from C4 \"\" with r;",
           "rhythm 'r' has 1 attack; given 0 degrees" },
         { "rhythm-non-degree", edo + "rhythm r \"x\"; phrase p in m from C4 \".\" with r;",

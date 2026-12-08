@@ -160,6 +160,10 @@ private:
                     const DegreePattern &pitches, DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
+    bool appendPhraseSequence (const std::vector<int> &members, int origin,
+                               const std::string &name, ResolvedPhrase &phrase);
+    bool repeatPhraseRange (ResolvedPhrase &phrase, size_t start, size_t first,
+                            const std::string &context);
     bool appendPhraseTerm (const std::vector<int> &members, int origin,
                            const std::string &context,
                            ResolvedPhrase &phrase);
