@@ -814,6 +814,14 @@ attacks. For the declarations above, `rise with retrograde knock` plays
 rest becomes a leading rest and tied notes keep their full lengths.
 `retrograde rise with knock` instead plays `. 4 2 _ . 0 _ 0`.
 
+In a named rhythm, uppercase `X` starts an accented note and consumes
+one degree just like `x`. For example, `"x X _ ."` accents the second
+attack and sustains it for two slots. Both kinds of retrograde carry
+the accent with the mirrored attack. In `gen::phrase`, `accent` adds
+velocity units (default 20, range 0 to 127) to the current `vel` for
+marked attacks, capped at 127. Set `accent = 0` for a flat velocity.
+Note-set consumers read pitches and rests only.
+
 `gen::phrase` plays a phrase as written, ties and all:
 
 ```

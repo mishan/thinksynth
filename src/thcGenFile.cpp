@@ -967,10 +967,10 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
         }
 
         int degree = 0;
-        if (kind == PatternKind::Rhythm && word != "x")
+        if (kind == PatternKind::Rhythm && word != "x" && word != "X")
         {
             error(list.line, context + " slot " +
-                  std::to_string(steps.slots + 1) + ": expected x, _ or .");
+                  std::to_string(steps.slots + 1) + ": expected x, X, _ or .");
             return false;
         }
         if (kind != PatternKind::Rhythm && !readDegree(word, degree))
@@ -981,7 +981,7 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
             return false;
         }
 
-        steps.notes.push_back({degree, steps.slots++, 1});
+        steps.notes.push_back({degree, steps.slots++, 1, word == "X"});
     }
 
     if (kind != PatternKind::Pitches && steps.slots == 0)
@@ -1329,7 +1329,7 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
             steps->slots - note.start - note.length : note.start;
 
         phrase.notes.push_back({members[origin + offset],
-                                phrase.slots + start, note.length});
+                                phrase.slots + start, note.length, note.accented});
 
         if (note.length > 1)
             phrase.hasTies = true;
@@ -4188,6 +4188,19 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
         for (const auto &note : phrase->notes)
             payload << ' ' << note.key << ' ' << note.start << ' '
                     << note.length;
+
+        // Keep the original triples readable by hosts without accents.
+        bool firstAccent = true;
+        for (const auto &note : phrase->notes)
+        {
+            if (note.accented)
+            {
+                if (firstAccent)
+                    payload << " |";
+                payload << ' ' << note.start;
+                firstAccent = false;
+            }
+        }
 
         stage->params.setString(idx, payload.str());
 

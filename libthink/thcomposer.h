@@ -363,7 +363,8 @@ typedef enum {
     /* A declared phrase, which the loader writes as its slot count and
      * then, for each note in order, its key, first slot and length in
      * slots: "8 60 0 1 60 1 2 66 4 2". Ties are lengths here, where a
-     * note set has room only for one key or rest per onset. */
+     * note set has room only for one key or rest per onset. A `|' after
+     * the triples starts the first slots of the accented notes: "... | 1". */
     THC_PARAM_PHRASE
 } thcParamType;
 

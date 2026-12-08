@@ -97,6 +97,7 @@ public:
     struct NoteSpan {
         int key;
         size_t start, length;
+        bool accented = false;
     };
     struct ResolvedPhrase {
         std::string tuning;
@@ -144,6 +145,7 @@ private:
     struct DegreeSpan {
         int degree;
         size_t start, length;
+        bool accented = false;
     };
     struct DegreePattern {
         size_t slots = 0;

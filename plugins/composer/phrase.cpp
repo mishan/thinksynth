@@ -32,14 +32,16 @@
  * DETERMINISM. Nothing random; the phrase is the phrase.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include "thcomposer.h"
 
-enum { P_PHRASE, P_STEP, P_GATE, P_VEL, P_COUNT };
+enum { P_PHRASE, P_STEP, P_GATE, P_VEL, P_ACCENT, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -54,6 +56,8 @@ composer_init (thcComposerInfo *info)
         { "gate",   "part of each note that sounds, 0 to 1",
           THC_PARAM_FLOAT, 0, 1, 1, NULL, NULL },
         { "vel",    "velocity", THC_PARAM_INT, 1, 127, 84, NULL, NULL },
+        { "accent", "velocity added at an accented attack", THC_PARAM_INT,
+          0, 127, 20, NULL, NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -73,15 +77,17 @@ struct State {
        its key; a length of 0 is no attack. */
     std::vector<long> length;
     std::vector<int> key;
+    std::vector<bool> accented;
     bool sounds = false;
     size_t pos = 0;
 
     void reparse (void);
 };
 
-/* "slots key start length key start length ...", written by the loader
-   from a phrase it resolved, so the triples are whole and in range; the
-   checks here keep a hand-written value from reaching past the slots. */
+/* "slots key start length key start length ... | accented slots ...",
+   written by the loader from a phrase it resolved, so the triples are
+   whole and in range; the checks here keep a hand-written value from
+   reaching past the slots. */
 void
 State::reparse (void)
 {
@@ -91,6 +97,7 @@ State::reparse (void)
 
     length.assign(slots > 0 ? (size_t)slots : 0, 0);
     key.assign(length.size(), 0);
+    accented.assign(length.size(), false);
     sounds = false;
 
     for (s = end; !length.empty(); )
@@ -115,6 +122,20 @@ State::reparse (void)
             key[v[1]] = (int)v[0];
             length[v[1]] = v[2];
             sounds = true;
+        }
+    }
+
+    if (s && s[std::strspn(s, " \t\r\n")] == '|')
+    {
+        s = std::strchr(s, '|') + 1;
+        while (true)
+        {
+            const long slot = strtol(s, &end, 10);
+            if (end == s)
+                break;
+            s = end;
+            if (slot >= 0 && slot < slots && length[slot] > 0)
+                accented[slot] = true;
         }
     }
 
@@ -168,7 +189,10 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         ev.at = t->now;
         ev.channel = 0;                /* the sink routes            */
         ev.u.note.note = st->key[st->pos];
-        ev.u.note.velocity = thcParamInt(p, paramIndex[P_VEL], 1, 127);
+        int velocity = thcParamInt(p, paramIndex[P_VEL], 1, 127);
+        if (st->accented[st->pos])
+            velocity += thcParamInt(p, paramIndex[P_ACCENT], 0, 127);
+        ev.u.note.velocity = std::min(velocity, 127);
         ev.u.note.level = 1;
         ev.u.note.duration = step * st->length[st->pos] *
                              (gate < 1 ? gate : 1);

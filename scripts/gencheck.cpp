@@ -17238,6 +17238,28 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                      fit.fitted);
         }
 
+        for (int boost : {0, 20, 90})
+        {
+            const std::string piece = std::string(kEdo19) +
+                "rhythm back \"x X _ .\"; motif pair \"0 2\";"
+                "phrase p in m from C4 pair with back then pair with retrograde back"
+                " then retrograde pair with back;"
+                "chain c { stage s gen::phrase { phrase = p; step = 250 ms; vel = 72;"
+                " accent = " + std::to_string(boost) + "; }; sink { channel = 1; }; };";
+            const auto heard = playBody(plugins, synth, "accented phrase", piece, 2.95);
+            const int loud = std::min(127, 72 + boost);
+            const int velocities[] = {72, loud, loud, 72, loud, 72};
+            const int keys[] = {60, 66, 60, 66, 66, 60};
+            const double starts[] = {0, 0.25, 1.25, 1.75, 2.25, 2.75};
+            const double gates[] = {0.25, 0.5, 0.5, 0.25, 0.5, 0.25};
+            if (heard.size() != 6)
+                fail("accented phrase attack count");
+            else for (size_t i = 0; i < heard.size(); ++i)
+                if (heard[i].vel != velocities[i] || heard[i].note != keys[i] ||
+                    !near(heard[i].at, starts[i]) || !near(heard[i].dur, gates[i]))
+                    fail("accented phrase changed pitch, velocity or timing");
+        }
+
         struct Played
         {
             const char *terms, *gate;
