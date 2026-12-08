@@ -1030,11 +1030,15 @@ thcGenLoader::fitRhythm (const Token &list, const std::string &context,
                          const DegreePattern &pitches, DegreePattern &steps)
 {
     take(); // with
+    const bool reverseRhythm = peek().kind == Token::WORD && peek().text == "retrograde";
+    if (reverseRhythm)
+        take();
     const Token name = take();
     auto rhythm = rhythms_.find(name.text);
     if (name.kind != Token::WORD || rhythm == rhythms_.end())
     {
-        error(name.line, context + " wants a declared rhythm after 'with'");
+        error(name.line, context + " wants a declared rhythm after " +
+              (reverseRhythm ? "'with retrograde'" : "'with'"));
         return false;
     }
     // A rest or a tie takes a slot with no attack of its own.
@@ -1055,6 +1059,12 @@ thcGenLoader::fitRhythm (const Token &list, const std::string &context,
         return false;
     }
     steps = rhythm->second;
+    if (reverseRhythm)
+    {
+        std::reverse(steps.notes.begin(), steps.notes.end());
+        for (auto &note : steps.notes)
+            note.start = steps.slots - note.start - note.length;
+    }
     for (size_t i = 0; i < steps.notes.size(); ++i)
         steps.notes[i].degree = pitches.notes[i].degree;
     return true;

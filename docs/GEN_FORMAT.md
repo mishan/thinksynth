@@ -808,6 +808,12 @@ rhythm, and `with` refuses it. Declare a rhythm before its first use; a rhythm
 may not take a name a motif may not. Modifiers apply to the fitted term:
 `retrograde rise with knock` fits first, then reverses.
 
+Place `retrograde` after `with` to mirror the rhythm before filling its
+attacks. For the declarations above, `rise with retrograde knock` plays
+`. 0 0 _ . 2 _ 4`. The pitches stay in their written order. The final
+rest becomes a leading rest and tied notes keep their full lengths.
+`retrograde rise with knock` instead plays `. 4 2 _ . 0 _ 0`.
+
 `gen::phrase` plays a phrase as written, ties and all:
 
 ```
