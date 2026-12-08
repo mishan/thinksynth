@@ -25,6 +25,8 @@
  *   C  a chain added, on channel 16, which nothing else plays on;
  *   D  that chain taken away again.
  *
+ * A piece that ends before an edit's time takes it where it stopped.
+ *
  * What has to hold:
  *
  *   0. With no edit, the two step sizes deliver one tape -- so that a
@@ -389,6 +391,29 @@ play (Peer &p, const std::string &piece, const std::vector<Edit> &edits,
 {
     size_t e = 0;
 
+    /* The edits due by now, or with `rest' every one left: a piece that
+       ends before an edit is edited where it stopped, as a text edited
+       after the end is, and the last edit is what a rewind plays. */
+    auto apply = [&](bool rest)
+    {
+        while (e < edits.size() && (rest || edits[e].at <= p.sched.now()))
+        {
+            std::vector<std::string> errors;
+
+            if (!p.edit(edits[e].text, errors))
+            {
+                fail(piece, "the edit at " + std::to_string(edits[e].at) +
+                     " did not apply: " +
+                     (errors.empty() ? "" : errors[0]));
+                return false;
+            }
+
+            e++;
+        }
+
+        return true;
+    };
+
     p.sched.start();
 
     while (p.sched.now() < seconds && p.sched.running())
@@ -403,21 +428,12 @@ play (Peer &p, const std::string &piece, const std::vector<Edit> &edits,
         if (at)
             at(p, t);
 
-        while (e < edits.size() && edits[e].at <= p.sched.now())
-        {
-            std::vector<std::string> errors;
-
-            if (!p.edit(edits[e].text, errors))
-            {
-                fail(piece, "the edit at " + std::to_string(edits[e].at) +
-                     " did not apply: " +
-                     (errors.empty() ? "" : errors[0]));
-                return false;
-            }
-
-            e++;
-        }
+        if (!apply(false))
+            return false;
     }
+
+    if (!apply(true))
+        return false;
 
     p.sched.stop();
     p.drain();
@@ -2272,6 +2288,16 @@ main (int argc, char *argv[])
 
     for (const std::filesystem::path &p : pieces)
         checkPiece(plugins, pluginDir, dir, p);
+
+    /* A piece over at 24 s, between edits C and D, with an added chain
+       that sounds: D comes after the end and is still the text. */
+    {
+        const std::filesystem::path early = dir / "ends-before-d.gen";
+
+        spill(early, "seed 1;\ntempo 120;\nsection a 12 bars { };\n"
+                     "section end;\n" + smallChain("x", 1, ""));
+        checkPiece(plugins, pluginDir, dir, early);
+    }
 
     checkKnobsAndRefusal(plugins, pluginDir, dir,
                          std::filesystem::path(genDir) / "orrery.gen");

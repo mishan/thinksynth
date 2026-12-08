@@ -267,6 +267,7 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     phrases_.clear();
     modes_.clear();
     motifs_.clear();
+    rhythms_.clear();
     chainTunings_.clear();
     presets_.clear();
     tunings_.clear();
@@ -655,6 +656,12 @@ thcGenLoader::parseStatement (thcScheduler *sched)
         return expectPunct(';');
     }
 
+    if (t.text == "rhythm")
+    {
+        take();
+        return parseRhythm();
+    }
+
     if (t.text == "motif")
     {
         take();
@@ -904,12 +911,13 @@ thcGenLoader::parseScale (void)
     return expectPunct(';');
 }
 
-/* The words a phrase term is read with, which no motif may be named. */
+/* The words a phrase term is read with, which no motif or rhythm may be
+   named. */
 static bool
 isPhraseWord (const std::string &word)
 {
     static const char *const words[] = {
-        "then", "invert", "retrograde", "shift", NULL };
+        "then", "invert", "retrograde", "shift", "with", NULL };
 
     for (int i = 0; words[i] != NULL; i++)
         if (word == words[i])
@@ -918,22 +926,30 @@ isPhraseWord (const std::string &word)
     return false;
 }
 
+static bool
+readDegree (const std::string &word, int &degree)
+{
+    std::istringstream item(word);
+    item.imbue(std::locale::classic());
+    return (item >> degree) && item.eof();
+}
+
 bool
 thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
-                                 DegreePattern &steps)
+                                 DegreePattern &steps, PatternKind kind)
 {
     std::istringstream words(list.text);
     std::string word;
 
     while (words >> word)
     {
-        if (word == ".")
+        if (kind != PatternKind::Pitches && word == ".")
         {
             ++steps.slots;
             continue;
         }
 
-        if (word == "_")
+        if (kind != PatternKind::Pitches && word == "_")
         {
             if (steps.notes.empty() ||
                 steps.notes.back().start + steps.notes.back().length !=
@@ -950,26 +966,97 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
             continue;
         }
 
-        std::istringstream item(word);
-        int degree;
-
-        item.imbue(std::locale::classic());
-
-        if (!(item >> degree) || !item.eof())
+        int degree = 0;
+        if (kind == PatternKind::Rhythm && word != "x")
         {
-            error(list.line, "invalid phrase degree '" + word + "'");
+            error(list.line, context + " slot " +
+                  std::to_string(steps.slots + 1) + ": expected x, _ or .");
+            return false;
+        }
+        if (kind != PatternKind::Rhythm && !readDegree(word, degree))
+        {
+            error(list.line, kind == PatternKind::Pitches ?
+                  context + ": expected a signed degree, got '" + word + "'" :
+                  "invalid phrase degree '" + word + "'");
             return false;
         }
 
         steps.notes.push_back({degree, steps.slots++, 1});
     }
 
-    if (steps.slots == 0)
+    if (kind != PatternKind::Pitches && steps.slots == 0)
     {
-        error(list.line, "expected at least one degree or rest");
+        error(list.line, kind == PatternKind::Rhythm ?
+                  context + " needs at least one slot" :
+                  "expected at least one degree or rest");
         return false;
     }
 
+    return true;
+}
+
+bool
+thcGenLoader::parseRhythm (void)
+{
+    const Token name = take();
+    if (name.kind == Token::WORD && isPhraseWord(name.text))
+    {
+        error(name.line, "rhythm cannot be named '" + name.text +
+              "', a word a phrase is read with");
+        return false;
+    }
+    if (name.kind != Token::WORD || rhythms_.count(name.text))
+    {
+        error(name.line, "rhythm wants a fresh rhythm name");
+        return false;
+    }
+    const Token list = take();
+    if (list.kind != Token::STRING)
+    {
+        error(list.line, "rhythm wants a quoted list of slots");
+        return false;
+    }
+    DegreePattern pattern;
+    if (!readDegreePattern(list, "rhythm '" + name.text + "'", pattern,
+                           PatternKind::Rhythm) || !expectPunct(';'))
+        return false;
+    rhythms_.emplace(name.text, std::move(pattern));
+    return true;
+}
+
+/* Bind pitches to attacks in a copy. The declaration may serve another term. */
+bool
+thcGenLoader::fitRhythm (const Token &list, const std::string &context,
+                         const DegreePattern &pitches, DegreePattern &steps)
+{
+    take(); // with
+    const Token name = take();
+    auto rhythm = rhythms_.find(name.text);
+    if (name.kind != Token::WORD || rhythm == rhythms_.end())
+    {
+        error(name.line, context + " wants a declared rhythm after 'with'");
+        return false;
+    }
+    // A rest or a tie takes a slot with no attack of its own.
+    if (pitches.slots != pitches.notes.size())
+    {
+        error(list.line, context + ": motif '" + list.text +
+              "' already contains rests or ties; 'with' needs degrees only");
+        return false;
+    }
+    if (pitches.notes.size() != rhythm->second.notes.size())
+    {
+        const size_t attacks = rhythm->second.notes.size();
+        const size_t degrees = pitches.notes.size();
+        error(list.line, context + ": rhythm '" + name.text + "' has " +
+              std::to_string(attacks) + (attacks == 1 ? " attack" : " attacks") +
+              "; given " + std::to_string(degrees) +
+              (degrees == 1 ? " degree" : " degrees"));
+        return false;
+    }
+    steps = rhythm->second;
+    for (size_t i = 0; i < steps.notes.size(); ++i)
+        steps.notes[i].degree = pitches.notes[i].degree;
     return true;
 }
 
@@ -1172,9 +1259,12 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
     DegreePattern literal;
     const DegreePattern *steps = &literal;
 
+    const bool withRhythm = peek().kind == Token::WORD &&
+                            peek().text == "with";
     if (list.kind == Token::STRING)
     {
-        if (!readDegreePattern(list, context, literal))
+        if (!readDegreePattern(list, context, literal, withRhythm ?
+                               PatternKind::Pitches : PatternKind::Motif))
             return false;
     }
     else
@@ -1189,6 +1279,14 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         }
 
         steps = &motif->second;
+    }
+
+    DegreePattern fitted;
+    if (withRhythm)
+    {
+        if (!fitRhythm(list, context, *steps, fitted))
+            return false;
+        steps = &fitted;
     }
 
     /* A tie-free phrase becomes a list of keys allocated whole, and

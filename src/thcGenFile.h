@@ -149,8 +149,13 @@ private:
         size_t slots = 0;
         std::vector<DegreeSpan> notes;
     };
+    enum class PatternKind { Motif, Rhythm, Pitches };
     bool readDegreePattern (const Token &list, const std::string &context,
-                            DegreePattern &steps);
+                            DegreePattern &steps,
+                            PatternKind kind = PatternKind::Motif);
+    bool parseRhythm (void);
+    bool fitRhythm (const Token &list, const std::string &context,
+                    const DegreePattern &pitches, DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
     bool appendPhraseTerm (const std::vector<int> &members, int origin,
@@ -322,6 +327,7 @@ private:
     std::map<std::string, DegreeMode> modes_;
     std::map<std::string, ResolvedPhrase> phrases_;
     std::map<std::string, DegreePattern> motifs_;
+    std::map<std::string, DegreePattern> rhythms_;
     std::map<size_t, std::string> chainTunings_;
 
     /* Presets, in declaration order within each one: a preset is a
