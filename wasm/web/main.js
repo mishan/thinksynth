@@ -2570,6 +2570,7 @@ let sessionEditing = Promise.resolve();
 const session = createSessionView({
     root: $('sessiongrid'),
     said: $('sessionsaid'),
+    form: $('sessionform'),
 
     /* Playing, for the end of the section playing or with Shift the next
        bar line; stopped, there. */
@@ -2585,7 +2586,7 @@ const session = createSessionView({
             synth?.transport('seekSection', section);
     },
 
-    onEdit: (edit) => sessionWork(() => sessionEdit(edit)),
+    onEdit: (edit, then) => sessionWork(() => sessionEdit(edit, then)),
 
     onToggle: (section, chain) => sessionWork(async () =>
     {
@@ -2631,8 +2632,9 @@ function showSession ()
 }
 
 /* On moveStage's terms about text that was never loaded; one that warns
-   first goes in only if the person says so. */
-async function sessionEdit (edit)
+   first goes in only if the person says so. Made, the grid's keyboard
+   goes to section `then'. */
+async function sessionEdit (edit, then)
 {
     const was = $('gen').value;
 
@@ -2640,6 +2642,7 @@ async function sessionEdit (edit)
     {
         status('The text has changes that are not loaded; load them ' +
                'before changing the session.', true);
+        session.draw(sessionGrid, keyChannel());
         return;
     }
 
@@ -2658,6 +2661,7 @@ async function sessionEdit (edit)
         return;
     }
 
+    session.follow(then);
     await applyText(r.text);
 }
 
