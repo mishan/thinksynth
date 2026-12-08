@@ -2134,6 +2134,23 @@ try
               'how the list ends is chosen under the grid: ' +
               JSON.stringify({ ended, looped, cycles, caption }));
 
+        /* The one section taken out leaves nothing to go to, and the
+           next piece's grid starts on its first section. */
+        await load('tempo 120;\nsection a 1 bars { };\n' + kick);
+        await onto('a');
+        await press('#sessionremove');
+
+        const emptied = await page.textContent('#sessiongrid');
+
+        await load('tempo 120;\nsection x 1 bars { };\n' +
+                   'section a 1 bars { };\n' + kick);
+
+        const first = await page.$eval('#sessionname', (e) => e.value);
+
+        check(emptied === 'This piece has no sections.' && first === 'x',
+              'the last section taken out, the next piece starts on its ' +
+              `first: ${JSON.stringify({ emptied, first })}`);
+
         /* With `cue @act': muting the chain that writes it asks; no
            leaves the piece as it was, yes mutes it. */
         await load('tempo 120;\n@act = 0;\n' +

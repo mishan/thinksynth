@@ -167,6 +167,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
         {
             const v = el.value.trim();
 
+            if (e.isComposing)
+                return;
+
             if (e.key === 'Enter' && v !== '' && v !== was())
                 make(v);
             else if (e.key !== 'Enter' && e.key !== 'Escape')
@@ -201,7 +204,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
         const i = index();
 
         change({ kind: REMOVE },
-               (grid.columns[i + 1] ?? grid.columns[i - 1])?.name);
+               (grid.columns[i + 1] ?? grid.columns[i - 1])?.name ?? null);
     });
 
     /* Earlier: after the one two before it, or first; later: after the
@@ -214,6 +217,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
                                            : grid.columns[i + 1].name });
     };
 
+    end.addEventListener('blur', showForm);
     field('sessionleft').addEventListener('click', () => move(-1));
     field('sessionright').addEventListener('click', () => move(1));
 
@@ -392,6 +396,10 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             return;
         }
 
+        /* A grid drawn again for a channel picked is not the one an
+           edit is waiting for. */
+        const fresh = g !== grid;
+
         grid = g;
         marks = '';
 
@@ -404,6 +412,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
                              : g.ok ? 'This piece has no sections.'
                              : `The piece did not read: ${g.why}`;
             at = { r: 1, c: 0 };
+            follow = fresh ? null : follow;
             showForm();
             return;
         }
@@ -495,12 +504,13 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
         root.replaceChildren(table);
 
-        const followed = g.columns.findIndex((col) => col.name === follow);
+        const followed = fresh
+            ? g.columns.findIndex((col) => col.name === follow) : -1;
         const r = Math.max(Math.min(at.r, g.rows.length), 0);
         const c = followed >= 0 ? followed + 1
                                 : Math.max(Math.min(at.c, g.columns.length), 1);
 
-        follow = null;
+        follow = fresh ? null : follow;
         at = { r: -1, c: -1 };
         go(r, c, focused);
     }
