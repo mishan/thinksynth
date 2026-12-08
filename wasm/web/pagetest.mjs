@@ -1998,6 +1998,159 @@ try
         check(/@k = 0\.4;/.test(across ?? ''),
               `a value typed as the sections change goes in: ${across}`);
 
+        /* The section above the grid: each edit to the one the keyboard
+           is in, read back from the text. After every one the grid's
+           columns are the text's sections in order, and the keyboard is
+           on the section the edit names. */
+        await load('tempo 120;\n' +
+                   'section intro 1 bars { kick = 0.5; };\n' +
+                   'section verse 1 bars { };\nsection chorus 1 bars { };\n' +
+                   kick);
+
+        const sections = async () =>
+            [...(await gen()).matchAll(/^section (?!end;|loop )(\S+) (.*)$/gm)]
+                .map((m) => `${m[1]} ${m[2]}`);
+        const onto = async (name) =>
+        {
+            await page.click(cell(0, (await page.$$eval(
+                '#sessiongrid thead th', (h) => h.map((t) =>
+                    t.querySelector('.name').textContent)))
+                .indexOf(name) + 1));
+            await settled();
+        };
+        const field = async (id, value) =>
+        {
+            await page.fill(id, value);
+            await page.press(id, 'Enter');
+            await settled();
+        };
+        const press = async (id) =>
+        {
+            await page.click(id, { timeout: 5000 }).catch(() => {});
+            await settled();
+        };
+        const ending = async (value) =>
+        {
+            await page.selectOption('#sessionend', value);
+            await settled();
+        };
+        const steps = [
+            ['rename', async () => { await onto('intro');
+                                     await field('#sessionname', 'opening'); },
+             'opening',
+             ['opening 1 bars { kick = 0.5; };', 'verse 1 bars { };',
+              'chorus 1 bars { };']],
+            ['length', async () => { await onto('verse');
+                                     await field('#sessionlength', '2 bars'); },
+             'verse', ['opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+                       'chorus 1 bars { };']],
+            ['hold', async () => { await onto('chorus');
+                                   await press('#sessionhold'); },
+             'chorus', ['opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+                        'chorus 1 bars hold { };']],
+            ['duplicate', async () => { await onto('opening');
+                                        await press('#sessiondup'); },
+             'opening2', ['opening 1 bars { kick = 0.5; };',
+                        'opening2 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+                        'chorus 1 bars hold { };']],
+            ['later', () => press('#sessionright'), 'opening2',
+             ['opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+              'opening2 1 bars { kick = 0.5; };', 'chorus 1 bars hold { };']],
+            ['earlier to the top', async () => {
+                await press('#sessionleft'); await press('#sessionleft'); },
+             'opening2', ['opening2 1 bars { kick = 0.5; };',
+                        'opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+                        'chorus 1 bars hold { };']],
+            ['add after', async () => { await onto('verse');
+                                        await press('#sessionadd'); },
+             'part', ['opening2 1 bars { kick = 0.5; };',
+                      'opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+                      'part 1 bars { };', 'chorus 1 bars hold { };']],
+            ['remove', () => press('#sessionremove'), 'chorus',
+             ['opening2 1 bars { kick = 0.5; };',
+              'opening 1 bars { kick = 0.5; };', 'verse 2 bars { };',
+              'chorus 1 bars hold { };']],
+            ['remove the last', () => press('#sessionremove'), 'verse',
+             ['opening2 1 bars { kick = 0.5; };',
+              'opening 1 bars { kick = 0.5; };', 'verse 2 bars { };']],
+            ['a name left, not entered', async () => {
+                await page.fill('#sessionname', 'coda');
+                await page.focus(cell(1, 1));
+                await settled(); },
+             'verse', ['opening2 1 bars { kick = 0.5; };',
+                       'opening 1 bars { kick = 0.5; };',
+                       'verse 2 bars { };']],
+        ];
+        const went = [];
+
+        for (const [what, act, keyed, want] of steps)
+        {
+            await act();
+
+            const now = await sections();
+            const shown = await page.$$eval('#sessiongrid thead th .name',
+                (h) => h.map((t) => t.textContent));
+            const at = await page.$eval('#sessionname', (e) => e.value);
+
+            if (now.join('|') !== want.join('|') ||
+                shown.join('|') !== now.map((l) => l.split(' ')[0]).join('|') ||
+                at !== keyed)
+                went.push({ what, now, shown, at });
+        }
+
+        check(went.length === 0,
+              'each edit to a section goes into the text, the grid shows ' +
+              `the text's sections and the keyboard follows: ` +
+              JSON.stringify(went));
+
+        const ends = [];
+
+        for (const name of ['opening2', 'verse'])
+        {
+            await onto(name);
+            ends.push(await page.$eval('#sessionleft', (e) => e.disabled),
+                      await page.$eval('#sessionright', (e) => e.disabled));
+        }
+
+        check(ends.join() === 'true,false,false,true',
+              'a section moves no earlier than first or later than last: ' +
+              ends.join());
+
+        await ending('ends');
+
+        const ended = /^section end;$/m.test(await gen());
+
+        await ending('loop:verse');
+
+        const looped = /^section loop verse;$/m.test(await gen());
+
+        await ending('cycles');
+
+        const cycles = !/^section (end|loop)\b/m.test(await gen());
+        const caption = await page.textContent('#sessiongrid caption');
+
+        check(ended && looped && cycles &&
+              caption === 'Repeats from the first',
+              'how the list ends is chosen under the grid: ' +
+              JSON.stringify({ ended, looped, cycles, caption }));
+
+        /* The one section taken out leaves nothing to go to, and the
+           next piece's grid starts on its first section. */
+        await load('tempo 120;\nsection a 1 bars { };\n' + kick);
+        await onto('a');
+        await press('#sessionremove');
+
+        const emptied = await page.textContent('#sessiongrid');
+
+        await load('tempo 120;\nsection x 1 bars { };\n' +
+                   'section a 1 bars { };\n' + kick);
+
+        const first = await page.$eval('#sessionname', (e) => e.value);
+
+        check(emptied === 'This piece has no sections.' && first === 'x',
+              'the last section taken out, the next piece starts on its ' +
+              `first: ${JSON.stringify({ emptied, first })}`);
+
         /* With `cue @act': muting the chain that writes it asks; no
            leaves the piece as it was, yes mutes it. */
         await load('tempo 120;\n@act = 0;\n' +
@@ -2040,6 +2193,39 @@ try
               /conductor = 0;/.test(muted),
               'muting the chain a cue knob follows asks first: ' +
               JSON.stringify({ asked, kept, muted }));
+
+        /* And under the cue, what would renumber the sections is
+           refused and said, and a rename is not. */
+        const before = await gen();
+        const said = (re) => page.waitForFunction((r) => new RegExp(r).test(
+            document.getElementById('sessionsaid').textContent), re.source,
+            { timeout: 5000 }).then(() => true, () => false);
+        const refused = [];
+
+        for (const id of ['#sessionright', '#sessiondup', '#sessionremove',
+                          '#sessionadd'])
+        {
+            await page.$eval('#sessionsaid', (e) => { e.textContent = ''; });
+            await press(id);
+            refused.push(await gen() === before && await said(/@act/) &&
+                         await page.$eval('#sessionname', (e) => e.value));
+        }
+
+        await page.$eval('#sessionsaid', (e) => { e.textContent = ''; });
+        await field('#sessionname', 'start');
+
+        const reserved = await gen() === before && await said(/'start'/) &&
+                         await page.$eval('#sessionname', (e) => e.value);
+
+        await field('#sessionname', 'first');
+
+        const renamed = /^section first /m.test(await gen());
+
+        check(refused.join() === 'a,a,a,a' && reserved === 'a' && renamed,
+              'under a cue knob, an edit that renumbers sections is ' +
+              'refused and said and the keyboard stays, a reserved name ' +
+              'too, and a rename goes in: ' +
+              JSON.stringify({ refused, reserved, renamed }));
 
         const findings = await axeFindings(page, ['#evolve']);
 

@@ -2002,3 +2002,4 @@ body.tiled #cameracanvas { flex: 1 1 0; min-height: 90px; max-height: none; }
     { color: var(--dim); }
 .sessiongrid td { cursor: pointer; font-variant-numeric: tabular-nums; }
 .sessiongrid td input { width: 4rem; }
+#sessionform { flex-wrap: wrap; gap: 0.3rem 0.6rem; margin-bottom: 0.4rem; }

@@ -26,10 +26,19 @@
  * One grid for the keyboard (WAI-ARIA's grid pattern): the arrows move
  * between cells, Home and End along a row, and only the cell last moved
  * to is in the tab order.
+ *
+ * Above it, the section the keyboard is in, as written: its name, its
+ * length and hold, added after, copied, taken out and moved, and how the
+ * list ends. A piece whose `cue @knob' picks sections by number refuses
+ * what would renumber them, and says so.
  */
+
+import { freeName } from './bandideas.js';
 
 /* thSessionEdit::Kind. */
 export const LEVEL = 0;
+const ADD = 1, DUPLICATE = 2, REMOVE = 3, RENAME = 4, LENGTH = 5, HOLD = 6,
+      MOVE = 7, END = 8, LOOP = 9;
 
 /* Engine channels are 0-based; the page names them as the file does. */
 const channelName = (c) => `channel ${c + 1}`;
@@ -42,9 +51,19 @@ const ENDING = {
 
 const shown = (v) => String(+v.toFixed(3));
 
-export function createSessionView ({ root, said, onCue, onEdit, onToggle,
-                                     onPick })
+export function createSessionView ({ root, said, form, onCue, onEdit,
+                                     onToggle, onPick })
 {
+    const field = (id) => form.querySelector(`#${id}`);
+    const name = field('sessionname');
+    const length = field('sessionlength');
+    const hold = field('sessionhold');
+    const end = field('sessionend');
+
+    /* The section an edit names after it is made, for the keyboard to go
+       to once the grid comes back. */
+    let follow = null;
+
     let grid = null;
     let current = -1;
     let running = false;
@@ -89,7 +108,127 @@ export function createSessionView ({ root, said, onCue, onEdit, onToggle,
 
         if (focus)
             to.focus();
+
+        showForm();
     }
+
+    /* The section the keyboard is in, or the first. */
+    const index = () => Math.max(at.c, 1) - 1;
+    const chosen = () => grid?.columns?.[index()] ?? null;
+
+    /* The form drawn from the grid, but for a field somebody is in. */
+    function showForm ()
+    {
+        const col = chosen();
+        const busy = (el) => el === document.activeElement;
+
+        form.setAttribute('aria-label',
+            col === null ? 'The section' : `The section ${col.name}`);
+
+        if (!busy(end))
+        {
+            end.replaceChildren(new Option('Repeats from the first', 'cycles'),
+                ...(col === null ? [] : [
+                    new Option('Ends after the last', 'ends'),
+                    ...grid.columns.map((c) =>
+                        new Option(`Loops to ${c.name}`, `loop:${c.name}`))]));
+            end.value = grid?.ending === 'ends' ? 'ends'
+                      : grid?.ending === 'loops' ? `loop:${grid.loopTo}`
+                      : 'cycles';
+        }
+
+        if (!busy(name))
+            name.value = col?.name ?? '';
+
+        if (!busy(length))
+            length.value = col?.length ?? '';
+
+        hold.checked = col?.hold ?? false;
+
+        for (const el of form.querySelectorAll('input, button, select'))
+            el.disabled = grid === null || !grid.ok ||
+                          (col === null && el.id !== 'sessionadd');
+
+        field('sessionleft').disabled ||= index() === 0;
+        field('sessionright').disabled ||= index() === grid.columns.length - 1;
+    }
+
+    /* `edit' to the section chosen, and the keyboard to `then' if it is
+       made. */
+    const change = (edit, then = chosen()?.name) =>
+        onEdit({ section: chosen()?.name ?? '', ...edit }, then);
+
+    const taken = () => new Set(grid.columns.map((c) => c.name));
+
+    /* A field's text goes in on Enter; Escape or leaving puts it back. */
+    const typed = (el, was, make) =>
+    {
+        el.addEventListener('keydown', (e) =>
+        {
+            const v = el.value.trim();
+
+            if (e.isComposing)
+                return;
+
+            if (e.key === 'Enter' && v !== '' && v !== was())
+                make(v);
+            else if (e.key !== 'Enter' && e.key !== 'Escape')
+                return;
+
+            el.blur();
+        });
+        el.addEventListener('blur', showForm);
+    };
+
+    typed(name, () => chosen()?.name,
+          (v) => change({ kind: RENAME, name: v }, v));
+    typed(length, () => chosen()?.length,
+          (v) => change({ kind: LENGTH, length: v }));
+    hold.addEventListener('change',
+        () => change({ kind: HOLD, set: hold.checked }));
+
+    field('sessionadd').addEventListener('click', () =>
+    {
+        const added = freeName('part', taken());
+
+        change({ kind: ADD, name: added }, added);
+    });
+    field('sessiondup').addEventListener('click', () =>
+    {
+        const copy = freeName(chosen().name, taken());
+
+        change({ kind: DUPLICATE, name: copy }, copy);
+    });
+    field('sessionremove').addEventListener('click', () =>
+    {
+        const i = index();
+
+        change({ kind: REMOVE },
+               (grid.columns[i + 1] ?? grid.columns[i - 1])?.name ?? null);
+    });
+
+    /* Earlier: after the one two before it, or first; later: after the
+       one after it. */
+    const move = (by) =>
+    {
+        const i = index();
+
+        change({ kind: MOVE, after: by < 0 ? grid.columns[i - 2]?.name ?? ''
+                                           : grid.columns[i + 1].name });
+    };
+
+    end.addEventListener('blur', showForm);
+    field('sessionleft').addEventListener('click', () => move(-1));
+    field('sessionright').addEventListener('click', () => move(1));
+
+    end.addEventListener('change', () =>
+    {
+        const v = end.value;
+
+        change(v === 'ends' ? { kind: END, set: true }
+             : { kind: LOOP, section: v.startsWith('loop:') ? v.slice(5)
+                                                            : '' });
+    });
 
     /* A cell's value typed: Enter keeps it, Escape or leaving puts the
        cell back as it was. */
@@ -257,6 +396,10 @@ export function createSessionView ({ root, said, onCue, onEdit, onToggle,
             return;
         }
 
+        /* A grid drawn again for a channel picked is not the one an
+           edit is waiting for. */
+        const fresh = g !== grid;
+
         grid = g;
         marks = '';
 
@@ -268,6 +411,9 @@ export function createSessionView ({ root, said, onCue, onEdit, onToggle,
             root.textContent = g === null ? 'No piece is loaded.'
                              : g.ok ? 'This piece has no sections.'
                              : `The piece did not read: ${g.why}`;
+            at = { r: 1, c: 0 };
+            follow = fresh ? null : follow;
+            showForm();
             return;
         }
 
@@ -358,15 +504,22 @@ export function createSessionView ({ root, said, onCue, onEdit, onToggle,
 
         root.replaceChildren(table);
 
-        const r = Math.min(at.r, g.rows.length);
-        const c = Math.min(at.c, g.columns.length);
+        const followed = fresh
+            ? g.columns.findIndex((col) => col.name === follow) : -1;
+        const r = Math.max(Math.min(at.r, g.rows.length), 0);
+        const c = followed >= 0 ? followed + 1
+                                : Math.max(Math.min(at.c, g.columns.length), 1);
 
+        follow = fresh ? null : follow;
         at = { r: -1, c: -1 };
         go(r, c, focused);
     }
 
     return {
         draw,
+
+        /* The section the keyboard goes to when the grid next comes. */
+        follow: (section) => { follow = section ?? null; },
 
         /* The scheduler's sections, as the tape says, and whether it
            plays: the headings marked, and the one cued that starts said. */
