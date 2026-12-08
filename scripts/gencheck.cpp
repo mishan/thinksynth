@@ -17154,6 +17154,10 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         struct Spans { const char *phrase; size_t slots;
                        std::vector<thcGenLoader::NoteSpan> notes; };
         const Spans spans[] = {
+            { "\"0 0 2 4\" with knocks", 8,
+              { {60,0,1}, {60,1,2}, {66,4,2}, {71,6,1} } },
+            { "\"\" with pause then retrograde \"4 2 1 -1\" with knocks", 11,
+              { {58,4,1}, {63,5,2}, {66,8,2}, {71,10,1} } },
             { "knock", 8, { { 60, 0, 1 }, { 60, 1, 2 }, { 66, 4, 2 },
                             { 71, 6, 1 } } },
             { "\". . .\"", 3, {} },
@@ -17177,6 +17181,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             thcScheduler sched(synth);
             thcGenLoader loader(plugins);
             const std::string piece = std::string(kEdo19) +
+                "rhythm knocks \"x x _ . x _ x .\"; rhythm pause \". . .\";"
                 "motif knock \"0 0 _ . 2 _ 4 .\"; motif short \"0 _ 2 .\";"
                 " phrase p in m from C4 " + sp.phrase + ";";
             const thcGenLoader::ResolvedPhrase *got =
@@ -17208,6 +17213,27 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                 step + "; gate = " + gate + "; vel = 73; };"
                 " sink { channel = 1; }; };";
         };
+        // A phrase fitted to named rhythms plays as the same phrase
+        // written out with its ties and rests.
+        const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
+            " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";";
+        const struct { const char *fitted, *written; } fits[] = {
+            { "\"0 0 2 4\" with knock then \"4 2 1 0\" with knock",
+              "\"0 0 _ . 2 _ 4 .\" then \"4 2 _ . 1 _ 0 .\"" },
+            { "rise with knock then retrograde rise with reply",
+              "\"0 0 _ . 2 _ 4 .\" then retrograde \". 0 _ 0 2 . 4 _\"" },
+        };
+        for (const auto &fit : fits)
+        {
+            const std::string fitted = tapeBody(plugins, synth, "fitted",
+                kEdo19 + rhythms + player(fit.fitted, "0.5 beats", "1"), 4.1);
+            const std::string written = tapeBody(plugins, synth, "written",
+                kEdo19 + player(fit.written, "0.5 beats", "1"), 4.1);
+            if (fitted.empty() || fitted != written)
+                fail(std::string("a fitted rhythm plays unlike it written out: ") +
+                     fit.fitted);
+        }
+
         struct Played
         {
             const char *terms, *gate;
@@ -17501,6 +17527,28 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "phrase-too-long",
           edo + "motif r \"" + rests + "\";" + longPhrase + ";",
           "phrase 'p' term 1025 makes the phrase longer than 1048576 slots" },
+        { "fit-tied-motif", edo + "rhythm r \"x\"; motif a \"0 _\"; phrase p in m from C4 a with r;",
+          "motif 'a' already contains rests or ties" },
+        { "fit-rest-motif", edo + "rhythm r \"x\"; motif a \". 0\"; phrase p in m from C4 a with r;",
+          "motif 'a' already contains rests or ties" },
+        { "fit-motif-count", edo + "rhythm r \"x x\"; motif a \"0\"; phrase p in m from C4 a with r;",
+          "rhythm 'r' has 2 attacks; given 1 degree" },
+        { "rhythm-too-few", edo + "rhythm r \"x _ x\"; phrase p in m from C4 \"0\" with r;",
+          "rhythm 'r' has 2 attacks; given 1 degree" },
+        { "rhythm-too-many", edo + "rhythm r \"x _ x\"; phrase p in m from C4 \"0 1 2\" with r;",
+          "rhythm 'r' has 2 attacks; given 3 degrees" },
+        { "rhythm-unknown", edo + "phrase p in m from C4 \"0\" with missing;", "declared rhythm" },
+        { "rhythm-invalid", "rhythm r \"x 0\";", "rhythm 'r' slot 2" },
+        { "rhythm-orphan", "rhythm r \"x . _\";", "rhythm 'r' slot 3" },
+        { "rhythm-empty", "rhythm r \"\";", "at least one slot" },
+        { "rhythm-duplicate", "rhythm r \"x\"; rhythm r \".\";", "fresh rhythm name" },
+        { "rhythm-named-then", "rhythm then \"x\";",
+          "rhythm cannot be named 'then'" },
+        { "motif-named-with", "motif with \"0\";", "motif cannot be named 'with'" },
+        { "rhythm-one-attack", edo + "rhythm r \"x\"; phrase p in m from C4 \"\" with r;",
+          "rhythm 'r' has 1 attack; given 0 degrees" },
+        { "rhythm-non-degree", edo + "rhythm r \"x\"; phrase p in m from C4 \".\" with r;",
+          "expected a signed degree" },
         { "tie-first", edo + "phrase p in m from C4 \"_\";",
           "phrase 'p' term 1 slot 1" },
         { "tie-after-rest", "motif knock \"0 . _\";",

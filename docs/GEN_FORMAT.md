@@ -771,7 +771,7 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde`, `then` or `shift`.
+A motif may not be named `invert`, `retrograde`, `then`, `shift` or `with`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -788,6 +788,25 @@ count toward the phrase length, including in an all-rest phrase.
 The modifiers move whole notes: `retrograde "0 _ 2 ."` is `. 2 0 _`,
 the held note keeping its length and the trailing rest leading, and
 `invert` and `shift` keep every attack's slot and length.
+
+A named `rhythm` lets melodies share their attack times and note
+lengths. Each `x` is an attack, `_` lengthens it and `.` is a rest; with
+`with`, a quoted list of degrees or a motif of degrees only fills the
+attacks in order:
+
+```
+motif rise "0 0 2 4";
+rhythm knock "x x _ . x _ x .";
+rhythm reply ". x _ x x . x _";
+phrase theme in major19 from C4 rise with knock then rise with reply;
+phrase call  in major19 from C4 "4 2 1 0" with knock;
+```
+
+The number of degrees must equal the number of attacks; an all-rest
+rhythm takes `""`. A motif with a rest or tie of its own already has a
+rhythm, and `with` refuses it. Declare a rhythm before its first use; a rhythm
+may not take a name a motif may not. Modifiers apply to the fitted term:
+`retrograde rise with knock` fits first, then reverses.
 
 `gen::phrase` plays a phrase as written, ties and all:
 
