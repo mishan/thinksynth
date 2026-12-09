@@ -938,10 +938,20 @@ readDegree (const std::string &word, int &degree)
     return (item >> degree) && item.eof();
 }
 
-bool
-thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
-                                 DegreePattern &steps, PatternKind kind)
+static std::string
+termContext (const std::string &owner, size_t term)
 {
+    return owner + " term " + std::to_string(term);
+}
+
+/* Term 0 is a whole declaration. The context is spelled out only for an
+   error: a sequence of many terms would otherwise copy its owner's name
+   once per term. */
+bool
+thcGenLoader::readDegreePattern (const Token &list, const std::string &owner,
+                                 size_t term, DegreePattern &steps, PatternKind kind)
+{
+    auto context = [&] { return term ? termContext(owner, term) : owner; };
     std::istringstream words(list.text);
     std::string word;
 
@@ -959,7 +969,7 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
                 steps.notes.back().start + steps.notes.back().length !=
                 steps.slots)
             {
-                error(list.line, context + " slot " +
+                error(list.line, context() + " slot " +
                       std::to_string(steps.slots + 1) + ": tie needs a "
                       "preceding note in this term; use '.' for silence");
                 return false;
@@ -973,14 +983,14 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
         int degree = 0;
         if (kind == PatternKind::Rhythm && word != "x" && word != "X")
         {
-            error(list.line, context + " slot " +
+            error(list.line, context() + " slot " +
                   std::to_string(steps.slots + 1) + ": expected x, X, _ or .");
             return false;
         }
         if (kind != PatternKind::Rhythm && !readDegree(word, degree))
         {
             error(list.line, kind == PatternKind::Pitches ?
-                  context + ": expected a signed degree, got '" + word + "'" :
+                  context() + ": expected a signed degree, got '" + word + "'" :
                   "invalid phrase degree '" + word + "'");
             return false;
         }
@@ -991,7 +1001,7 @@ thcGenLoader::readDegreePattern (const Token &list, const std::string &context,
     if (kind != PatternKind::Pitches && steps.slots == 0)
     {
         error(list.line, kind == PatternKind::Rhythm ?
-                  context + " needs at least one slot" :
+                  context() + " needs at least one slot" :
                   "expected at least one degree or rest");
         return false;
     }
@@ -1064,7 +1074,7 @@ thcGenLoader::parseRhythm (void)
                   "parenthesized group or euclid F of S");
             return false;
         }
-        if (!readDegreePattern(list, owner, pattern, PatternKind::Rhythm))
+        if (!readDegreePattern(list, owner, 0, pattern, PatternKind::Rhythm))
             return false;
     }
     if (!expectPunct(';'))
@@ -1114,7 +1124,7 @@ thcGenLoader::parseMotif (void)
             error(list.line, "motif wants a quoted list of degrees or a parenthesized group");
             return false;
         }
-        if (!readDegreePattern(list, owner + " term 1", steps))
+        if (!readDegreePattern(list, owner, 1, steps))
             return false;
     }
     if (!expectPunct(';'))
@@ -1224,12 +1234,6 @@ thcGenLoader::parsePhrase (void)
 
 static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
 
-static std::string
-termContext (const std::string &owner, size_t term)
-{
-    return owner + " term " + std::to_string(term);
-}
-
 /* Parsed whole, then played. A parse error stands only if what was parsed
    before it plays, so the error reported is the first in the text: a term
    that cannot play is reported ahead of a syntax error after it. */
@@ -1337,7 +1341,6 @@ thcGenLoader::parseForm (Form &form, SequenceKind kind)
 bool
 thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKind kind)
 {
-    const std::string context = termContext(form.owner, term);
     size_t token = pos_;
     Token list = take();
     FormNode atom;
@@ -1346,7 +1349,7 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
     auto readLiteral = [&](PatternKind kind) {
         atom.op = FormNode::Op::Literal;
         atom.literal = form.literals.size();
-        return readDegreePattern(list, context, form.literals.emplace_back(), kind);
+        return readDegreePattern(list, form.owner, term, form.literals.emplace_back(), kind);
     };
     auto attach = [&](FormNode &node) {
         form.nodes[parent].parts.push_back(form.nodes.size());
@@ -1364,7 +1367,8 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
             auto found = rhythms_.find(list.text);
             if (list.kind != Token::WORD || found == rhythms_.end())
             {
-                error(list.line, context + ": expected a declared rhythm or quoted slots");
+                error(list.line, termContext(form.owner, term) +
+                      ": expected a declared rhythm or quoted slots");
                 return false;
             }
             atom.op = FormNode::Op::Ref;
@@ -1452,7 +1456,7 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
         auto rhythm = rhythms_.find(name.text);
         if (name.kind != Token::WORD || rhythm == rhythms_.end())
         {
-            error(name.line, context + " wants a declared rhythm after " +
+            error(name.line, termContext(form.owner, term) + " wants a declared rhythm after " +
                   (reverseRhythm ? "'with retrograde'" : "'with'"));
             return fail();
         }

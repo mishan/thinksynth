@@ -154,8 +154,8 @@ private:
         DegreeRange anchors{0, 0}; // Includes shifted anchors of silent terms.
     };
     enum class PatternKind { Motif, Rhythm, Pitches };
-    bool readDegreePattern (const Token &list, const std::string &context,
-                            DegreePattern &steps,
+    bool readDegreePattern (const Token &list, const std::string &owner,
+                            size_t term, DegreePattern &steps,
                             PatternKind kind = PatternKind::Motif);
     bool parseRhythm (void);
     bool parseMotif (void);
