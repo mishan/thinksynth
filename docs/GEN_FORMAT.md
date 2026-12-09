@@ -861,6 +861,13 @@ rests. Each phrase supplies its own mode and anchor. The loader checks
 the resulting keys and shifted anchors at that use site. The same
 1,048,576-slot limit applies to each expanded group and phrase.
 
+Generate a named rhythm with `rhythm tresillo euclid 3 of 8;`. The first
+count is the number of attacks and the second is the number of slots
+(1-64). Both are integer literals. Zero attacks gives a full cycle of rests.
+Each attack is unaccented and one slot long. Placement matches
+`gen::euclid` at zero rotation, so 3 of 8 reads `x . . x . . x .`.
+Use the name anywhere a rhythm is accepted, including inside a group.
+
 A rhythm can also name a group of previously declared rhythms or quoted slot
 lists. Join them with `then` and use `repeat` or `stretch` on a term or a
 group. Each term carries its own ties, rests and accents. Use the

@@ -17261,6 +17261,31 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                      fit.fitted);
         }
 
+        // Compare the value against the live generator over multiple cycles.
+        for (int fills : {1, 3, 5, 8})
+        {
+            std::string pitches;
+            for (int i = 0; i < fills; ++i)
+                pitches += "0 ";
+            const std::string count = std::to_string(fills);
+            const auto value = tapeBody(plugins, synth, "Euclidean value",
+                kEdo19 + std::string("rhythm e euclid ") + count + " of 8;" +
+                player("\"" + pitches + "\" with e", "100 ms", "0.5"), 2.35);
+            const auto stage = tapeBody(plugins, synth, "Euclidean generator",
+                "chain c { stage s gen::euclid { steps = 8; fills = " + count +
+                "; notes = \"C4\"; period = 100 ms; hold = 50 ms; vel = 73; };"
+                " sink { channel = 1; }; };", 2.35);
+            if (value.empty() || value != stage)
+                fail("Euclidean rhythm disagrees with generator for " + count + " of 8");
+        }
+        const std::string silent = "rhythm e euclid 0 of 64;";
+        const auto gap = tapeBody(plugins, synth, "silent Euclidean cycle", kEdo19 +
+            silent + player("\"\" with e then \"0\"", "100 ms", "1"), 7.1);
+        const auto rests = tapeBody(plugins, synth, "explicit silent cycle",
+            std::string(kEdo19) + player("\".\" repeat 64 then \"0\"", "100 ms", "1"), 7.1);
+        if (gap.empty() || gap != rests)
+            fail("zero fills must retain the full Euclidean cycle");
+
         const std::string groupedRhythm =
             "rhythm tap \"X .\"; rhythm pair (tap then \"x _\");"
             "rhythm form ((pair repeat 2) stretch 2 then \".\");";
@@ -17628,6 +17653,12 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
         { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
           "longer than 1048576 slots" },
+        { "euclid-overfill", "rhythm e euclid 5 of 4;", "at most one attack" },
+        { "euclid-empty-cycle", "rhythm e euclid 0 of 0;", "1 to 64" },
+        { "euclid-long-cycle", "rhythm e euclid 1 of 65;", "1 to 64" },
+        { "euclid-fraction", "rhythm e euclid 1.5 of 4;", "integer counts" },
+        { "euclid-negative", "rhythm e euclid -1 of 4;", "integer counts" },
+        { "euclid-missing-of", "rhythm e euclid 3 8;", "expected 'of'" },
         { "rhythm-group-forward", "rhythm a (b); rhythm b \"x\";", "declared rhythm" },
         { "rhythm-group-self", "rhythm a (a);", "declared rhythm" },
         { "rhythm-group-empty", "rhythm a ();", "expected a rhythm term" },

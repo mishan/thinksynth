@@ -41,6 +41,7 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcEuclid.h"
 
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
@@ -210,23 +211,6 @@ State::filling (void) const
     return every > 0 && fillLen > 0 && (cycle + 1) % every == 0;
 }
 
-/* Whether step i of E(fills, steps) carries an onset. This is the
- * standard arithmetic characterization: the onsets are the steps where
- * the running total of fills/steps crosses an integer. */
-static bool
-onsetAt (int i, int steps, int fills, int rotate)
-{
-    if (steps <= 0 || fills <= 0)
-        return false;
-
-    if (fills >= steps)
-        return true;
-
-    int k = ((i + rotate) % steps + steps) % steps;
-
-    return (k * fills) % steps < fills;
-}
-
 extern "C" THINK_PLUGIN_API void *
 composer_create (const thcParams *params)
 {
@@ -299,7 +283,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         if (t->running && poolLen > 0)
             for (int i = 0; i < remaining; i++)
             {
-                if (!onsetAt(st->pos + i, steps, fills, rotate))
+                if (!thcEuclidOnsetAt(st->pos + i, steps, fills, rotate))
                     continue;
 
                 const int note = onFill ? st->fill[st->fillNum % poolLen]
@@ -334,7 +318,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     const bool onFill = st->filling();
 
     if (t->running && (onFill ? st->fillLen : st->poolLen) > 0 &&
-        onsetAt(st->pos, steps, st->fills(), st->rotate()))
+        thcEuclidOnsetAt(st->pos, steps, st->fills(), st->rotate()))
     {
         const int note = onFill ? st->fill[st->fillNum % st->fillLen]
                                 : st->pool[st->onsetNum % st->poolLen];
@@ -408,7 +392,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         double x = cx + radius * cos(a);
         double y = cy + radius * sin(a);
 
-        if (onsetAt(i, steps, fills, rotate))
+        if (thcEuclidOnsetAt(i, steps, fills, rotate))
         {
             /* A fill cycle is a different ring: the onsets are the same
                onsets and the notes on them are not, and the picture

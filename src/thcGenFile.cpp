@@ -36,6 +36,7 @@
 #include "thcNodeHost.h"
 #include "thTuning.h"
 #include "thcIntervals.h"
+#include "thcEuclid.h"
 
 thcGenLoader::thcGenLoader (const std::map<std::string, thcPlugin *> &plugins)
     : plugins_(plugins), pos_(0), meter_(4),
@@ -1020,12 +1021,47 @@ thcGenLoader::parseRhythm (void)
         if (!appendPhraseSequence({}, owner, pattern, SequenceKind::Rhythm))
             return false;
     }
+    else if (peek().kind == Token::WORD && peek().text == "euclid")
+    {
+        take();
+        auto readCount = [&](unsigned &count) {
+            const Token value = take();
+            const char *end = value.text.data() + value.text.size();
+            const auto parsed = std::from_chars(value.text.data(), end, count);
+            if (value.kind == Token::NUMBER && parsed.ec == std::errc() && parsed.ptr == end)
+                return true;
+            error(value.line, owner + ": euclid wants literal nonnegative integer counts");
+            return false;
+        };
+        unsigned fills, slots;
+        if (!readCount(fills))
+            return false;
+        const Token separator = take();
+        if (separator.kind != Token::WORD || separator.text != "of")
+        {
+            error(separator.line, owner + ": expected 'of' between euclid counts");
+            return false;
+        }
+        if (!readCount(slots))
+            return false;
+        if (slots < 1 || slots > 64 || fills > slots)
+        {
+            error(name.line, owner + ": euclid needs 1 to 64 slots and at most "
+                  "one attack per slot");
+            return false;
+        }
+        pattern.slots = slots;
+        for (unsigned step = 0; step < slots; ++step)
+            if (thcEuclidOnsetAt(step, slots, fills, 0))
+                pattern.notes.push_back({0, step, 1, false});
+    }
     else
     {
         const Token list = take();
         if (list.kind != Token::STRING)
         {
-            error(list.line, "rhythm wants a quoted list of slots or a parenthesized group");
+            error(list.line, "rhythm wants a quoted list of slots, a "
+                  "parenthesized group or euclid F of S");
             return false;
         }
         if (!readDegreePattern(list, owner, pattern, PatternKind::Rhythm))
