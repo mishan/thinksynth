@@ -17647,6 +17647,17 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "longer than 1048576 slots" },
         { "named-group-silent-shift", edo + "motif a (shift -24 \".\"); phrase p in m from C4 a;",
           "anchor outside the keyboard" },
+        { "named-group-passing-shift", edo + "motif a (shift 30 shift -30 \".\");"
+          " phrase p in m from C4 a;", "anchor outside the keyboard" },
+        // The first mistake in the text is the one reported.
+        { "shift-before-bad-shift", edo + "phrase p in m from C4 shift 30 shift x \"0\";",
+          "anchor outside the keyboard" },
+        { "degree-before-bad-join", edo + "phrase p in m from C4 \"25\" then );",
+          "phrase degree 25 is outside" },
+        { "fit-before-unknown-motif", edo + "rhythm r \"x\";"
+          " phrase p in m from C4 \"0 1\" with r then missing;", "has 1 attack; given 2 degrees" },
+        { "group-before-bad-count", edo + "phrase p in m from C4 (\"0\" then \"25\") repeat 0;",
+          "phrase degree 25 is outside" },
         { "group-empty", edo + "phrase p in m from C4 ();", "expected a phrase term" },
         { "group-dangling", edo + "phrase p in m from C4 (\"0\" then );", "expected a phrase term" },
         { "group-unclosed", edo + "phrase p in m from C4 (\"0\";", "close group" },
