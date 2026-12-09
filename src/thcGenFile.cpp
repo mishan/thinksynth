@@ -22,6 +22,7 @@
 #include <fstream>
 #include <iomanip>
 #include <locale>
+#include <limits>
 #include <sstream>
 
 #include "think.h"
@@ -1061,6 +1062,7 @@ thcGenLoader::fitRhythm (const Token &list, const std::string &context,
         return false;
     }
     steps = rhythm->second;
+    steps.anchors = pitches.anchors;
     if (reverseRhythm)
     {
         std::reverse(steps.notes.begin(), steps.notes.end());
@@ -1096,18 +1098,27 @@ thcGenLoader::parseMotif (void)
         return false;
     }
 
-    const Token list = take();
-
-    if (list.kind != Token::STRING)
-    {
-        error(list.line, "motif wants a quoted list of degrees");
-        return false;
-    }
-
     DegreePattern steps;
-
-    if (!readDegreePattern(list, "motif '" + name.text + "' term 1",
-                           steps) || !expectPunct(';'))
+    const std::string owner = "motif '" + name.text + "'";
+    if (peek().kind == Token::PUNCT && peek().text == "(")
+    {
+        const DegreeRange limits{std::numeric_limits<int>::min(),
+                                 std::numeric_limits<int>::max()};
+        if (!appendPhraseSequence(limits, owner, steps, true))
+            return false;
+    }
+    else
+    {
+        const Token list = take();
+        if (list.kind != Token::STRING)
+        {
+            error(list.line, "motif wants a quoted list of degrees or a parenthesized group");
+            return false;
+        }
+        if (!readDegreePattern(list, owner + " term 1", steps))
+            return false;
+    }
+    if (!expectPunct(';'))
         return false;
 
     motifs_.emplace(name.text, std::move(steps));
@@ -1179,11 +1190,23 @@ thcGenLoader::parsePhrase (void)
 
     phrase.tuning = mode->second.tuning;
 
-    if (!appendPhraseSequence(members, origin, name.text, phrase))
+    DegreePattern pattern;
+    const DegreeRange limits{-origin, (int)members.size() - origin - 1};
+    if (!appendPhraseSequence(limits, "phrase '" + name.text + "'", pattern))
         return false;
 
     if (!expectPunct(';'))
         return false;
+
+    phrase.slots = pattern.slots;
+    phrase.notes.reserve(pattern.notes.size());
+    for (const auto &note : pattern.notes)
+    {
+        phrase.notes.push_back({members[origin + note.degree], note.start,
+                                note.length, note.accented});
+        if (note.length > 1)
+            phrase.hasTies = true;
+    }
 
     if (!phrase.hasTies)
     {
@@ -1205,8 +1228,8 @@ static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
 /* A group is a range of the phrase being built. Keep open ranges on a
    stack so nesting needs neither recursive parsing nor temporary phrases. */
 bool
-thcGenLoader::appendPhraseSequence (const std::vector<int> &members, int origin,
-                                    const std::string &name, ResolvedPhrase &phrase)
+thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner,
+                                    DegreePattern &phrase, bool groupedBody)
 {
     struct Range { size_t slot, note; int line; };
     std::vector<Range> groups;
@@ -1215,14 +1238,14 @@ thcGenLoader::appendPhraseSequence (const std::vector<int> &members, int origin,
         while (peek().kind == Token::PUNCT && peek().text == "(")
             groups.push_back({phrase.slots, phrase.notes.size(), take().line});
 
-        const std::string context = "phrase '" + name + "' term " + std::to_string(term);
+        const std::string context = owner + " term " + std::to_string(term);
         if (!groups.empty() && peek().kind == Token::PUNCT && peek().text == ")")
         {
             error(peek().line, context + ": expected a phrase term before ')'");
             return false;
         }
         Range range = {phrase.slots, phrase.notes.size(), peek().line};
-        if (!appendPhraseTerm(members, origin, context, phrase))
+        if (!appendPhraseTerm(limits, context, phrase))
             return false;
 
         for (;;)
@@ -1241,13 +1264,15 @@ thcGenLoader::appendPhraseSequence (const std::vector<int> &members, int origin,
             range = groups.back();
             groups.pop_back();
         }
+        if (groupedBody && groups.empty())
+            return true;
         if (peek().kind != Token::WORD || peek().text != "then")
             break;
         take();
     }
     if (!groups.empty())
     {
-        error(groups.back().line, "phrase '" + name + "': expected ')' to close group");
+        error(groups.back().line, owner + ": expected ')' to close group");
         return false;
     }
     return true;
@@ -1260,10 +1285,10 @@ thcGenLoader::appendPhraseSequence (const std::vector<int> &members, int origin,
  * a retrograde given twice cancels.
  */
 bool
-thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
-                                const std::string &context,
-                                ResolvedPhrase &phrase)
+thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
+                                DegreePattern &phrase)
 {
+    int shift = 0;
     Token list = take();
     bool invert = false, retrograde = false;
 
@@ -1295,14 +1320,17 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
                 return false;
             }
 
-            if (count < -origin || count >= (int)members.size() - origin)
+            const long long shifted = (long long)shift + count;
+            if (shifted < limits.low || shifted > limits.high)
             {
                 error(number.line, "shift moves the phrase anchor outside "
                       "the keyboard");
                 return false;
             }
 
-            origin += count;
+            shift = (int)shifted;
+            phrase.anchors.low = std::min(phrase.anchors.low, shift);
+            phrase.anchors.high = std::max(phrase.anchors.high, shift);
         }
         else
             break;
@@ -1351,6 +1379,19 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         return false;
     }
 
+    // A nested shift must land on the keyboard even if its term is silent.
+    const long long low = shift + (invert ? -(long long)steps->anchors.high :
+                                            (long long)steps->anchors.low);
+    const long long high = shift + (invert ? -(long long)steps->anchors.low :
+                                             (long long)steps->anchors.high);
+    if (low < limits.low || high > limits.high)
+    {
+        error(list.line, "shift moves the phrase anchor outside the keyboard");
+        return false;
+    }
+    phrase.anchors.low = std::min(phrase.anchors.low, (int)low);
+    phrase.anchors.high = std::max(phrase.anchors.high, (int)high);
+
     const size_t first = phrase.notes.size();
 
     for (const auto &note : steps->notes)
@@ -1360,7 +1401,8 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         const long long offset = invert ? -(long long)note.degree :
                                           note.degree;
 
-        if (offset < -origin || offset >= (int)members.size() - origin)
+        const long long degree = shift + offset;
+        if (degree < limits.low || degree > limits.high)
         {
             error(list.line, "phrase degree " + std::to_string(offset) +
                   " is outside the keyboard");
@@ -1370,11 +1412,8 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
         const size_t start = retrograde ?
             steps->slots - note.start - note.length : note.start;
 
-        phrase.notes.push_back({members[origin + offset],
+        phrase.notes.push_back({(int)degree,
                                 phrase.slots + start, note.length, note.accented});
-
-        if (note.length > 1)
-            phrase.hasTies = true;
     }
 
     if (retrograde)
@@ -1385,7 +1424,7 @@ thcGenLoader::appendPhraseTerm (const std::vector<int> &members, int origin,
 }
 
 bool
-thcGenLoader::repeatPhraseRange (ResolvedPhrase &phrase, size_t start, size_t first,
+thcGenLoader::repeatPhraseRange (DegreePattern &phrase, size_t start, size_t first,
                                  const std::string &context)
 {
     take(); // repeat
@@ -1413,7 +1452,7 @@ thcGenLoader::repeatPhraseRange (ResolvedPhrase &phrase, size_t start, size_t fi
         {
             for (size_t i = first; i < end; ++i)
             {
-                NoteSpan note = phrase.notes[i];
+                DegreeSpan note = phrase.notes[i];
                 note.start += copy * slots;
                 phrase.notes.push_back(note);
             }

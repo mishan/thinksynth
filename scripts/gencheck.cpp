@@ -17216,8 +17216,10 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         // A phrase fitted to named rhythms plays as the same phrase
         // written out with its ties and rests.
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
-            " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";";
+            " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";"
+            " motif twice (\"0\" then \"1\") repeat 2;";
         const struct { const char *fitted, *written; } fits[] = {
+            { "twice then \"4\"", "\"0 1 0 1 4\"" },
             { "(rise with knock then shift 2 rise with reply) repeat 2"
               " then retrograde rise with knock",
               "rise with knock then shift 2 rise with reply then rise with knock"
@@ -17249,6 +17251,33 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             if (fitted.empty() || fitted != written)
                 fail(std::string("a fitted rhythm plays unlike it written out: ") +
                      fit.fitted);
+        }
+
+        // The same named group must resolve anew in each mode and at each anchor.
+        const std::string vocabulary =
+            "motif call \"0 0 2 4\"; motif answer \"4 2 1 0\";"
+            "rhythm knock \"X x _ . x _ x .\"; rhythm reply \". x _ x X . x _\";";
+        const std::string terms = "call with knock then shift 2 answer with reply";
+        const std::string groups = "motif exchange (" + terms + ");"
+            "motif verse (exchange repeat 2 then retrograde call with knock);";
+        for (const char *tuning : {kEdo19, kTritave})
+        {
+            for (const char *anchor : {"C4", "Eb4"})
+            {
+                const std::string prefix =
+                    tuning + vocabulary + "phrase p in m from " + anchor + " ";
+                const std::string stage = "; chain c { stage s gen::phrase { phrase = p;"
+                    " step = 100 ms; vel = 70; accent = 25; }; sink { channel = 1; }; };";
+                const auto named = tapeBody(plugins, synth, "named motif group",
+                    vocabulary + groups + tuning +
+                    "phrase p in m from " + anchor + " verse" + stage, 4.1);
+                const auto flat = tapeBody(plugins, synth, "expanded motif group",
+                    prefix + terms + " then " + terms +
+                    " then retrograde call with knock" + stage, 4.1);
+                if (named.empty() || named != flat)
+                    fail(std::string("named motif group changed events at ") +
+                         anchor + " in " + tuning);
+            }
         }
 
         for (int boost : {0, 20, 90})
@@ -17563,6 +17592,13 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "named-group-self", "motif a (a);", "declared motif" },
+        { "named-group-forward", "motif a (b); motif b \"0\";", "declared motif" },
+        { "named-group-missing-close", "motif a (\"0\";", "close group" },
+        { "named-group-limit", "motif a (\". .\" repeat 524288); motif b (a then a);",
+          "longer than 1048576 slots" },
+        { "named-group-silent-shift", edo + "motif a (shift -24 \".\"); phrase p in m from C4 a;",
+          "anchor outside the keyboard" },
         { "group-empty", edo + "phrase p in m from C4 ();", "expected a phrase term" },
         { "group-dangling", edo + "phrase p in m from C4 (\"0\" then );", "expected a phrase term" },
         { "group-unclosed", edo + "phrase p in m from C4 (\"0\";", "close group" },

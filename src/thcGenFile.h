@@ -147,9 +147,11 @@ private:
         size_t start, length;
         bool accented = false;
     };
+    struct DegreeRange { int low, high; };
     struct DegreePattern {
         size_t slots = 0;
         std::vector<DegreeSpan> notes;
+        DegreeRange anchors{0, 0}; // Includes shifted anchors of silent terms.
     };
     enum class PatternKind { Motif, Rhythm, Pitches };
     bool readDegreePattern (const Token &list, const std::string &context,
@@ -160,13 +162,12 @@ private:
                     const DegreePattern &pitches, DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
-    bool appendPhraseSequence (const std::vector<int> &members, int origin,
-                               const std::string &name, ResolvedPhrase &phrase);
-    bool repeatPhraseRange (ResolvedPhrase &phrase, size_t start, size_t first,
+    bool appendPhraseSequence (DegreeRange limits, const std::string &owner,
+                               DegreePattern &pattern, bool groupedBody = false);
+    bool repeatPhraseRange (DegreePattern &pattern, size_t start, size_t first,
                             const std::string &context);
-    bool appendPhraseTerm (const std::vector<int> &members, int origin,
-                           const std::string &context,
-                           ResolvedPhrase &phrase);
+    bool appendPhraseTerm (DegreeRange limits, const std::string &context,
+                           DegreePattern &pattern);
     bool requireChainTuning (size_t chain, const std::string &tuning,
                              int line);
     bool parseDegrees (const Token &nameTok);

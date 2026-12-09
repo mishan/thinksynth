@@ -840,6 +840,21 @@ phrase verse in major19 from C4
 Each eight-slot term contributes its full length, so the ending begins
 at slot 32 even if the answer ends with a rest.
 
+A motif can name a whole parenthesized sequence. Its body can use
+previously declared motifs and rhythms, nested groups, and `repeat`.
+
+```
+motif exchange (call with knock then shift 2 answer with reply);
+motif verse (exchange repeat 2 then retrograde call with knock);
+phrase opening in major19 from C4 verse;
+phrase reprise in major19 from Eb4 verse;
+```
+
+A named group stores scale-degree offsets, attack lengths, accents and
+rests. Each phrase supplies its own mode and anchor. The loader checks
+the resulting keys and shifted anchors at that use site. The same
+1,048,576-slot limit applies to each expanded group and phrase.
+
 In a named rhythm, uppercase `X` starts an accented note and consumes
 one degree just like `x`. For example, `"x X _ ."` accents the second
 attack and sustains it for two slots. Both kinds of retrograde carry
