@@ -158,18 +158,48 @@ private:
                             DegreePattern &steps,
                             PatternKind kind = PatternKind::Motif);
     bool parseRhythm (void);
-    bool fitRhythm (const Token &list, const std::string &context,
-                    const DegreePattern &pitches, DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
     enum class SequenceKind { Phrase, Motif, Rhythm };
-    bool appendRhythmTerm (const std::string &context, DegreePattern &pattern);
-    bool appendPhraseSequence (DegreeRange limits, const std::string &owner,
-                               DegreePattern &pattern, SequenceKind kind = SequenceKind::Phrase);
-    bool scalePhraseRange (DegreePattern &pattern, size_t start, size_t first,
-                           const std::string &context);
-    bool appendPhraseTerm (DegreeRange limits, const std::string &context,
-                           DegreePattern &pattern);
+    /* A phrase, motif group or rhythm group as parsed, before it is played
+       against a keyboard. Nodes refer to their parts by index, so neither
+       parsing, playing nor freeing deeply nested groups recurses. */
+    struct FormNode {
+        enum class Op { Seq, Transform, Ref, Literal, Repeat, Stretch };
+        Op op = Op::Seq;
+        int line = 0;
+        size_t term = 0;                         // The term an error names.
+        std::vector<size_t> parts;               // Seq: its items.
+        size_t operand = 0;                      // What the rest act on; 0 if never parsed.
+        size_t count = 0;                        // Repeat, Stretch.
+        bool invert = false, retrograde = false; // Transform.
+        size_t firstShift = 0, endShift = 0;     // Transform: its range of the shifts.
+        const DegreePattern *rhythm = nullptr;   // Transform: one fitted `with' it.
+        bool retrogradeRhythm = false;           // Transform.
+        size_t motifToken = 0, rhythmToken = 0;  // Transform: `with' as written.
+        const DegreePattern *ref = nullptr;      // Ref.
+        size_t literal = 0;                      // Literal: its index in the literals.
+    };
+    struct Form {
+        std::string owner;
+        std::vector<FormNode> nodes = std::vector<FormNode>(1); // The root, a Seq.
+        // The anchor after each shift, each of which must be on the keyboard.
+        struct Shift { long long anchor; int line; };
+        std::vector<Shift> shifts;
+        std::vector<DegreePattern> literals;
+        const DegreePattern &pattern (const FormNode &atom) const
+        {
+            return atom.op == FormNode::Op::Literal ? literals[atom.literal] : *atom.ref;
+        }
+    };
+    bool readForm (DegreeRange limits, const std::string &owner,
+                   DegreePattern &pattern, SequenceKind kind = SequenceKind::Phrase);
+    bool parseForm (Form &form, SequenceKind kind);
+    bool parseFormTerm (Form &form, size_t parent, size_t term, SequenceKind kind);
+    bool playForm (const Form &form, DegreeRange limits, DegreePattern &pattern);
+    bool playFormTerm (const Form &form, const FormNode &term, DegreeRange limits,
+                       DegreePattern &pattern);
+    bool fitRhythm (const Form &form, const FormNode &term, DegreePattern &steps);
     bool requireChainTuning (size_t chain, const std::string &tuning,
                              int line);
     bool parseDegrees (const Token &nameTok);

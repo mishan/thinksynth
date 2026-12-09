@@ -1018,7 +1018,7 @@ thcGenLoader::parseRhythm (void)
     const std::string owner = "rhythm '" + name.text + "'";
     if (peek().kind == Token::PUNCT && peek().text == "(")
     {
-        if (!appendPhraseSequence({}, owner, pattern, SequenceKind::Rhythm))
+        if (!readForm({}, owner, pattern, SequenceKind::Rhythm))
             return false;
     }
     else if (peek().kind == Token::WORD && peek().text == "euclid")
@@ -1073,53 +1073,6 @@ thcGenLoader::parseRhythm (void)
     return true;
 }
 
-/* Bind pitches to attacks in a copy. The declaration may serve another term. */
-bool
-thcGenLoader::fitRhythm (const Token &list, const std::string &context,
-                         const DegreePattern &pitches, DegreePattern &steps)
-{
-    take(); // with
-    const bool reverseRhythm = peek().kind == Token::WORD && peek().text == "retrograde";
-    if (reverseRhythm)
-        take();
-    const Token name = take();
-    auto rhythm = rhythms_.find(name.text);
-    if (name.kind != Token::WORD || rhythm == rhythms_.end())
-    {
-        error(name.line, context + " wants a declared rhythm after " +
-              (reverseRhythm ? "'with retrograde'" : "'with'"));
-        return false;
-    }
-    // A rest or a tie takes a slot with no attack of its own.
-    if (pitches.slots != pitches.notes.size())
-    {
-        error(list.line, context + ": motif '" + list.text +
-              "' already contains rests or ties; 'with' needs degrees only");
-        return false;
-    }
-    if (pitches.notes.size() != rhythm->second.notes.size())
-    {
-        const size_t attacks = rhythm->second.notes.size();
-        const size_t degrees = pitches.notes.size();
-        error(list.line, context + ": rhythm '" + name.text + "' has " +
-              std::to_string(attacks) + (attacks == 1 ? " attack" : " attacks") +
-              "; given " + std::to_string(degrees) +
-              (degrees == 1 ? " degree" : " degrees"));
-        return false;
-    }
-    steps = rhythm->second;
-    steps.anchors = pitches.anchors;
-    if (reverseRhythm)
-    {
-        std::reverse(steps.notes.begin(), steps.notes.end());
-        for (auto &note : steps.notes)
-            note.start = steps.slots - note.start - note.length;
-    }
-    for (size_t i = 0; i < steps.notes.size(); ++i)
-        steps.notes[i].degree = pitches.notes[i].degree;
-    return true;
-}
-
 /* `motif rise "0 2 4 7 . 4 2 -1";'
  *
  * A phrase's degrees and rests with no mode or anchor yet, so that
@@ -1150,7 +1103,7 @@ thcGenLoader::parseMotif (void)
     {
         const DegreeRange limits{std::numeric_limits<int>::min(),
                                  std::numeric_limits<int>::max()};
-        if (!appendPhraseSequence(limits, owner, steps, SequenceKind::Motif))
+        if (!readForm(limits, owner, steps, SequenceKind::Motif))
             return false;
     }
     else
@@ -1238,7 +1191,7 @@ thcGenLoader::parsePhrase (void)
 
     DegreePattern pattern;
     const DegreeRange limits{-origin, (int)members.size() - origin - 1};
-    if (!appendPhraseSequence(limits, "phrase '" + name.text + "'", pattern))
+    if (!readForm(limits, "phrase '" + name.text + "'", pattern))
         return false;
 
     if (!expectPunct(';'))
@@ -1271,86 +1224,95 @@ thcGenLoader::parsePhrase (void)
 
 static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
 
-bool
-thcGenLoader::appendRhythmTerm (const std::string &context, DegreePattern &pattern)
+static std::string
+termContext (const std::string &owner, size_t term)
 {
-    const Token term = take();
-    DegreePattern literal;
-    const DegreePattern *source = &literal;
-    if (term.kind == Token::STRING)
-    {
-        if (!readDegreePattern(term, context, literal, PatternKind::Rhythm))
-            return false;
-    }
-    else
-    {
-        auto found = rhythms_.find(term.text);
-        if (term.kind != Token::WORD || found == rhythms_.end())
-        {
-            error(term.line, context + ": expected a declared rhythm or quoted slots");
-            return false;
-        }
-        source = &found->second;
-    }
-    if (source->slots > MAX_PHRASE_SLOTS - pattern.slots)
-    {
-        error(term.line, context + " exceeds " + std::to_string(MAX_PHRASE_SLOTS) + " slots");
-        return false;
-    }
-    for (auto note : source->notes)
-    {
-        note.start += pattern.slots;
-        pattern.notes.push_back(note);
-    }
-    pattern.slots += source->slots;
-    return true;
+    return owner + " term " + std::to_string(term);
 }
 
-/* A group is a range of the phrase being built. Keep open ranges on a
-   stack so nesting needs neither recursive parsing nor temporary phrases. */
+/* Parsed whole, then played. A parse error stands only if what was parsed
+   before it plays, so the error reported is the first in the text: a term
+   that cannot play is reported ahead of a syntax error after it. */
 bool
-thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner,
-                                    DegreePattern &phrase, SequenceKind kind)
+thcGenLoader::readForm (DegreeRange limits, const std::string &owner,
+                        DegreePattern &pattern, SequenceKind kind)
 {
-    struct Range { size_t slot, note; int line; };
-    std::vector<Range> groups;
+    Form form;
+    form.owner = owner;
+    const size_t before = errors_.size();
+    const bool parsed = parseForm(form, kind);
+    const std::vector<std::string> parseErrors(errors_.begin() + before, errors_.end());
+    errors_.resize(before);
+    if (playForm(form, limits, pattern) && parsed)
+        return true;
+    if (errors_.size() == before)
+        errors_.insert(errors_.end(), parseErrors.begin(), parseErrors.end());
+    return false;
+}
+
+/* Groups still open are kept on a stack, so nesting does not recurse. */
+bool
+thcGenLoader::parseForm (Form &form, SequenceKind kind)
+{
+    struct Open { size_t node; int line; };
+    std::vector<Open> groups;
     for (size_t term = 1; ; ++term)
     {
         while (peek().kind == Token::PUNCT && peek().text == "(")
-            groups.push_back({phrase.slots, phrase.notes.size(), take().line});
-
-        const std::string context = owner + " term " + std::to_string(term);
+        {
+            form.nodes[groups.empty() ? 0 : groups.back().node].parts.push_back(form.nodes.size());
+            groups.push_back({form.nodes.size(), take().line});
+            form.nodes.emplace_back();
+        }
         if (!groups.empty() && peek().kind == Token::PUNCT && peek().text == ")")
         {
-            error(peek().line, context + ": expected a " +
+            error(peek().line, termContext(form.owner, term) + ": expected a " +
                   (kind == SequenceKind::Rhythm ? "rhythm" : "phrase") + " term before ')'");
             return false;
         }
-        Range range = {phrase.slots, phrase.notes.size(), peek().line};
-        if (kind == SequenceKind::Rhythm)
-        {
-            if (!appendRhythmTerm(context, phrase))
-                return false;
-        }
-        else if (!appendPhraseTerm(limits, context, phrase))
+        size_t parent = groups.empty() ? 0 : groups.back().node;
+        if (!parseFormTerm(form, parent, term, kind))
             return false;
 
+        size_t item = form.nodes[parent].parts.back();
         for (;;)
         {
             if (peek().kind == Token::WORD &&
-                (peek().text == "repeat" || peek().text == "stretch") &&
-                !scalePhraseRange(phrase, range.slot, range.note, context))
-                return false;
+                (peek().text == "repeat" || peek().text == "stretch"))
+            {
+                const Token op = take();
+                const Token count = take();
+                const char *last = count.text.data() + count.text.size();
+                size_t factor = 0;
+                const auto parsed = std::from_chars(count.text.data(), last, factor);
+                if (count.kind != Token::NUMBER || parsed.ec != std::errc() ||
+                    parsed.ptr != last || factor == 0)
+                {
+                    error(count.line, termContext(form.owner, term) + ": " + op.text +
+                          " wants a positive integer count");
+                    return false;
+                }
+                FormNode scale;
+                scale.op = op.text == "repeat" ? FormNode::Op::Repeat : FormNode::Op::Stretch;
+                scale.line = count.line;
+                scale.term = term;
+                scale.count = factor;
+                scale.operand = item;
+                item = form.nodes.size();
+                form.nodes[parent].parts.back() = item;
+                form.nodes.push_back(std::move(scale));
+            }
             if (peek().kind != Token::PUNCT || peek().text != ")")
                 break;
             if (groups.empty())
             {
-                error(peek().line, context + ": unexpected ')'");
+                error(peek().line, termContext(form.owner, term) + ": unexpected ')'");
                 return false;
             }
             take();
-            range = groups.back();
+            item = groups.back().node;
             groups.pop_back();
+            parent = groups.empty() ? 0 : groups.back().node;
         }
         if (kind != SequenceKind::Phrase && groups.empty())
             return true;
@@ -1360,35 +1322,77 @@ thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner
     }
     if (!groups.empty())
     {
-        error(groups.back().line, owner + ": expected ')' to close group");
+        error(groups.back().line, form.owner + ": expected ')' to close group");
         return false;
     }
     return true;
 }
 
-/* One term of a phrase, its spans and slots added to `phrase': a quoted
- * list or a motif's name, after any of `invert', which turns each
- * degree's sign over, `retrograde', which reads the term last to first,
- * and `shift N', which moves this term's anchor N members. An invert or
- * a retrograde given twice cancels.
+/* One term: a rhythm's quoted slots or name, or a phrase term -- a quoted
+ * list or a motif's name, perhaps fitted `with' a rhythm, after any of
+ * `invert', which turns each degree's sign over, `retrograde', which reads
+ * the term last to first, and `shift N', which moves this term's anchor N
+ * members. An invert or a retrograde given twice cancels.
  */
 bool
-thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
-                                DegreePattern &phrase)
+thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKind kind)
 {
-    int shift = 0;
+    const std::string context = termContext(form.owner, term);
+    size_t token = pos_;
     Token list = take();
-    bool invert = false, retrograde = false;
+    FormNode atom;
+    atom.line = list.line;
+    atom.term = term;
+    auto readLiteral = [&](PatternKind kind) {
+        atom.op = FormNode::Op::Literal;
+        atom.literal = form.literals.size();
+        return readDegreePattern(list, context, form.literals.emplace_back(), kind);
+    };
+    auto attach = [&](FormNode &node) {
+        form.nodes[parent].parts.push_back(form.nodes.size());
+        form.nodes.push_back(std::move(node));
+    };
+    if (kind == SequenceKind::Rhythm)
+    {
+        if (list.kind == Token::STRING)
+        {
+            if (!readLiteral(PatternKind::Rhythm))
+                return false;
+        }
+        else
+        {
+            auto found = rhythms_.find(list.text);
+            if (list.kind != Token::WORD || found == rhythms_.end())
+            {
+                error(list.line, context + ": expected a declared rhythm or quoted slots");
+                return false;
+            }
+            atom.op = FormNode::Op::Ref;
+            atom.ref = &found->second;
+        }
+        attach(atom);
+        return true;
+    }
 
-    for (;; list = take())
+    // Attached even when the term fails, as its shifts read so far must still play.
+    FormNode transform;
+    transform.op = FormNode::Op::Transform;
+    transform.term = term;
+    transform.firstShift = form.shifts.size();
+    auto fail = [&]() {
+        transform.endShift = form.shifts.size();
+        attach(transform);
+        return false;
+    };
+    for (;; token = pos_, list = take())
     {
         if (list.kind != Token::WORD)
             break;
 
         if (list.text == "invert")
-            invert = !invert;
+            transform.invert = !transform.invert;
         else if (list.text == "retrograde")
-            retrograde = !retrograde;
+            transform.retrograde = !transform.retrograde;
         else if (list.text == "shift")
         {
             const bool sign = peek().kind == Token::PUNCT &&
@@ -1405,35 +1409,23 @@ thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
             {
                 error(number.line, "shift wants a signed integer degree "
                       "count");
-                return false;
+                return fail();
             }
-
-            const long long shifted = (long long)shift + count;
-            if (shifted < limits.low || shifted > limits.high)
-            {
-                error(number.line, "shift moves the phrase anchor outside "
-                      "the keyboard");
-                return false;
-            }
-
-            shift = (int)shifted;
-            phrase.anchors.low = std::min(phrase.anchors.low, shift);
-            phrase.anchors.high = std::max(phrase.anchors.high, shift);
+            const long long anchor = form.shifts.size() == transform.firstShift ? 0 :
+                                     form.shifts.back().anchor;
+            form.shifts.push_back({anchor + count, number.line});
         }
         else
             break;
     }
-
-    DegreePattern literal;
-    const DegreePattern *steps = &literal;
+    atom.line = list.line;
 
     const bool withRhythm = peek().kind == Token::WORD &&
                             peek().text == "with";
     if (list.kind == Token::STRING)
     {
-        if (!readDegreePattern(list, context, literal, withRhythm ?
-                               PatternKind::Pitches : PatternKind::Motif))
-            return false;
+        if (!readLiteral(withRhythm ? PatternKind::Pitches : PatternKind::Motif))
+            return fail();
     }
     else
     {
@@ -1443,16 +1435,199 @@ thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
         {
             error(list.line, "phrase wants a quoted list of degrees or a "
                   "declared motif");
-            return false;
+            return fail();
         }
-
-        steps = &motif->second;
+        atom.op = FormNode::Op::Ref;
+        atom.ref = &motif->second;
     }
 
-    DegreePattern fitted;
     if (withRhythm)
     {
-        if (!fitRhythm(list, context, *steps, fitted))
+        take(); // with
+        const bool reverseRhythm = peek().kind == Token::WORD && peek().text == "retrograde";
+        if (reverseRhythm)
+            take();
+        const size_t rhythmToken = pos_;
+        const Token name = take();
+        auto rhythm = rhythms_.find(name.text);
+        if (name.kind != Token::WORD || rhythm == rhythms_.end())
+        {
+            error(name.line, context + " wants a declared rhythm after " +
+                  (reverseRhythm ? "'with retrograde'" : "'with'"));
+            return fail();
+        }
+        transform.rhythm = &rhythm->second;
+        transform.retrogradeRhythm = reverseRhythm;
+        transform.motifToken = token;
+        transform.rhythmToken = rhythmToken;
+    }
+    transform.operand = form.nodes.size();
+    transform.endShift = form.shifts.size();
+    form.nodes.push_back(std::move(atom));
+    attach(transform);
+    return true;
+}
+
+/* Bind pitches to attacks in a copy. The declaration may serve another term. */
+bool
+thcGenLoader::fitRhythm (const Form &form, const FormNode &term, DegreePattern &steps)
+{
+    const FormNode &motif = form.nodes[term.operand];
+    const DegreePattern &pitches = form.pattern(motif);
+    // A rest or a tie takes a slot with no attack of its own.
+    if (pitches.slots != pitches.notes.size())
+    {
+        error(motif.line, termContext(form.owner, term.term) + ": motif '" +
+              tokens_[term.motifToken].text +
+              "' already contains rests or ties; 'with' needs degrees only");
+        return false;
+    }
+    if (pitches.notes.size() != term.rhythm->notes.size())
+    {
+        const size_t attacks = term.rhythm->notes.size();
+        const size_t degrees = pitches.notes.size();
+        error(motif.line, termContext(form.owner, term.term) + ": rhythm '" +
+              tokens_[term.rhythmToken].text + "' has " +
+              std::to_string(attacks) + (attacks == 1 ? " attack" : " attacks") +
+              "; given " + std::to_string(degrees) +
+              (degrees == 1 ? " degree" : " degrees"));
+        return false;
+    }
+    steps = *term.rhythm;
+    steps.anchors = pitches.anchors;
+    if (term.retrogradeRhythm)
+    {
+        std::reverse(steps.notes.begin(), steps.notes.end());
+        for (auto &note : steps.notes)
+            note.start = steps.slots - note.start - note.length;
+    }
+    for (size_t i = 0; i < steps.notes.size(); ++i)
+        steps.notes[i].degree = pitches.notes[i].degree;
+    return true;
+}
+
+/* In source order, appending to `pattern', with groups on a stack of
+   their own. A repeat or stretch acts on the range its operand added. */
+bool
+thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pattern)
+{
+    struct Frame { size_t node, next, slot, note; };
+    std::vector<Frame> stack{{0, 0, pattern.slots, pattern.notes.size()}};
+    while (!stack.empty())
+    {
+        const Frame top = stack.back();
+        const FormNode &node = form.nodes[top.node];
+        const bool scale = node.op == FormNode::Op::Repeat || node.op == FormNode::Op::Stretch;
+        if (top.next < (scale ? 1 : node.parts.size()))
+        {
+            ++stack.back().next;
+            stack.push_back({scale ? node.operand : node.parts[top.next], 0,
+                             pattern.slots, pattern.notes.size()});
+            continue;
+        }
+        stack.pop_back();
+        switch (node.op)
+        {
+        case FormNode::Op::Seq:
+            break;
+        case FormNode::Op::Transform:
+            if (!playFormTerm(form, node, limits, pattern))
+                return false;
+            break;
+        case FormNode::Op::Repeat:
+        case FormNode::Op::Stretch:
+        {
+            const size_t start = top.slot, first = top.note;
+            const size_t factor = node.count;
+            const size_t slots = pattern.slots - start;
+            if (slots > (MAX_PHRASE_SLOTS - start) / factor)
+            {
+                error(node.line, termContext(form.owner, node.term) +
+                      " makes the phrase longer than " +
+                      std::to_string(MAX_PHRASE_SLOTS) + " slots");
+                return false;
+            }
+            // Nested ones would each rescan the whole range for nothing.
+            if (factor == 1)
+                break;
+            const size_t end = pattern.notes.size();
+            if (node.op == FormNode::Op::Stretch)
+            {
+                for (size_t i = first; i < end; ++i)
+                {
+                    DegreeSpan &note = pattern.notes[i];
+                    note.start = start + (note.start - start) * factor;
+                    note.length *= factor;
+                }
+            }
+            else if (end > first)
+            {
+                for (size_t copy = 1; copy < factor; ++copy)
+                {
+                    for (size_t i = first; i < end; ++i)
+                    {
+                        DegreeSpan note = pattern.notes[i];
+                        note.start += copy * slots;
+                        pattern.notes.push_back(note);
+                    }
+                }
+            }
+            pattern.slots = start + factor * slots;
+            break;
+        }
+        case FormNode::Op::Ref:
+        case FormNode::Op::Literal:
+        {
+            const DegreePattern &source = form.pattern(node);
+            if (source.slots > MAX_PHRASE_SLOTS - pattern.slots)
+            {
+                error(node.line, termContext(form.owner, node.term) + " exceeds " +
+                      std::to_string(MAX_PHRASE_SLOTS) + " slots");
+                return false;
+            }
+            for (auto note : source.notes)
+            {
+                note.start += pattern.slots;
+                pattern.notes.push_back(note);
+            }
+            pattern.slots += source.slots;
+            break;
+        }
+        }
+    }
+    return true;
+}
+
+/* One phrase term's spans and slots, added to `phrase'. False with no
+   error for a term whose atom was never parsed, once its shifts are
+   checked. */
+bool
+thcGenLoader::playFormTerm (const Form &form, const FormNode &term, DegreeRange limits,
+                            DegreePattern &phrase)
+{
+    for (size_t i = term.firstShift; i < term.endShift; ++i)
+    {
+        const Form::Shift &shift = form.shifts[i];
+        if (shift.anchor < limits.low || shift.anchor > limits.high)
+        {
+            error(shift.line, "shift moves the phrase anchor outside "
+                  "the keyboard");
+            return false;
+        }
+        phrase.anchors.low = std::min(phrase.anchors.low, (int)shift.anchor);
+        phrase.anchors.high = std::max(phrase.anchors.high, (int)shift.anchor);
+    }
+    if (term.operand == 0)
+        return false;
+
+    const long long shift = term.firstShift == term.endShift ? 0 :
+                            form.shifts[term.endShift - 1].anchor;
+    const FormNode *list = &form.nodes[term.operand];
+    const DegreePattern *steps = &form.pattern(*list);
+    DegreePattern fitted;
+    if (term.rhythm)
+    {
+        if (!fitRhythm(form, term, fitted))
             return false;
         steps = &fitted;
     }
@@ -1462,19 +1637,19 @@ thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
        keeps the sum of a term repeated with `then' from wrapping. */
     if (steps->slots > MAX_PHRASE_SLOTS - phrase.slots)
     {
-        error(list.line, context + " makes the phrase longer than " +
+        error(list->line, termContext(form.owner, term.term) + " makes the phrase longer than " +
               std::to_string(MAX_PHRASE_SLOTS) + " slots");
         return false;
     }
 
     // A nested shift must land on the keyboard even if its term is silent.
-    const long long low = shift + (invert ? -(long long)steps->anchors.high :
-                                            (long long)steps->anchors.low);
-    const long long high = shift + (invert ? -(long long)steps->anchors.low :
-                                             (long long)steps->anchors.high);
+    const long long low = shift + (term.invert ? -(long long)steps->anchors.high :
+                                                 (long long)steps->anchors.low);
+    const long long high = shift + (term.invert ? -(long long)steps->anchors.low :
+                                                  (long long)steps->anchors.high);
     if (low < limits.low || high > limits.high)
     {
-        error(list.line, "shift moves the phrase anchor outside the keyboard");
+        error(list->line, "shift moves the phrase anchor outside the keyboard");
         return false;
     }
     phrase.anchors.low = std::min(phrase.anchors.low, (int)low);
@@ -1486,81 +1661,31 @@ thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
     {
         /* Widened first, so that turning over the most negative int
            cannot overflow. */
-        const long long offset = invert ? -(long long)note.degree :
-                                          note.degree;
+        const long long offset = term.invert ? -(long long)note.degree :
+                                               note.degree;
 
         const long long degree = shift + offset;
         if (degree < limits.low || degree > limits.high)
         {
-            error(list.line, "phrase degree " + std::to_string(offset) +
+            error(list->line, "phrase degree " + std::to_string(offset) +
                   " is outside the keyboard");
             return false;
         }
 
-        const size_t start = retrograde ?
+        const size_t start = term.retrograde ?
             steps->slots - note.start - note.length : note.start;
 
         phrase.notes.push_back({(int)degree,
                                 phrase.slots + start, note.length, note.accented});
     }
 
-    if (retrograde)
+    if (term.retrograde)
         std::reverse(phrase.notes.begin() + first, phrase.notes.end());
 
     phrase.slots += steps->slots;
     return true;
 }
 
-bool
-thcGenLoader::scalePhraseRange (DegreePattern &phrase, size_t start, size_t first,
-                                const std::string &context)
-{
-    const Token op = take();
-    const Token count = take();
-    const char *last = count.text.data() + count.text.size();
-    size_t factor = 0;
-    const auto parsed = std::from_chars(count.text.data(), last, factor);
-    if (count.kind != Token::NUMBER || parsed.ec != std::errc() ||
-        parsed.ptr != last || factor == 0)
-    {
-        error(count.line, context + ": " + op.text + " wants a positive integer count");
-        return false;
-    }
-    const size_t slots = phrase.slots - start;
-    if (slots > (MAX_PHRASE_SLOTS - start) / factor)
-    {
-        error(count.line, context + " makes the phrase longer than " +
-              std::to_string(MAX_PHRASE_SLOTS) + " slots");
-        return false;
-    }
-    // Nested ones would each rescan the whole range for nothing.
-    if (factor == 1)
-        return true;
-    const size_t end = phrase.notes.size();
-    if (op.text == "stretch")
-    {
-        for (size_t i = first; i < end; ++i)
-        {
-            DegreeSpan &note = phrase.notes[i];
-            note.start = start + (note.start - start) * factor;
-            note.length *= factor;
-        }
-    }
-    else if (end > first)
-    {
-        for (size_t copy = 1; copy < factor; ++copy)
-        {
-            for (size_t i = first; i < end; ++i)
-            {
-                DegreeSpan note = phrase.notes[i];
-                note.start += copy * slots;
-                phrase.notes.push_back(note);
-            }
-        }
-    }
-    phrase.slots = start + factor * slots;
-    return true;
-}
 
 /* `scale major19 degrees nineteen "0 3 6 8 11 14 17";'
  *
