@@ -164,8 +164,8 @@ private:
     bool parsePhrase (void);
     bool appendPhraseSequence (DegreeRange limits, const std::string &owner,
                                DegreePattern &pattern, bool groupedBody = false);
-    bool repeatPhraseRange (DegreePattern &pattern, size_t start, size_t first,
-                            const std::string &context);
+    bool scalePhraseRange (DegreePattern &pattern, size_t start, size_t first,
+                           const std::string &context);
     bool appendPhraseTerm (DegreeRange limits, const std::string &context,
                            DegreePattern &pattern);
     bool requireChainTuning (size_t chain, const std::string &tuning,

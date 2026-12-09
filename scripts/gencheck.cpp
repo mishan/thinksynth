@@ -17217,9 +17217,15 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         // written out with its ties and rests.
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
             " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";"
-            " motif twice (\"0\" then \"1\") repeat 2;";
+            " motif twice (\"0\" then \"1\") repeat 2;"
+            " motif slow (\"0\" then \"1\") stretch 2;";
         const struct { const char *fitted, *written; } fits[] = {
             { "twice then \"4\"", "\"0 1 0 1 4\"" },
+            { "slow then \"4\"", "\"0 _ 1 _ 4\"" },
+            { "\"2\" then (\"0 _\" then \". 4\") stretch 2 then \"1\"",
+              "\"2 0 _ _ _ . . 4 _ 1\"" },
+            { "((\". 2\" stretch 2) repeat 2 then \".\") stretch 1",
+              "\". . 2 _ . . 2 _ .\"" },
             { "(rise with knock then shift 2 rise with reply) repeat 2"
               " then retrograde rise with knock",
               "rise with knock then shift 2 rise with reply then rise with knock"
@@ -17605,6 +17611,11 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
         { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
           "longer than 1048576 slots" },
+        { "stretch-zero", edo + "phrase p in m from C4 \"0\" stretch 0;", "positive integer" },
+        { "stretch-fraction", edo + "phrase p in m from C4 \"0\" stretch 1.5;",
+          "positive integer" },
+        { "stretch-limit", edo + "phrase p in m from C4 \"0\" then \".\" stretch 1048576;",
+          "longer than 1048576 slots" },
         { "repeat-zero", edo + "phrase p in m from C4 \".\" repeat 0;", "positive integer" },
         { "repeat-fraction", edo + "phrase p in m from C4 \"0\" repeat 1.25;", "positive integer" },
         { "repeat-too-long", edo + "phrase p in m from C4 \"0\" then \".\" repeat 1048576;",
@@ -17633,6 +17644,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "rhythm cannot be named 'then'" },
         { "motif-named-with", "motif with \"0\";", "motif cannot be named 'with'" },
         { "rhythm-named-repeat", "rhythm repeat \"x\";", "rhythm cannot be named 'repeat'" },
+        { "motif-named-stretch", "motif stretch \"0\";", "motif cannot be named 'stretch'" },
         { "rhythm-one-attack", edo + "rhythm r \"x\"; phrase p in m from C4 \"\" with r;",
           "rhythm 'r' has 1 attack; given 0 degrees" },
         { "rhythm-non-degree", edo + "rhythm r \"x\"; phrase p in m from C4 \".\" with r;",

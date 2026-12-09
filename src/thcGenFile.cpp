@@ -919,7 +919,7 @@ static bool
 isPhraseWord (const std::string &word)
 {
     static const char *const words[] = {
-        "then", "invert", "retrograde", "shift", "with", "repeat",
+        "then", "invert", "retrograde", "shift", "with", "repeat", "stretch",
         NULL };
 
     for (int i = 0; words[i] != NULL; i++)
@@ -1250,8 +1250,9 @@ thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner
 
         for (;;)
         {
-            if (peek().kind == Token::WORD && peek().text == "repeat" &&
-                !repeatPhraseRange(phrase, range.slot, range.note, context))
+            if (peek().kind == Token::WORD &&
+                (peek().text == "repeat" || peek().text == "stretch") &&
+                !scalePhraseRange(phrase, range.slot, range.note, context))
                 return false;
             if (peek().kind != Token::PUNCT || peek().text != ")")
                 break;
@@ -1424,31 +1425,40 @@ thcGenLoader::appendPhraseTerm (DegreeRange limits, const std::string &context,
 }
 
 bool
-thcGenLoader::repeatPhraseRange (DegreePattern &phrase, size_t start, size_t first,
-                                 const std::string &context)
+thcGenLoader::scalePhraseRange (DegreePattern &phrase, size_t start, size_t first,
+                                const std::string &context)
 {
-    take(); // repeat
+    const Token op = take();
     const Token count = take();
     const char *last = count.text.data() + count.text.size();
-    size_t plays = 0;
-    const auto parsed = std::from_chars(count.text.data(), last, plays);
+    size_t factor = 0;
+    const auto parsed = std::from_chars(count.text.data(), last, factor);
     if (count.kind != Token::NUMBER || parsed.ec != std::errc() ||
-        parsed.ptr != last || plays == 0)
+        parsed.ptr != last || factor == 0)
     {
-        error(count.line, context + ": repeat wants a positive integer count");
+        error(count.line, context + ": " + op.text + " wants a positive integer count");
         return false;
     }
     const size_t slots = phrase.slots - start;
-    if (slots > (MAX_PHRASE_SLOTS - start) / plays)
+    if (slots > (MAX_PHRASE_SLOTS - start) / factor)
     {
         error(count.line, context + " makes the phrase longer than " +
               std::to_string(MAX_PHRASE_SLOTS) + " slots");
         return false;
     }
     const size_t end = phrase.notes.size();
-    if (end > first)
+    if (op.text == "stretch")
     {
-        for (size_t copy = 1; copy < plays; ++copy)
+        for (size_t i = first; i < end; ++i)
+        {
+            DegreeSpan &note = phrase.notes[i];
+            note.start = start + (note.start - start) * factor;
+            note.length *= factor;
+        }
+    }
+    else if (end > first)
+    {
+        for (size_t copy = 1; copy < factor; ++copy)
         {
             for (size_t i = first; i < end; ++i)
             {
@@ -1458,7 +1468,7 @@ thcGenLoader::repeatPhraseRange (DegreePattern &phrase, size_t start, size_t fir
             }
         }
     }
-    phrase.slots = start + plays * slots;
+    phrase.slots = start + factor * slots;
     return true;
 }
 

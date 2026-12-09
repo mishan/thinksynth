@@ -771,8 +771,8 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`
-or `repeat`.
+A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`,
+`repeat` or `stretch`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -840,8 +840,14 @@ phrase verse in major19 from C4
 Each eight-slot term contributes its full length, so the ending begins
 at slot 32 even if the answer ends with a rest.
 
+A following `stretch N` multiplies a term's or group's slot count, note
+lengths and rests by a positive integer. Each accent stays on its original
+attack. For example, `"2" then ("0 _" then ". 4") stretch 2` plays
+`"2 0 _ _ _ . . 4 _"`. The step clock and other chains keep their tempo.
+Use parentheses to combine postfix operators, as in `(call stretch 2) repeat 3`.
+
 A motif can name a whole parenthesized sequence. Its body can use
-previously declared motifs and rhythms, nested groups, and `repeat`.
+previously declared motifs and rhythms, nested groups, `repeat`, and `stretch`.
 
 ```
 motif exchange (call with knock then shift 2 answer with reply);
