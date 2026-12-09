@@ -1533,6 +1533,9 @@ thcGenLoader::scalePhraseRange (DegreePattern &phrase, size_t start, size_t firs
               std::to_string(MAX_PHRASE_SLOTS) + " slots");
         return false;
     }
+    // Nested ones would each rescan the whole range for nothing.
+    if (factor == 1)
+        return true;
     const size_t end = phrase.notes.size();
     if (op.text == "stretch")
     {
