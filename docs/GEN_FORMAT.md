@@ -771,8 +771,8 @@ with a `mode` is.
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
-A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`
-or `repeat`.
+A motif may not be named `invert`, `retrograde`, `then`, `shift`, `with`,
+`repeat` or `stretch`.
 
 ```
 motif rise "0 2 4 7 . 4 2 -1";
@@ -839,6 +839,47 @@ phrase verse in major19 from C4
 
 Each eight-slot term contributes its full length, so the ending begins
 at slot 32 even if the answer ends with a rest.
+
+A following `stretch N` multiplies a term's or group's slot count, note
+lengths and rests by a positive integer. Each accent stays on its original
+attack. For example, `"2" then ("0 _" then ". 4") stretch 2` plays
+`"2 0 _ _ _ . . 4 _"`. The step clock and other chains keep their tempo.
+Use parentheses to combine postfix operators, as in `(call stretch 2) repeat 3`.
+
+A motif can name a whole parenthesized sequence. Its body can use
+previously declared motifs and rhythms, nested groups, `repeat`, and `stretch`.
+
+```
+motif exchange (call with knock then shift 2 answer with reply);
+motif verse (exchange repeat 2 then retrograde call with knock);
+phrase opening in major19 from C4 verse;
+phrase reprise in major19 from Eb4 verse;
+```
+
+A named group stores scale-degree offsets, attack lengths, accents and
+rests. Each phrase supplies its own mode and anchor. The loader checks
+the resulting keys and shifted anchors at that use site. The same
+1,048,576-slot limit applies to each expanded group and phrase.
+
+Generate a named rhythm with `rhythm tresillo euclid 3 of 8;`. The first
+count is the number of attacks and the second is the number of slots
+(1-64). Both are integer literals. Zero attacks gives a full cycle of rests.
+Each attack is unaccented and one slot long. Placement matches
+`gen::euclid` at zero rotation, so 3 of 8 reads `x . . x . . x .`.
+Use the name anywhere a rhythm is accepted, including inside a group.
+
+A rhythm can also name a group of previously declared rhythms or quoted slot
+lists. Join them with `then` and use `repeat` or `stretch` on a term or a
+group. Each term carries its own ties, rests and accents. Use the
+finished rhythm with any pitch list that supplies one degree per attack.
+
+```
+rhythm tap "X .";
+rhythm ring "x _";
+rhythm turnaround (tap repeat 3 then ring);
+phrase rising in major19 from C4 "0 1 2 4" with turnaround;
+phrase falling in major19 from C4 "4 2 1 0" with turnaround;
+```
 
 In a named rhythm, uppercase `X` starts an accented note and consumes
 one degree just like `x`. For example, `"x X _ ."` accents the second

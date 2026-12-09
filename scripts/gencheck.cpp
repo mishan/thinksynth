@@ -17216,8 +17216,18 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         // A phrase fitted to named rhythms plays as the same phrase
         // written out with its ties and rests.
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
-            " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";";
+            " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";"
+            " motif twice (\"0\" then \"1\") repeat 2;"
+            " motif slow (\"0\" then \"1\") stretch 2;"
+            " rhythm beat (\"X\" then \"x _\") repeat 2; rhythm spelled \"X x _ X x _\";";
         const struct { const char *fitted, *written; } fits[] = {
+            { "twice then \"4\"", "\"0 1 0 1 4\"" },
+            { "slow then \"4\"", "\"0 _ 1 _ 4\"" },
+            { "\"0 1 2 3\" with beat", "\"0 1 2 3\" with spelled" },
+            { "\"2\" then (\"0 _\" then \". 4\") stretch 2 then \"1\"",
+              "\"2 0 _ _ _ . . 4 _ 1\"" },
+            { "((\". 2\" stretch 2) repeat 2 then \".\") stretch 1",
+              "\". . 2 _ . . 2 _ .\"" },
             { "(rise with knock then shift 2 rise with reply) repeat 2"
               " then retrograde rise with knock",
               "rise with knock then shift 2 rise with reply then rise with knock"
@@ -17249,6 +17259,73 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             if (fitted.empty() || fitted != written)
                 fail(std::string("a fitted rhythm plays unlike it written out: ") +
                      fit.fitted);
+        }
+
+        // Compare the value against the live generator over multiple cycles.
+        for (int fills : {1, 3, 5, 8})
+        {
+            std::string pitches;
+            for (int i = 0; i < fills; ++i)
+                pitches += "0 ";
+            const std::string count = std::to_string(fills);
+            const auto value = tapeBody(plugins, synth, "Euclidean value",
+                kEdo19 + std::string("rhythm e euclid ") + count + " of 8;" +
+                player("\"" + pitches + "\" with e", "100 ms", "0.5"), 2.35);
+            const auto stage = tapeBody(plugins, synth, "Euclidean generator",
+                "chain c { stage s gen::euclid { steps = 8; fills = " + count +
+                "; notes = \"C4\"; period = 100 ms; hold = 50 ms; vel = 73; };"
+                " sink { channel = 1; }; };", 2.35);
+            if (value.empty() || value != stage)
+                fail("Euclidean rhythm disagrees with generator for " + count + " of 8");
+        }
+        const std::string silent = "rhythm e euclid 0 of 64;";
+        const auto gap = tapeBody(plugins, synth, "silent Euclidean cycle", kEdo19 +
+            silent + player("\"\" with e then \"0\"", "100 ms", "1"), 7.1);
+        const auto rests = tapeBody(plugins, synth, "explicit silent cycle",
+            std::string(kEdo19) + player("\".\" repeat 64 then \"0\"", "100 ms", "1"), 7.1);
+        if (gap.empty() || gap != rests)
+            fail("zero fills must retain the full Euclidean cycle");
+
+        const std::string groupedRhythm =
+            "rhythm tap \"X .\"; rhythm pair (tap then \"x _\");"
+            "rhythm form ((pair repeat 2) stretch 2 then \".\");";
+        const std::string flatRhythm = "rhythm form \"X _ . . x _ _ _ X _ . . x _ _ _ .\";";
+        for (const char *use : {"with form", "with retrograde form"})
+        {
+            const std::string body = player(std::string("\"0 2 4 1\" ") + use, "100 ms", "0.8");
+            const auto grouped = tapeBody(plugins, synth, "grouped rhythm",
+                                          kEdo19 + groupedRhythm + body, 4.1);
+            const auto flat = tapeBody(plugins, synth, "flat rhythm",
+                                       kEdo19 + flatRhythm + body, 4.1);
+            if (grouped.empty() || grouped != flat)
+                fail("grouped rhythm differs from its expanded slots");
+        }
+
+        // The same named group must resolve anew in each mode and at each anchor.
+        const std::string vocabulary =
+            "motif call \"0 0 2 4\"; motif answer \"4 2 1 0\";"
+            "rhythm knock \"X x _ . x _ x .\"; rhythm reply \". x _ x X . x _\";";
+        const std::string terms = "call with knock then shift 2 answer with reply";
+        const std::string groups = "motif exchange (" + terms + ");"
+            "motif verse (exchange repeat 2 then retrograde call with knock);";
+        for (const char *tuning : {kEdo19, kTritave})
+        {
+            for (const char *anchor : {"C4", "Eb4"})
+            {
+                const std::string prefix =
+                    tuning + vocabulary + "phrase p in m from " + anchor + " ";
+                const std::string stage = "; chain c { stage s gen::phrase { phrase = p;"
+                    " step = 100 ms; vel = 70; accent = 25; }; sink { channel = 1; }; };";
+                const auto named = tapeBody(plugins, synth, "named motif group",
+                    vocabulary + groups + tuning +
+                    "phrase p in m from " + anchor + " verse" + stage, 4.1);
+                const auto flat = tapeBody(plugins, synth, "expanded motif group",
+                    prefix + terms + " then " + terms +
+                    " then retrograde call with knock" + stage, 4.1);
+                if (named.empty() || named != flat)
+                    fail(std::string("named motif group changed events at ") +
+                         anchor + " in " + tuning);
+            }
         }
 
         for (int boost : {0, 20, 90})
@@ -17563,11 +17640,35 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
     }
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
+        { "named-group-self", "motif a (a);", "declared motif" },
+        { "named-group-forward", "motif a (b); motif b \"0\";", "declared motif" },
+        { "named-group-missing-close", "motif a (\"0\";", "close group" },
+        { "named-group-limit", "motif a (\". .\" repeat 524288); motif b (a then a);",
+          "longer than 1048576 slots" },
+        { "named-group-silent-shift", edo + "motif a (shift -24 \".\"); phrase p in m from C4 a;",
+          "anchor outside the keyboard" },
         { "group-empty", edo + "phrase p in m from C4 ();", "expected a phrase term" },
         { "group-dangling", edo + "phrase p in m from C4 (\"0\" then );", "expected a phrase term" },
         { "group-unclosed", edo + "phrase p in m from C4 (\"0\";", "close group" },
         { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
         { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
+          "longer than 1048576 slots" },
+        { "euclid-overfill", "rhythm e euclid 5 of 4;", "at most one attack" },
+        { "euclid-empty-cycle", "rhythm e euclid 0 of 0;", "1 to 64" },
+        { "euclid-long-cycle", "rhythm e euclid 1 of 65;", "1 to 64" },
+        { "euclid-fraction", "rhythm e euclid 1.5 of 4;", "integer counts" },
+        { "euclid-negative", "rhythm e euclid -1 of 4;", "integer counts" },
+        { "euclid-missing-of", "rhythm e euclid 3 8;", "expected 'of'" },
+        { "rhythm-group-forward", "rhythm a (b); rhythm b \"x\";", "declared rhythm" },
+        { "rhythm-group-self", "rhythm a (a);", "declared rhythm" },
+        { "rhythm-group-empty", "rhythm a ();", "expected a rhythm term" },
+        { "rhythm-group-unclosed", "rhythm a (\"x\";", "close group" },
+        { "rhythm-group-tie", "rhythm a (\"x\" then \"_\");", "tie needs" },
+        { "rhythm-group-limit", "rhythm a (\".\" stretch 1048576 then \"x\");", "1048576 slots" },
+        { "stretch-zero", edo + "phrase p in m from C4 \"0\" stretch 0;", "positive integer" },
+        { "stretch-fraction", edo + "phrase p in m from C4 \"0\" stretch 1.5;",
+          "positive integer" },
+        { "stretch-limit", edo + "phrase p in m from C4 \"0\" then \".\" stretch 1048576;",
           "longer than 1048576 slots" },
         { "repeat-zero", edo + "phrase p in m from C4 \".\" repeat 0;", "positive integer" },
         { "repeat-fraction", edo + "phrase p in m from C4 \"0\" repeat 1.25;", "positive integer" },
@@ -17597,6 +17698,7 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "rhythm cannot be named 'then'" },
         { "motif-named-with", "motif with \"0\";", "motif cannot be named 'with'" },
         { "rhythm-named-repeat", "rhythm repeat \"x\";", "rhythm cannot be named 'repeat'" },
+        { "motif-named-stretch", "motif stretch \"0\";", "motif cannot be named 'stretch'" },
         { "rhythm-one-attack", edo + "rhythm r \"x\"; phrase p in m from C4 \"\" with r;",
           "rhythm 'r' has 1 attack; given 0 degrees" },
         { "rhythm-non-degree", edo + "rhythm r \"x\"; phrase p in m from C4 \".\" with r;",
