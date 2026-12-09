@@ -861,6 +861,19 @@ rests. Each phrase supplies its own mode and anchor. The loader checks
 the resulting keys and shifted anchors at that use site. The same
 1,048,576-slot limit applies to each expanded group and phrase.
 
+A rhythm can also name a group of previously declared rhythms or quoted slot
+lists. Join them with `then` and use `repeat` or `stretch` on a term or a
+group. Each term carries its own ties, rests and accents. Use the
+finished rhythm with any pitch list that supplies one degree per attack.
+
+```
+rhythm tap "X .";
+rhythm ring "x _";
+rhythm turnaround (tap repeat 3 then ring);
+phrase rising in major19 from C4 "0 1 2 4" with turnaround;
+phrase falling in major19 from C4 "4 2 1 0" with turnaround;
+```
+
 In a named rhythm, uppercase `X` starts an accented note and consumes
 one degree just like `x`. For example, `"x X _ ."` accents the second
 attack and sustains it for two slots. Both kinds of retrograde carry

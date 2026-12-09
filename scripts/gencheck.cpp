@@ -17218,10 +17218,12 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         const std::string rhythms = "rhythm knock \"x x _ . x _ x .\";"
             " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";"
             " motif twice (\"0\" then \"1\") repeat 2;"
-            " motif slow (\"0\" then \"1\") stretch 2;";
+            " motif slow (\"0\" then \"1\") stretch 2;"
+            " rhythm beat (\"X\" then \"x _\") repeat 2; rhythm spelled \"X x _ X x _\";";
         const struct { const char *fitted, *written; } fits[] = {
             { "twice then \"4\"", "\"0 1 0 1 4\"" },
             { "slow then \"4\"", "\"0 _ 1 _ 4\"" },
+            { "\"0 1 2 3\" with beat", "\"0 1 2 3\" with spelled" },
             { "\"2\" then (\"0 _\" then \". 4\") stretch 2 then \"1\"",
               "\"2 0 _ _ _ . . 4 _ 1\"" },
             { "((\". 2\" stretch 2) repeat 2 then \".\") stretch 1",
@@ -17257,6 +17259,21 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             if (fitted.empty() || fitted != written)
                 fail(std::string("a fitted rhythm plays unlike it written out: ") +
                      fit.fitted);
+        }
+
+        const std::string groupedRhythm =
+            "rhythm tap \"X .\"; rhythm pair (tap then \"x _\");"
+            "rhythm form ((pair repeat 2) stretch 2 then \".\");";
+        const std::string flatRhythm = "rhythm form \"X _ . . x _ _ _ X _ . . x _ _ _ .\";";
+        for (const char *use : {"with form", "with retrograde form"})
+        {
+            const std::string body = player(std::string("\"0 2 4 1\" ") + use, "100 ms", "0.8");
+            const auto grouped = tapeBody(plugins, synth, "grouped rhythm",
+                                          kEdo19 + groupedRhythm + body, 4.1);
+            const auto flat = tapeBody(plugins, synth, "flat rhythm",
+                                       kEdo19 + flatRhythm + body, 4.1);
+            if (grouped.empty() || grouped != flat)
+                fail("grouped rhythm differs from its expanded slots");
         }
 
         // The same named group must resolve anew in each mode and at each anchor.
@@ -17611,6 +17628,12 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "group-unopened", edo + "phrase p in m from C4 \"0\");", "unexpected ')'" },
         { "group-limit", edo + "phrase p in m from C4 \"0\" then (\".\" then \".\") repeat 524288;",
           "longer than 1048576 slots" },
+        { "rhythm-group-forward", "rhythm a (b); rhythm b \"x\";", "declared rhythm" },
+        { "rhythm-group-self", "rhythm a (a);", "declared rhythm" },
+        { "rhythm-group-empty", "rhythm a ();", "expected a rhythm term" },
+        { "rhythm-group-unclosed", "rhythm a (\"x\";", "close group" },
+        { "rhythm-group-tie", "rhythm a (\"x\" then \"_\");", "tie needs" },
+        { "rhythm-group-limit", "rhythm a (\".\" stretch 1048576 then \"x\");", "1048576 slots" },
         { "stretch-zero", edo + "phrase p in m from C4 \"0\" stretch 0;", "positive integer" },
         { "stretch-fraction", edo + "phrase p in m from C4 \"0\" stretch 1.5;",
           "positive integer" },

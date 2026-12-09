@@ -162,8 +162,10 @@ private:
                     const DegreePattern &pitches, DegreePattern &steps);
     bool parseMotif (void);
     bool parsePhrase (void);
+    enum class SequenceKind { Phrase, Motif, Rhythm };
+    bool appendRhythmTerm (const std::string &context, DegreePattern &pattern);
     bool appendPhraseSequence (DegreeRange limits, const std::string &owner,
-                               DegreePattern &pattern, bool groupedBody = false);
+                               DegreePattern &pattern, SequenceKind kind = SequenceKind::Phrase);
     bool scalePhraseRange (DegreePattern &pattern, size_t start, size_t first,
                            const std::string &context);
     bool appendPhraseTerm (DegreeRange limits, const std::string &context,

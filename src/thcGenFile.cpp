@@ -1013,15 +1013,25 @@ thcGenLoader::parseRhythm (void)
         error(name.line, "rhythm wants a fresh rhythm name");
         return false;
     }
-    const Token list = take();
-    if (list.kind != Token::STRING)
-    {
-        error(list.line, "rhythm wants a quoted list of slots");
-        return false;
-    }
     DegreePattern pattern;
-    if (!readDegreePattern(list, "rhythm '" + name.text + "'", pattern,
-                           PatternKind::Rhythm) || !expectPunct(';'))
+    const std::string owner = "rhythm '" + name.text + "'";
+    if (peek().kind == Token::PUNCT && peek().text == "(")
+    {
+        if (!appendPhraseSequence({}, owner, pattern, SequenceKind::Rhythm))
+            return false;
+    }
+    else
+    {
+        const Token list = take();
+        if (list.kind != Token::STRING)
+        {
+            error(list.line, "rhythm wants a quoted list of slots or a parenthesized group");
+            return false;
+        }
+        if (!readDegreePattern(list, owner, pattern, PatternKind::Rhythm))
+            return false;
+    }
+    if (!expectPunct(';'))
         return false;
     rhythms_.emplace(name.text, std::move(pattern));
     return true;
@@ -1104,7 +1114,7 @@ thcGenLoader::parseMotif (void)
     {
         const DegreeRange limits{std::numeric_limits<int>::min(),
                                  std::numeric_limits<int>::max()};
-        if (!appendPhraseSequence(limits, owner, steps, true))
+        if (!appendPhraseSequence(limits, owner, steps, SequenceKind::Motif))
             return false;
     }
     else
@@ -1225,11 +1235,46 @@ thcGenLoader::parsePhrase (void)
 
 static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
 
+bool
+thcGenLoader::appendRhythmTerm (const std::string &context, DegreePattern &pattern)
+{
+    const Token term = take();
+    DegreePattern literal;
+    const DegreePattern *source = &literal;
+    if (term.kind == Token::STRING)
+    {
+        if (!readDegreePattern(term, context, literal, PatternKind::Rhythm))
+            return false;
+    }
+    else
+    {
+        auto found = rhythms_.find(term.text);
+        if (term.kind != Token::WORD || found == rhythms_.end())
+        {
+            error(term.line, context + ": expected a declared rhythm or quoted slots");
+            return false;
+        }
+        source = &found->second;
+    }
+    if (source->slots > MAX_PHRASE_SLOTS - pattern.slots)
+    {
+        error(term.line, context + " exceeds " + std::to_string(MAX_PHRASE_SLOTS) + " slots");
+        return false;
+    }
+    for (auto note : source->notes)
+    {
+        note.start += pattern.slots;
+        pattern.notes.push_back(note);
+    }
+    pattern.slots += source->slots;
+    return true;
+}
+
 /* A group is a range of the phrase being built. Keep open ranges on a
    stack so nesting needs neither recursive parsing nor temporary phrases. */
 bool
 thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner,
-                                    DegreePattern &phrase, bool groupedBody)
+                                    DegreePattern &phrase, SequenceKind kind)
 {
     struct Range { size_t slot, note; int line; };
     std::vector<Range> groups;
@@ -1241,11 +1286,17 @@ thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner
         const std::string context = owner + " term " + std::to_string(term);
         if (!groups.empty() && peek().kind == Token::PUNCT && peek().text == ")")
         {
-            error(peek().line, context + ": expected a phrase term before ')'");
+            error(peek().line, context + ": expected a " +
+                  (kind == SequenceKind::Rhythm ? "rhythm" : "phrase") + " term before ')'");
             return false;
         }
         Range range = {phrase.slots, phrase.notes.size(), peek().line};
-        if (!appendPhraseTerm(limits, context, phrase))
+        if (kind == SequenceKind::Rhythm)
+        {
+            if (!appendRhythmTerm(context, phrase))
+                return false;
+        }
+        else if (!appendPhraseTerm(limits, context, phrase))
             return false;
 
         for (;;)
@@ -1265,7 +1316,7 @@ thcGenLoader::appendPhraseSequence (DegreeRange limits, const std::string &owner
             range = groups.back();
             groups.pop_back();
         }
-        if (groupedBody && groups.empty())
+        if (kind != SequenceKind::Phrase && groups.empty())
             return true;
         if (peek().kind != Token::WORD || peek().text != "then")
             break;
