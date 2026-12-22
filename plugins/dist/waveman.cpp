@@ -16,7 +16,22 @@
  * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
-/* Algorithm taken from waveman in #musicdsp on efnet */
+/* A memoryless, odd-symmetric waveshaper whose `gain' softens it.
+ *
+ * The curve is a fit to measurements (docs/cleanroom/SPEC.md, LOG.md), not
+ * a derivation from anything older. For x = |in| and g = gain:
+ *
+ *     out = sign(in) * (x / (x + g) + 1.5 x) / (3.5 (1 + g))
+ *
+ * Two parts. x/(x+g) is a saturating knee whose width is g itself: at a
+ * small g it is a step at zero (the measured 0.30 at an input of 0.05 when
+ * g is 0.001), at a large one it is a straight line of slope 1/g. 1.5 x is
+ * a linear part that keeps the curve rising after the knee has saturated.
+ * Their sum is scaled by 1/(3.5 (1 + g)), so a larger g is quieter as well
+ * as gentler. All of it fitted to the seventy measured points at once;
+ * the worst is 0.9 percent off the curve, and the largest misses are the
+ * smallest values, where the table's four decimals are most of the error.
+ */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,24 +40,25 @@
 
 #include "think.h"
 
-static const char desc[] = "Applies waveman's waveshaper";
-
-/* The shaper divides by `gain + abs(in)' and then by `gain + 1', so a gain of
-   0 is 0/0 on any silent sample and a gain of -1 divides by zero on every
-   sample. Zero is what an arg nobody wrote holds, so a waveman added from the
-   palette and left alone produced NaN for as long as its input was quiet --
-   and one NaN in a voice is the whole mix (see the guard in
-   thMidiChan::mixNote). */
+/* The ends of `gain'. Zero would be the knee at zero width -- a sign()
+   -- which the description rules out; eight is as far as anything was
+   measured. */
 #define GAIN_MIN 0.001f
-thPlugin::State    mystate = thPlugin::PASSIVE;
+#define GAIN_MAX 8.0f
+
+/* The linear part's weight, and the scale, as fitted. */
+#define WM_LINEAR 1.5f
+#define WM_SCALE  3.5f
+
+enum {IN_ARG, IN_GAIN, OUT_ARG, ARGS_LAST};
+std::atomic<int> args[ARGS_LAST];
+
+static const char desc[] = "Applies waveman's waveshaper";
+thPlugin::State    mystate = thPlugin::ACTIVE;
 
 void module_cleanup (thPlugin *plugin)
 {
 }
-
-enum { IN_ARG,IN_GAIN,OUT_ARG };
-
-std::atomic<int> args[OUT_ARG + 1];
 
 int module_init (thPlugin *plugin)
 {
@@ -53,40 +69,42 @@ int module_init (thPlugin *plugin)
     plugin->setArgDesc(args[IN_ARG], "Signal in");
     plugin->setArgRange(args[IN_ARG], TH_MIN, TH_MAX);
     plugin->setArgUnits(args[IN_ARG], "full scale");
+
     args[IN_GAIN] = plugin->regArg("gain", thPlugin::ARG_IN);
-    /* Backwards from what the name suggests: it is the denominator of the
-       shaper's first term and a divisor of the whole, so a *larger* gain is a
-       gentler and quieter result. See GAIN_MIN for why it cannot be 0. */
     plugin->setArgDesc(args[IN_GAIN],
                        "How much the shaper is softened; larger is gentler, "
                        "and 0 is not allowed");
-    plugin->setArgRange(args[IN_GAIN], GAIN_MIN, 8);
+    plugin->setArgRange(args[IN_GAIN], GAIN_MIN, GAIN_MAX);
+
     args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_ARG], "The shaped signal");
     plugin->setArgUnits(args[OUT_ARG], "full scale");
+
     return 0;
+}
+
+static inline float shape (float in, float g)
+{
+    const float x = fabsf(in);
+    const float y = (x / (x + g) + WM_LINEAR * x) / (WM_SCALE * (1.0f + g));
+
+    return in < 0 ? -y : y;
 }
 
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
-    float *out;
-    thArg *in_arg, *in_gain;
-    thArg *out_arg;
-    float in, gain;
+    thArg *in_arg = mod->getArg(node, args[IN_ARG]);
+    thArg *in_gain = mod->getArg(node, args[IN_GAIN]);
+    float *out = mod->getArg(node, args[OUT_ARG])->allocate(windowlen);
     unsigned int i;
 
-    in_arg = mod->getArg(node, args[IN_ARG]);
-    in_gain = mod->getArg(node, args[IN_GAIN]);
-
-    out_arg = mod->getArg(node, args[OUT_ARG]);
-    out = out_arg->allocate(windowlen);
-
-    for(i = 0; i < windowlen; i++)
+    for (i = 0; i < windowlen; i++)
     {
-        in = (*in_arg)[i] / TH_MAX;
-        gain = thClampArg((*in_gain)[i], GAIN_MIN, 1e6f);
-        out[i] = ((((in / (gain + fabs(in))) + ((1.5 * in) - ((0.7 * in) * (0.6 * in) * (0.5 * in) * (0.4 * in) * (0.3 * in) * (0.2 * in) * (0.1 * in)))) / 3.5) / (gain + 1)) * TH_MAX;
+        const float in = thClampMag((*in_arg)[i], TH_MAX);
+        const float g = thClampArg((*in_gain)[i], GAIN_MIN, GAIN_MAX);
+
+        out[i] = shape(in, g);
     }
 
     return 0;

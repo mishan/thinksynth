@@ -20,9 +20,7 @@
 #define THINK_REALFFT_H
 
 /*
- * The radix-2 decimation-in-frequency FFT osc::pad builds its tables with,
- * and osc::wavetable its levels: Embree and Kimble's (plugins/fft/dsp.c),
- * the twiddle factors the caller's.
+ * The FFT osc::pad builds its tables with, and osc::wavetable its levels.
  *
  * `wr' and `wi' are cos and -sin of pi j / (M / 2) for a transform of M
  * points, j < M / 2; a transform of n = 2^m <= M points reads every
@@ -42,53 +40,107 @@ static inline void thRealFft (std::vector<double> &re, std::vector<double> &im,
                               int m, const std::vector<double> &wr,
                               const std::vector<double> &wi, size_t stride)
 {
+    if (m <= 0 || m >= (int)(8 * sizeof(size_t)) - 1 || stride == 0)
+        return;
+
     const size_t n = (size_t)1 << m;
 
-    size_t le = n, windex = stride;
+    if (re.size() < n || im.size() < n ||
+        wr.size() / stride < n / 2 || wi.size() / stride < n / 2)
+        return;
 
-    for (int l = 0; l < m; l++)
+    /* Bit reversal: j runs through the reversed counterparts of i, kept
+       by adding one at the top bit and carrying downwards. */
+    for (size_t i = 0, j = 0; i < n; i++)
     {
-        const size_t increment = le;
-
-        le >>= 1;
-
-        /* Block by block, each run of butterflies along the arrays rather
-           than across them: the same arithmetic in another order, three
-           times as fast for the cache. */
-        for (size_t b = 0; b < n; b += increment)
-            for (size_t j = 0; j < le; j++)
-            {
-                const double ur = wr[j * windex], ui = wi[j * windex];
-                const size_t i = b + j, ip = i + le;
-                const double tr = re[i] - re[ip], ti = im[i] - im[ip];
-
-                re[i] += re[ip];
-                im[i] += im[ip];
-                re[ip] = tr * ur - ti * ui;
-                im[ip] = tr * ui + ti * ur;
-            }
-
-        windex <<= 1;
-    }
-
-    /* Bit-reversed order back to natural, as the original does after. */
-    for (size_t i = 1, j = 0; i < n - 1; i++)
-    {
-        size_t k = n >> 1;
-
-        while (k <= j)
-        {
-            j -= k;
-            k >>= 1;
-        }
-
-        j += k;
-
         if (i < j)
         {
             std::swap(re[i], re[j]);
             std::swap(im[i], im[j]);
         }
+
+        size_t bit = n >> 1;
+
+        while (bit && (j & bit))
+        {
+            j ^= bit;
+            bit >>= 1;
+        }
+
+        j |= bit;
+    }
+
+    if (n == 2)
+    {
+        const double r = re[1], i = im[1];
+
+        re[1] = re[0] - r;
+        im[1] = im[0] - i;
+        re[0] += r;
+        im[0] += i;
+
+        return;
+    }
+
+    /* The first two passes have twiddles of 1 and -i, so they are adds:
+       one pass of length 4 does both. */
+    for (size_t base = 0; base < n; base += 4)
+    {
+        const double ar = re[base] + re[base + 1];
+        const double ai = im[base] + im[base + 1];
+        const double br = re[base] - re[base + 1];
+        const double bi = im[base] - im[base + 1];
+        const double cr = re[base + 2] + re[base + 3];
+        const double ci = im[base + 2] + im[base + 3];
+        const double dr = re[base + 2] - re[base + 3];
+        const double di = im[base + 2] - im[base + 3];
+
+        /* d times -i is (di, -dr). */
+        re[base] = ar + cr;
+        im[base] = ai + ci;
+        re[base + 2] = ar - cr;
+        im[base + 2] = ai - ci;
+        re[base + 1] = br + di;
+        im[base + 1] = bi - dr;
+        re[base + 3] = br - di;
+        im[base + 3] = bi + dr;
+    }
+
+    /* One twiddle in every `run' is read from the table and the rest made
+       by multiplying by w, itself read exact: no more than three roundings
+       from a value cos() and sin() gave, without streaming the whole table
+       through the cache on every long pass. Every pass from length 8 up is
+       a multiple of it. */
+    const size_t run = 4;
+
+    for (size_t len = 8; len <= n; len <<= 1)
+    {
+        const size_t half = len >> 1;
+        const size_t step = stride * (n / len);
+        const double sr = wr[step], si = wi[step];
+        double *const pr = &re[0], *const pi = &im[0];
+
+        for (size_t base = 0; base < n; base += len)
+            for (size_t j0 = 0; j0 < half; j0 += run)
+            {
+                double twr = wr[j0 * step], twi = wi[j0 * step];
+
+                for (size_t p = base + j0; p < base + j0 + run; p++)
+                {
+                    const size_t q = p + half;
+                    const double tr = twr * pr[q] - twi * pi[q];
+                    const double ti = twr * pi[q] + twi * pr[q];
+                    const double t = twr;
+
+                    pr[q] = pr[p] - tr;
+                    pi[q] = pi[p] - ti;
+                    pr[p] += tr;
+                    pi[p] += ti;
+
+                    twr = t * sr - twi * si;
+                    twi = t * si + twi * sr;
+                }
+            }
     }
 }
 

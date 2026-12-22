@@ -19,29 +19,47 @@
 #ifndef TH_KERNEL_FILT_ALLPASS_H
 #define TH_KERNEL_FILT_ALLPASS_H 1
 
-/* filt::allpass's kernel (libthink/thKernel.h): a first-order allpass,
- * out = a (in - out[-1]) + in[-1], whose coefficient follows the
- * frequency. See allpass.cpp. */
+/* filt::allpass's kernel (libthink/thKernel.h), shared by the plugin and
+ * the compiled units dspcompile writes. See allpass.cpp. */
 
 #include <math.h>
 
+#include "thKernel.h"
+
 struct thkFilterAllpass
 {
-    float prevOut = 0, prevIn = 0;
+    /* How near Nyquist and how near 0 Hz `freq' may be; see allpass.cpp
+       for why these. */
+    static constexpr float FREQ_CEIL = 0.49f, FREQ_FLOOR_HZ = 1.0f;
 
-    /* omega rounded to float before the ratio, as the plugin always has:
-       a double omega is other bits. */
+    /* The previous input and output. */
+    float x1 = 0, y1 = 0;
+
+    /* The coefficient for `freq' Hz at `rate' samples a second. In double,
+       as the plugin has always worked it out: once a control period, so
+       the cost is nothing, and a float w would move every render. */
     static float ctl (float freq, double rate)
     {
-        const float omega = M_PI * freq / rate;
-        return -(1.0 - omega) / (1.0 + omega);
+        const float f = thkClamp(freq, FREQ_FLOOR_HZ, FREQ_CEIL * (float)rate);
+        const double w = M_PI * f / rate;
+
+        return (float)((w - 1.0) / (w + 1.0));
     }
 
+    /* A state under this is no sound, and not a denormal to crawl through. */
+    static float flush (float x) { return fabsf(x) < 1e-30f ? 0 : x; }
+
+    static float clip (float x) { return x > 1 ? 1 : x < -1 ? -1 : x; }
+
+    /* One sample through, given the coefficient ctl() made. */
     float tick (float a, float in)
     {
-        prevOut = a * (in - prevOut) + prevIn;
-        prevIn = in;
-        return prevOut;
+        const float x = thkClampMag(in, 1);
+        const float y = a * x + x1 - a * y1;
+
+        x1 = x;
+        y1 = flush(y);
+        return clip(y);
     }
 };
 
