@@ -559,7 +559,7 @@ Composer::useDocument (Document which)
            the canvas, notes a `listen' grid recorded -- would otherwise
            go with the scheduler. Grids only: a Life board or a CA moves
            on its own, and capturing one is a decision about the piece. */
-        captureGrids();
+        captureGrids(true);
         was.dirty = dirty_;
     }
 
@@ -600,7 +600,7 @@ Composer::wouldLose (void)
         return "";
 
     if (!reloadPending_)
-        captureGrids();
+        captureGrids(false);
 
     std::string lost;
 
@@ -1490,13 +1490,27 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
                                        why), why);
 }
 
+/* Whether a knob sets a grid's size, which then shows part of what is
+   written and would lose the rest by being written back. */
+static bool
+knobSized (const thcGenEdit::Stage &stage)
+{
+    for (const thcGenEdit::Param &p : stage.params)
+        if ((p.name == "steps" || p.name == "rows") &&
+            p.valueText.find('@') != std::string::npos)
+            return true;
+
+    return false;
+}
+
 void
-Composer::captureGrids (void)
+Composer::captureGrids (bool all)
 {
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
         for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
             if (doc_.chains[ci].stages[si].plugin == "grid" &&
-                doc_.chains[ci].stages[si].category == "gen")
+                doc_.chains[ci].stages[si].category == "gen" &&
+                (all || !knobSized(doc_.chains[ci].stages[si])))
                 captureStage(ci, si, false);
 }
 
@@ -2169,7 +2183,7 @@ void
 Composer::onSave (void)
 {
     if (!reloadPending_)
-        captureGrids();
+        captureGrids(false);
 
     if (genPath_.empty())
     {
@@ -2187,7 +2201,7 @@ void
 Composer::onSaveAs (void)
 {
     if (!reloadPending_)
-        captureGrids();
+        captureGrids(false);
 
     Gtk::FileChooserDialog *dialog = new Gtk::FileChooserDialog(
         "Save piece as", Gtk::FileChooser::Action::SAVE);
@@ -4467,40 +4481,6 @@ Composer::presetChanged (const std::string &preset)
         }
 }
 
-/* Whether a grid showing `shown' has nothing on it that `written' does not
-   say. A knob on its steps or rows shows less of a pattern, or more, and
-   neither is an edit to it. */
-static bool
-showsPattern (const std::string &written, const std::string &shown)
-{
-    auto rowsOf = [](const std::string &text)
-    {
-        std::vector<std::string> rows(1);
-
-        for (char c : text)
-            if (c == '/')
-                rows.emplace_back();
-            else if (c == '0')
-                rows.back() += '.';
-            else if (c == '_')
-                rows.back() += '-';
-            else if (strchr("|\" \t\r", c) == NULL)
-                rows.back() += strchr(".-X", c) != NULL ? c : 'x';
-
-        return rows;
-    };
-    const std::vector<std::string> has = rowsOf(written);
-    const std::vector<std::string> shows = rowsOf(shown);
-
-    for (size_t y = 0; y < shows.size(); y++)
-        for (size_t x = 0; x < shows[y].size(); x++)
-            if (shows[y][x] !=
-                (y < has.size() && x < has[y].size() ? has[y][x] : '.'))
-                return false;
-
-    return true;
-}
-
 /* Ask a stage's module what its touchable state is now, and write it
  * back through the ordinary param path.
  *
@@ -4592,14 +4572,11 @@ Composer::captureStage (size_t ci, size_t si, bool report)
 
                 return out;
             };
-            const thcGenEdit::Stage &stage = doc_.chains[ci].stages[si];
-            const bool grid = stage.plugin == "grid";
-            bool same = grid && showsPattern("", text);
+            bool same = false;
 
-            for (const thcGenEdit::Param &p : stage.params)
-                if (p.name == info->name)
-                    same = grid ? showsPattern(p.valueText, text)
-                                : bare(p.valueText) == bare(text);
+            for (const thcGenEdit::Param &p : doc_.chains[ci].stages[si].params)
+                if (p.name == info->name && bare(p.valueText) == bare(text))
+                    same = true;
 
             if (same)
                 continue;

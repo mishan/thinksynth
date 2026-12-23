@@ -928,8 +928,28 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
                " keeps its pattern, and asks nothing").c_str());
     }
 
-    /* Save writes down what a grid has recorded. */
     const std::string file = (dir / "g.gen").string();
+
+    /* Recorded into first, so that what the knob hides is gone from the
+       grid itself. */
+    std::ofstream(file) << grid("@n = 8;\n@r = 2;\n", "@n; rows = @r",
+                                pattern);
+    ComposerPeek::open(win->composer_, file);
+    pump(8);
+    win->composer_->keyOn(ComposerPeek::sched(win->composer_)
+                              ->instruments().at(0).channel, 48, 90);
+    playKnobbed(5, 1);
+    playKnobbed(8, 2);
+    win->activate_action("composer.save");
+    {
+        std::ifstream in(file);
+
+        check(cellsIn(std::string(std::istreambuf_iterator<char>(in), {})) ==
+                  pattern,
+              "Save keeps what a knob has hidden from a grid");
+    }
+
+    /* Save writes down what a grid has recorded. */
 
     for (const bool resized : { false, true })
     {
