@@ -116,6 +116,10 @@ public:
     enum Document { PIECE, SEQUENCE };
 
     void useDocument (Document which);
+
+    /* A line for each of the two with edits that are not in its file, or
+       "". What was drawn on a grid is written down first. */
+    std::string wouldLose (void);
     Document document (void) const { return which_; }
 
     /* The graph behind the instrument track `ci', `si' plays, and so
@@ -323,8 +327,8 @@ protected:
 
     /* Every gen::grid in the piece written back into the work file where
        what it plays has moved from what was loaded or last written: see
-       useDocument. */
-    void captureGrids (void);
+       useDocument. Without `all', not one whose size a knob sets. */
+    void captureGrids (bool all);
 
     /* A grid's `rows' after a change of the graph that plays it, and its
        pattern reshaped from the bottom to match. False, with the edit

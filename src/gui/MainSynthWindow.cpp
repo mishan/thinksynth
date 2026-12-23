@@ -916,10 +916,38 @@ void MainSynthWindow::shutdown (void)
         app->quit();
 }
 
+/* shutdown(), asking first when it would lose somebody's work. */
+void MainSynthWindow::askShutdown (void)
+{
+    /* A number still being typed is an edit once the focus leaves it. */
+    unset_focus();
+
+    const int channels = thSynth::instance()->channelCount();
+    string lost = composer_ != NULL ? composer_->wouldLose() : string();
+
+    for (int chan = 0; chan < channels; chan++)
+    {
+        const string here = wouldLose(chan);
+
+        if (!here.empty())
+            lost += "Channel " + std::to_string(chan + 1) + ": " + here +
+                    ".\n";
+    }
+
+    if (lost.empty())
+    {
+        shutdown();
+        return;
+    }
+
+    lost.pop_back();
+    askQuit(lost, sigc::mem_fun(*this, &MainSynthWindow::shutdown));
+}
+
 /* True: handled, so the window is hidden rather than destroyed. */
 bool MainSynthWindow::onCloseRequest (void)
 {
-    shutdown();
+    askShutdown();
 
     return true;
 }
@@ -1340,7 +1368,7 @@ void MainSynthWindow::populateMenu (void)
 
 void MainSynthWindow::menuQuit (void)
 {
-    shutdown();
+    askShutdown();
 }
 
 void MainSynthWindow::menuAbout (void)
@@ -3070,7 +3098,7 @@ string MainSynthWindow::wouldLose (int chan)
     gthPatchManager::PatchFile *patch = patchMgr->getPatch(chan);
     string lost;
 
-    if (patch != NULL && patchMgr->isDirty(chan))
+    if (patch != NULL && patchMgr->isDirty(chan) && !patch->fromPiece)
         lost = (patch->filename.empty()
                 ? string("This patch")
                 : thUtil::basename(patch->filename.c_str())) +
@@ -3128,6 +3156,11 @@ void MainSynthWindow::askDiscard (const string &what,
                                   sigc::slot<void ()> discard)
 {
     confirmDiscard(this, what, discard);
+}
+
+void MainSynthWindow::askQuit (const string &what, sigc::slot<void ()> quit)
+{
+    confirmQuit(this, what, quit);
 }
 
 void MainSynthWindow::queueSavePatch (string file, int chan)

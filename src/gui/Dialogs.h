@@ -77,6 +77,10 @@ void confirmOverwrite (Gtk::Window *parent, const std::string &path,
 void confirmDiscard (Gtk::Window *parent, const std::string &what,
                      const sigc::slot<void ()> &discard);
 
+/* The same before quitting, `what' a line for each thing that would go. */
+void confirmQuit (Gtk::Window *parent, const std::string &what,
+                  const sigc::slot<void ()> &quit);
+
 /* Hides a dialog and frees it once the response that asked for it has
    finished being delivered.
  *

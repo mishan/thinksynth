@@ -261,6 +261,7 @@ protected:
        out of the program go through it; see the definition for why neither
        lets GTK close the window itself. */
     void shutdown (void);
+    void askShutdown (void);
     bool onCloseRequest (void);
     void rememberGeometry (void);
 
@@ -303,6 +304,7 @@ protected:
     virtual void askPatchFile (sigc::slot<void (string)> chosen);
     virtual void askDsp (int chan, sigc::slot<void (string)> chosen);
     virtual void askDiscard (const string &what, sigc::slot<void ()> discard);
+    virtual void askQuit (const string &what, sigc::slot<void ()> quit);
     virtual void askTuningFile (bool keymap, sigc::slot<void (string)> chosen);
 
     /* Names an action, gives it something to do, and optionally a key.

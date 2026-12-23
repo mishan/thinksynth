@@ -174,7 +174,9 @@ these are the rules across panes.
 - **A rebuild never loses an unsaved edit or its history**, and replacing what
   a pane edits asks first where there is something to lose. The desktop holds
   a changed graph editor across a page rebuild and asks before Open, Revert or
-  Change DSP discards it. The browser page has no Save, since the text is the
+  Change DSP discards it, and before quitting, where it names each unsaved
+  patch, graph, piece and sequence. An instrument as its piece loaded it is
+  not unsaved work. The browser page has no Save, since the text is the
   file, so there the rule is only that a rebuild keeps the history.
 - **A number beside a slider has no stepper buttons**; a number with no slider
   keeps them.
