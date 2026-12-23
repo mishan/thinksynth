@@ -41,9 +41,10 @@
  *   - The corner. Four coincident one-poles are 3 dB down where each one is
  *     3/4 dB down, at tan(pi f / rate) = 0.43497 g (0.43497 is the square
  *     root of 2^(1/4) - 1), so `cutoffhz' sets g = tan(pi hz / rate) /
- *     0.43497 and is exact. `cutoff' is the shipped instruments' own 0 to 1
- *     scale, which the measurement in SPEC.md gives as corners at 44.1 kHz;
- *     as a fraction of the rate it is the least-squares quartic
+ *     0.43497 and is exact, up to HZ_FRAC_MAX of the rate. `cutoff' is the
+ *     shipped instruments' own 0 to 1 scale, which the measurement in
+ *     SPEC.md gives as corners at 44.1 kHz; as a fraction of the rate it is
+ *     the least-squares quartic
  *     0.25521 c + 0.1837 c^2 + 1.2589 c^3 - 1.27665 c^4 through them, held
  *     at its maximum, 0.4592 of the rate, from c = 0.8847 where it turns
  *     over.
@@ -54,12 +55,12 @@
  *     what keeps `res' meaning nearly the same thing at every cutoff. The
  *     scale is RES_TOP + RES_SPAN (1 - corner / FRAC_PEAK): 1.13 at a cutoff
  *     of 0.3 and 1.06 at 0.6, which is what the measured passband levels
- *     and resonance peaks ask for there, and 1.02 at the top. Always over
- *     1, so a res of 1 oscillates at every cutoff -- but the onset, at
- *     1/scale, is under it: about 0.88 at a cutoff of 0.3, 0.94 at 0.6 and
- *     0.98 at the top. SPEC.md's prose puts the onset at 1; its measured
- *     peaks at 0.3 need it at about 0.88 in this ladder. LOG.md has the
- *     numbers.
+ *     and resonance peaks ask for there, 1.02 at the top of `cutoff' and
+ *     1.01 at the top of `cutoffhz'. Always over 1, so a res of 1
+ *     oscillates at every cutoff -- but the onset, at 1/scale, is under it:
+ *     about 0.88 at a cutoff of 0.3, 0.94 at 0.6 and 0.98 at the top of
+ *     `cutoff'. SPEC.md's prose puts the onset at 1; its measured peaks at
+ *     0.3 need it at about 0.88 in this ladder. LOG.md has the numbers.
  *
  *   - The passband falls as the resonance rises, as 1/(1 + k): the ladder's
  *     own behavior and nothing added.
@@ -85,17 +86,27 @@
 #define CUTOFF_MAX 0.999f
 #define RES_MAX    1.0f
 
-/* The fitted corner curve: its turning point, and its value there, which
-   is also the highest corner `cutoffhz' may ask for. */
+/* The fitted corner curve: its turning point, and its value there. */
 #define CUT_PEAK  0.8847378714
 #define FRAC_PEAK 0.4592012162
+
+/* The highest corner `cutoffhz' may ask for, as a fraction of the rate. At
+   Nyquist g is infinite and a stage's pole is on the unit circle at -1.
+   The nearer the ceiling is to it, the more a stage's state holds, and a
+   cutoff falling fast from there lets that out: modulation that overshoots
+   sits at the ceiling. At 0.49, filt::svf's ceiling too, the pole is at
+   -0.973. */
+#define HZ_FRAC_MAX 0.49
 
 /* sqrt(2^(1/4) - 1): where four coincident one-poles are 3 dB down, as a
    fraction of one stage's own (prewarped) corner. */
 #define CORNER_RATIO 0.4349655341
 
-/* The table of kcrit against the corner's fraction of the rate. */
+/* The table of kcrit against the corner's fraction of the rate: KCRIT_LEN
+   steps up to FRAC_PEAK, and on in the same steps to KCRIT_TOP, the first
+   past HZ_FRAC_MAX. */
 #define KCRIT_LEN 1024
+#define KCRIT_TOP 1093
 
 #define MG_FLUSH 1e-30f
 
@@ -111,7 +122,7 @@ std::atomic<int> args[ARGS_LAST];
 static const char desc[] = "Moog Filter";
 thPlugin::State    mystate = thPlugin::ACTIVE;
 
-static float kcritTable[KCRIT_LEN + 1];
+static float kcritTable[KCRIT_TOP + 1];
 
 /* The loop gain at which the ladder oscillates, for one stage coefficient.
  *
@@ -159,7 +170,7 @@ int module_init (thPlugin *plugin)
     plugin->setDesc (desc);
     plugin->setState (mystate);
 
-    for (int i = 0; i <= KCRIT_LEN; i++)
+    for (int i = 0; i <= KCRIT_TOP; i++)
         kcritTable[i] = (float)kcritSolve(stageG(FRAC_PEAK * i / KCRIT_LEN));
 
     args[INOUT_BUFFER] = plugin->regArg("buffer", thPlugin::ARG_STATE);
@@ -220,8 +231,8 @@ static inline double kcritAt (double frac)
     const double pos = frac / FRAC_PEAK * KCRIT_LEN;
     int i = (int)pos;
 
-    if (i >= KCRIT_LEN)
-        return kcritTable[KCRIT_LEN];
+    if (i >= KCRIT_TOP)
+        return kcritTable[KCRIT_TOP];
 
     if (i < 0)
         i = 0;
@@ -240,8 +251,8 @@ static void coefficients (float cut, float hz, float res,
     {
         frac = (double)hz / (double)samples;
 
-        if (frac > FRAC_PEAK)
-            frac = FRAC_PEAK;
+        if (frac > HZ_FRAC_MAX)
+            frac = HZ_FRAC_MAX;
     }
     else
         frac = cutoffFrac(thClampArg(cut, 0.0f, CUTOFF_MAX));

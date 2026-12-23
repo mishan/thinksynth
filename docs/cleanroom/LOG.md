@@ -458,3 +458,55 @@ Checks:
 - ctest: 139 of 139 passed; `instrcount` (no Valgrind counts for this
   toolchain) and `dsphash.reference` (no corpushash reference for this
   toolchain) skipped by their own rules.
+
+## Headroom in filt::allpass, and moog's hertz ceiling
+
+Two places where the code fell short of SPEC.md. No new sources: the bound
+on an allpass's overshoot is the sum of its impulse response's magnitudes,
+worked out here, and the rest is the arithmetic already in this log.
+
+- **filt::allpass.** "Unity gain at every frequency" is a linear filter, and
+  the kernel was not one: it held its input and its output to full scale,
+  where a first-order allpass overshoots a transient (a = -0.5 turns 1, -1
+  into -0.5, 1.25). Its impulse response is a, then (1 - a^2) (-a)^(n-1), so
+  its peak gain is |a| + (1 - a^2) / (1 - |a|) = 1 + 2|a|, under 3. Both
+  bounds are now 1e6, the figure `filt::eq` and the `fft` plugins hold their
+  inputs to: twelve in a row, Spring's chirp, give a full-scale signal at
+  most 3^12, about half of it. The output's bound is on the state too, so a
+  `last` of 3e38, whose sum overflows, starts the filter over, where it used
+  to hold the output at full scale to the end of the window.
+- **filt::moog.** `cutoffhz` stopped at 0.4592 of the rate, the top of the
+  fitted `cutoff` curve, which is no limit of the ladder's: asked for 0.48 it
+  was 10.2 dB down there. It now stops at 0.49, where `filt::svf` and
+  `filt::allpass` stop, and the kcrit table goes on in the same steps to
+  cover it, its first 1025 entries as they were. The arithmetic would go
+  further: in a standalone copy of the ladder the corner was still -3.010 dB
+  and the onset still at kcrit up to 0.4995. What decides it is the state,
+  which grows on the way: white noise at full scale fills it to 9 at 0.4592,
+  19 at 0.49 and 49 at 0.499, and a cutoff thrown from there to 1 kHz in one
+  sample lets some of it out, a peak of 2 from 0.49 and 7 from 0.499 before
+  the output's clip. Modulation that overshoots the top sits at the ceiling,
+  so that fall is one a patch will make. The resonance's scale is left on
+  its fitted line, which is 1.01 at the new top, so a `res` of 1 still
+  oscillates everywhere.
+
+Checks, each seen to fail first:
+- kernelcheck: twelve allpasses in series on full-scale steps, against the
+  same chain in double. Off by 2.85 with the old bounds, 3.5e-6 with the new.
+  And every mix of 0, +-3e38, the infinities and NaN as input, `freq` and
+  state: finite throughout, and the same as a fresh filter 1000 samples after
+  it stops. The old kernel failed both, as does the new one without the
+  output's bound.
+- statecheck: `cutoffhz` is 3 dB down at 21168 and 21586.95 Hz as well (0.48
+  and 0.4895 of the rate), where it was at -10.2 and -23.6 dB. And from
+  20 kHz to Nyquist a click at a `res` of 0.97 dies away and at 1 rings short
+  of full scale; the old code passes that, but with the table still ending
+  at 0.4592 the 0.97 rings from 21168 Hz up.
+- `cutoff`: the coefficients at a `res` of 1, old code against new, for every
+  float from 0 to 1: bit-identical.
+- `measure.py --check targets.json`: 320 of 320 within tolerance.
+- ctest: 139 of 139 passed, `instrcount` and `dsphash.reference` skipped as
+  before.
+- dsphash over `dsp/`, before and after: none of the 187 hashes changed. The
+  notes it plays the effects with are too quiet to reach the old bounds;
+  with a full-scale square wave for the instrument, `fx/phaser.dsp` changes.

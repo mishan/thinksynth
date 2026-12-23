@@ -32,6 +32,12 @@ struct thkFilterAllpass
        for why these. */
     static constexpr float FREQ_CEIL = 0.49f, FREQ_FLOOR_HZ = 1.0f;
 
+    /* The input and the output are held to this only so that 3e38 cannot
+       carry the state to infinity. An allpass overshoots its input, by up
+       to 1 + 2 |a|, so full scale is no bound for it: a dozen in a row
+       can turn a full-scale signal into 3^12, half of this. */
+    static constexpr float HEADROOM = 1e6f;
+
     /* The previous input and output. */
     float x1 = 0, y1 = 0;
 
@@ -49,17 +55,15 @@ struct thkFilterAllpass
     /* A state under this is no sound, and not a denormal to crawl through. */
     static float flush (float x) { return fabsf(x) < 1e-30f ? 0 : x; }
 
-    static float clip (float x) { return x > 1 ? 1 : x < -1 ? -1 : x; }
-
     /* One sample through, given the coefficient ctl() made. */
     float tick (float a, float in)
     {
-        const float x = thkClampMag(in, 1);
-        const float y = a * x + x1 - a * y1;
+        const float x = thkClampMag(in, HEADROOM);
+        const float y = thkClampMag(a * x + x1 - a * y1, HEADROOM);
 
         x1 = x;
         y1 = flush(y);
-        return clip(y);
+        return y;
     }
 };
 
