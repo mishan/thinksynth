@@ -17253,6 +17253,142 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                      (*instrument ? " a tuning" : " no tuning"));
     }
 
+    /* A figure's call plays what its body does with the motifs written in.
+       Each random piece is written twice, once with figures and once with
+       every parameter and call a motif declared in its place. */
+    {
+        uint32_t state = 1;
+        const auto roll = [&](uint32_t sides)
+        {
+            state = state * 1664525 + 1013904223;
+            return (state >> 16) % sides;
+        };
+        /* `$0' and `$1' are a body's parameters, and `@' the calls it makes,
+           in order. */
+        struct Call { int figure; std::string args[2]; };
+        struct Body { std::string text; std::vector<Call> calls; };
+        const auto body = [&](int figures, bool params)
+        {
+            Body made;
+            const auto atom = [&]() -> std::string
+            {
+                const char *const plain[] = { "\"0 2\"", "\"1 _ .\"", "rise", "gap" };
+                return params && roll(3) ? (roll(2) ? "$0" : "$1") : plain[roll(4)];
+            };
+            const int terms = 1 + roll(3);
+            const bool group = roll(4) == 0;
+            for (int i = 0; i < terms; i++)
+            {
+                const char *const before[] = { "", "", "shift 1 ", "invert ", "retrograde ",
+                                               "shift -2 invert " };
+                const char *const after[] = { "", "", "", " repeat 2", " stretch 2" };
+                made.text += i ? " then " : group ? "(" : "";
+                made.text += before[roll(6)];
+                if (figures && roll(2))
+                {
+                    Call call{ (int)roll(figures), {} };
+                    for (std::string &arg : call.args)
+                    {
+                        arg = (roll(3) ? "" : "shift 1 ") + atom();
+                        if (roll(3) == 0)
+                            arg += " then " + atom();
+                    }
+                    made.calls.push_back(call);
+                    made.text += "@";
+                }
+                else
+                    made.text += atom();
+                made.text += roll(8) ? "" : " with two";
+                made.text += after[roll(5)];
+            }
+            if (group)
+                made.text += ") repeat 2";
+            return made;
+        };
+        const auto filled = [](std::string text, const std::string &a, const std::string &b)
+        {
+            for (size_t at; (at = text.find('$')) != std::string::npos; )
+                text.replace(at, 2, text[at + 1] == '0' ? a : b);
+            return text;
+        };
+        const std::string head = std::string(kEdo19) + "rhythm two \"x . X _\";"
+            " motif rise \"0 1\"; motif gap \"0 . 2\";";
+        const auto spansOf = [&](const std::string &piece)
+        {
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+            std::vector<std::vector<size_t> > spans;
+            if (loader.loadText(piece, "figures.gen", &sched))
+            {
+                const auto *got = loader.resolvedPhrase("p");
+                spans.push_back({got->slots});
+                for (const auto &note : got->notes)
+                    spans.push_back({(size_t)note.key, note.start, note.length, note.accented});
+            }
+            // A figure's own mistake is refused though nothing calls it.
+            else if (loader.errors().front().find("figures.gen:2: figure 'f") == 0)
+                spans.push_back({});
+            return spans;
+        };
+        int loaded = 0;
+        for (int round = 0; round < 2000; round++)
+        {
+            std::vector<Body> figures;
+            std::string called = head, written = head;
+            for (int f = 0; f < 3; f++)
+                figures.push_back(body(f, true));
+            const Body phrase = body(3, false);
+
+            const auto asCalls = [&](const Body &from, const std::string &a, const std::string &b)
+            {
+                std::string text = from.text;
+                for (const Call &call : from.calls)
+                    text.replace(text.find('@'), 1, "f" + std::to_string(call.figure) + "(" +
+                                 call.args[0] + ", " + call.args[1] + ")");
+                return filled(text, a, b);
+            };
+            int names = 0;
+            const std::function<std::string(const Body &, const std::string &, const std::string &)>
+                asMotifs = [&](const Body &from, const std::string &a, const std::string &b)
+            {
+                std::string text = from.text;
+                for (const Call &call : from.calls)
+                {
+                    std::string given[2];
+                    for (int i = 0; i < 2; i++)
+                    {
+                        given[i] = "w" + std::to_string(names++);
+                        written += " motif " + given[i] + " (" + filled(call.args[i], a, b) + ");";
+                    }
+                    const std::string played = asMotifs(figures[call.figure], given[0], given[1]);
+                    const std::string name = "w" + std::to_string(names++);
+                    written += " motif " + name + " (" + played + ");";
+                    text.replace(text.find('@'), 1, name);
+                }
+                return filled(text, a, b);
+            };
+            for (int f = 0; f < 3; f++)
+                called += " figure f" + std::to_string(f) + " (motif a, motif b) = " +
+                          asCalls(figures[f], "a", "b") + ";";
+            called += " phrase p in m from C4 " + asCalls(phrase, "", "") + ";";
+            const std::string last = asMotifs(phrase, "", "");
+            written += " phrase p in m from C4 " + last + ";";
+
+            const auto got = spansOf(called), want = spansOf(written);
+            if (got == std::vector<std::vector<size_t> >{{}})
+                continue;
+            if (got != want)
+            {
+                fail("figures play unlike they are written out: " + called + "\n  against: " +
+                     written);
+                break;
+            }
+            loaded += !got.empty() && !phrase.calls.empty();
+        }
+        if (loaded < 500)
+            fail("only " + std::to_string(loaded) + " random pieces with figures loaded");
+    }
+
     /* gen::phrase: each note as long as its slots times `step' times
        `gate', a rest a slot of silence, at either end of the loop too.
        At 120 BPM a step of 0.5 beats is a 250 ms slot. */
@@ -17842,6 +17978,41 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
           "at least one" },
         { "phrase-no-mode", "phrase p in m from C4 \"0\";" + edo,
           "a declared scale" },
+        { "group-after-motif", "motif a \"0\"; motif b (a (\"1\"));", "close group" },
+        { "figure-self", "figure f (motif a) = f(a);", "no figure called 'f'" },
+        { "figure-forward", "motif m \"0\"; motif n (g(m)); figure g (motif a) = a;",
+          "no figure called 'g'" },
+        { "figure-few", "figure f (motif a, motif b) = a then b; motif n (f(\"0\"));",
+          "figure 'f' wants 2 motifs; given 1" },
+        { "figure-many", "figure f (motif a) = a; motif n (f(\"0\", \"1\"));",
+          "figure 'f' wants 1 motif; given 2" },
+        { "figure-bare", "figure f (motif a) = a; motif n (f);", "wants its motifs" },
+        { "figure-no-argument", "figure f (motif a) = a; motif n (f());", "declared motif" },
+        { "figure-rhythm-argument", "rhythm r \"x\"; figure f (motif a) = a; motif n (f(r));",
+          "declared motif" },
+        { "figure-unclosed", "figure f (motif a) = a; motif n (f(\"0\";", "expected ',' or ')'" },
+        { "figure-open-group", "figure f (motif a) = (a;", "close group" },
+        { "figure-in-rhythm", "figure f (motif a) = a; rhythm r (f(\"0\"));", "declared rhythm" },
+        { "figure-no-parameters", "figure f () = \"0\";", "a parameter is 'motif' and a name" },
+        { "figure-parameter-kind", "figure f (rhythm a) = a;", "a parameter is 'motif' and a name" },
+        { "figure-parameter-twice", "figure f (motif a, motif a) = a;", "a name nothing else has" },
+        { "figure-parameter-declared", "motif a \"0\"; figure f (motif a) = a;",
+          "a name nothing else has" },
+        { "figure-parameter-word", "figure f (motif then) = then;", "a name nothing else has" },
+        { "figure-parameter-outside", "figure f (motif a) = a; motif n (a);", "declared motif" },
+        { "figure-named-as-motif", "motif f \"0\"; figure f (motif a) = a;", "figure wants a name" },
+        { "motif-named-as-figure", "figure f (motif a) = a; motif f \"0\";", "fresh motif name" },
+        { "rhythm-named-as-figure", "figure f (motif a) = a; rhythm f \"x\";", "fresh rhythm name" },
+        { "figure-uncalled-mistake", "rhythm r \"x\"; figure f (motif a) = a then \"0 1\" with r;",
+          "figure 'f' term 2: rhythm 'r' has 1 attack; given 2 degrees" },
+        { "figure-mistake-in-call", edo + "rhythm r \"x x\"; figure f (motif a) = \"0\" then a with r;"
+          " figure g (motif b) = f(b then b); phrase p in m from C4 \"0\" then g(\"0 1\");",
+          "phrase 'p' term 2, in figure 'g' term 1, in figure 'f' term 2: rhythm 'r' has 2 "
+          "attacks; given 4 degrees" },
+        { "figure-off-keyboard", edo + "figure f (motif a) = shift 20 a; phrase p in m from C4"
+          " f(\"9\");", "outside the keyboard" },
+        { "figure-silent-shift", edo + "figure f (motif a) = shift 30 shift -30 a;"
+          " phrase p in m from C4 f(\".\");", "anchor outside the keyboard" },
         { "phrase-anchor-off-scale", "scale m \"C4 D4\";"
           " phrase p in m from E4 \"0\";", "an anchor, one note in m" },
         { "phrase-in-rests", "scale m \". .\"; phrase p in m from C4 \"0\";",
@@ -17945,6 +18116,24 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
                 all += ")" + post;
             return all;
         };
+        // f30 calls f29 twice, and so on down: 2^30 calls from a few lines.
+        const auto doubling = [&](const std::string &twice)
+        {
+            return "figure f0 (motif a) = a;" + times(30, [&](std::string n)
+                {
+                    std::string body = twice;
+                    for (size_t at; (at = body.find('@')) != std::string::npos; )
+                        body.replace(at, 1, "f" + n);
+                    return "figure f" + std::to_string(std::stoi(n) + 1) + " (motif a) = " + body +
+                           ";";
+                }) + "motif m (f30(\".\"));";
+        };
+        const auto chained = [&](int count)
+        {
+            return "figure f0 (motif a) = a then a;" + times(count - 1, [](std::string n)
+                { return "figure f" + std::to_string(std::stoi(n) + 1) + " (motif a) = f" + n +
+                  "(a);"; }) + "motif m (f" + std::to_string(count - 1) + "(\"0\"));";
+        };
         const size_t full = (size_t)1 << 20;
         const std::string big = "motif big (\"0\" repeat 1048576);";
         const std::string half = "motif half (\"0\" repeat 524288);";
@@ -18008,6 +18197,53 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             { "refused stretches", half + times(100, [](std::string n)
                 { return "motif c" + n + " (half stretch 2 then half);"; }),
               "take more than 67108864 steps", 64 * full },
+            { "figures that double nothing", doubling("@(@(a))"), "take more than 67108864 steps",
+              64 * full },
+            { "figures that double a rest", doubling("@(a) then @(a)"), "longer than 1048576 slots",
+              64 * full },
+            { "figures that double what they are given", "figure f0 (motif a) = a;" +
+              times(40, [](std::string n)
+                { return "figure f" + std::to_string(std::stoi(n) + 1) + " (motif a) = f" + n +
+                  "(a then a);"; }) + "motif m (f40(\"0\"));", "longer than 1048576 slots", 5 * full },
+            { "sixty figures deep", chained(60), "", 1000 },
+            { "a hundred thousand figures deep", chained(100000), "calls nest more than 64 deep",
+              1000 },
+            { "calls opened without end", "figure f (motif a) = a; motif m (" +
+              times(100000, [](std::string) { return "f("; }) + ");",
+              "nest more than 64 deep", 200 },
+            { "a thousand calls given one motif", big + "figure f (motif a) = \"0\";" +
+              times(1000, [](std::string n) { return "motif c" + n + " (f(big));"; }),
+              "", full + 10000 },
+            { "one motif handed down by twenty calls", big + "figure f0 (motif a) = \"0\";" +
+              times(20, [](std::string n)
+                { return "figure f" + std::to_string(std::stoi(n) + 1) + " (motif a) = f" + n +
+                  "(a);"; }) + "motif m (f20(big));", "", full + 200 },
+            { "a long name in many errors", "rhythm " + std::string(100000, 'r') + " \"x\";"
+              " figure f (motif a) = a with " + std::string(100000, 'r') + ";" +
+              times(2000, [](std::string n) { return "motif c" + n + " (f(\"0 1\"));"; }),
+              "has 1 attack; given 2 degrees", 20000 },
+            { "a long name in many arguments", "figure " + std::string(100000, 'f') +
+              " (motif a) = a; motif m (" + std::string(100000, 'f') + "(" +
+              times(20000, [](std::string) { return "\"0\", "; }) + "\"0\"));",
+              "wants 1 motif; given 20001", 10 },
+            { "calls that give back what they held", big + "figure f (motif a) = \"0\";" +
+              times(30, [](std::string n)
+                { return "motif c" + n + " (f(retrograde big));"; }), "", 32 * full },
+            { "calls that hold what they are given", big + "figure last (motif a) = \".\";" +
+              "figure wide (" + times(39, [](std::string n) { return "motif a" + n + ", "; }) +
+              "motif z) = \".\"; motif m (wide(" +
+              times(39, [](std::string) { return "retrograde big, "; }) + "big));", held, 20 * full },
+            { "calls inside calls that hold what is built", big +
+              "figure g0 (motif a) = \"0\";" + times(40, [](std::string n)
+                { return "figure g" + std::to_string(std::stoi(n) + 1) +
+                  " (motif a) = retrograde a then g" + n + "(a);"; }) +
+              "motif most (\"0\" repeat 1048000); motif m (g40(most));", held, 40 * full },
+            { "a shift repeated by calls", "figure f0 (motif a) = " +
+              times(20000, [](std::string) { return "shift 0 "; }) + "a;" +
+              times(24, [](std::string n)
+                { return "figure f" + std::to_string(std::stoi(n) + 1) + " (motif a) = f" + n +
+                  "(f" + n + "(a));"; }) + "motif m (f24(\".\"));",
+              "take more than 67108864 steps", 64 * full },
             { "a full-length phrase", edo + "phrase p in m from C4"
               " (\"0\" repeat 1024) repeat 1024;", "", full + 1000 },
         };
@@ -18023,6 +18259,11 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             if (loaded != h.says.empty() || !said)
                 fail(std::string(h.label) + ": " + (loader.errors().empty() ? "it loaded" :
                                                     loader.errors().back()));
+            size_t told = 0;
+            for (const std::string &error : loader.errors())
+                told += error.size();
+            if (told > 8192 + 8 * h.body.size())
+                fail(std::string(h.label) + ": " + std::to_string(told) + " bytes of errors");
             if (loader.formSteps() == 0 || loader.formSteps() > h.steps)
                 fail(std::string(h.label) + ": took " + std::to_string(loader.formSteps()) +
                      " steps, not 1 to " + std::to_string(h.steps));

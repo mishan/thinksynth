@@ -19,6 +19,7 @@
 #ifndef THCGENFILE_H
 #define THCGENFILE_H
 
+#include <climits>
 #include <map>
 #include <memory>
 #include <set>
@@ -153,6 +154,7 @@ private:
         bool accented = false;
     };
     struct DegreeRange { int low, high; };
+    static constexpr DegreeRange ANY_DEGREE{INT_MIN, INT_MAX};
     struct DegreePattern {
         size_t slots = 0;
         std::vector<DegreeSpan> notes;
@@ -165,12 +167,15 @@ private:
     bool parseRhythm (void);
     bool parseMotif (void);
     bool parsePhrase (void);
-    enum class SequenceKind { Phrase, Motif, Rhythm };
+    enum class SequenceKind { Phrase, Motif, Rhythm, Figure, Argument };
+    typedef std::shared_ptr<const DegreePattern> Pattern;
+    struct Figure;
+    struct Form;
     /* A phrase, motif group or rhythm group as parsed, before it is played
        against a keyboard. Nodes refer to their parts by index, so neither
        parsing, playing nor freeing deeply nested groups recurses. */
     struct FormNode {
-        enum class Op { Seq, Transform, Ref, Literal, Repeat, Stretch };
+        enum class Op { Seq, Transform, Ref, Param, Call, Repeat, Stretch };
         Op op = Op::Seq;
         int line = 0;
         size_t term = 0;                         // The term an error names.
@@ -179,36 +184,53 @@ private:
         size_t count = 0;                        // Repeat, Stretch.
         bool invert = false, retrograde = false; // Transform.
         size_t firstShift = 0, endShift = 0;     // Transform: its range of the shifts.
-        std::shared_ptr<const DegreePattern> rhythm; // Transform: one fitted `with' it.
+        Pattern rhythm;                          // Transform: one fitted `with' it.
         bool retrogradeRhythm = false;           // Transform.
         size_t motifToken = 0, rhythmToken = 0;  // Transform: `with' as written.
-        std::shared_ptr<const DegreePattern> ref; // Ref.
-        size_t literal = 0;                      // Literal: its index in the literals.
+        Pattern ref;                             // Ref: a declared pattern or a quoted one.
+        bool quoted = false;                     // Ref: which.
+        size_t param = 0;                        // Param: its place in the figure's.
+        const Figure *figure = nullptr;          // Call.
+        std::vector<std::shared_ptr<const Form> > args; // Call.
     };
     struct Form {
         std::string owner;
         int line = 0;
         std::vector<FormNode> nodes = std::vector<FormNode>(1); // The root, a Seq.
+        const FormNode *atom = nullptr; // What onlyAtom found, for one played by calls.
         // The anchor after each shift, each of which must be on the keyboard.
         struct Shift { long long anchor; int line; };
         std::vector<Shift> shifts;
-        std::vector<DegreePattern> literals;
-        const DegreePattern &pattern (const FormNode &atom) const
-        {
-            return atom.op == FormNode::Op::Literal ? literals[atom.literal] : *atom.ref;
-        }
     };
-    std::shared_ptr<const DegreePattern> readForm (DegreeRange limits, const std::string &owner,
-                                                   SequenceKind kind);
-    static std::shared_ptr<const DegreePattern> renamedPattern (const Form &form);
+    struct Figure {
+        std::map<std::string, size_t> params; // Each one's place.
+        Form body;
+    };
+    /* A call being played: the term it is in. */
+    struct Call {
+        const Form *from;
+        size_t term;
+    };
+    bool parseFigure (void);
+    bool freshPatternName (const Token &name) const;
+    Pattern readForm (DegreeRange limits, const std::string &owner, SequenceKind kind);
+    static const FormNode *onlyAtom (const Form &form);
     bool spend (const Form &form, size_t cost);
     bool hold (size_t count, const std::string &owner, int line);
     bool parseForm (Form &form, SequenceKind kind);
     bool parseFormTerm (Form &form, size_t parent, size_t term, SequenceKind kind);
-    bool playForm (const Form &form, DegreeRange limits, DegreePattern &pattern);
+    bool parseCall (const Form &form, const Token &name, FormNode &call);
+    std::string playContext (const Form &form, size_t term) const;
+    bool playForm (const Form &form, DegreeRange limits, const std::vector<Pattern> &args,
+                   DegreePattern &pattern);
     bool playFormTerm (const Form &form, const FormNode &term, DegreeRange limits,
-                       DegreePattern &pattern);
-    bool fitRhythm (const Form &form, const FormNode &term, DegreePattern &steps);
+                       const std::vector<Pattern> &args, DegreePattern &pattern);
+    Pattern playAtom (const Form &form, const FormNode &atom, const std::vector<Pattern> &args,
+                      size_t building);
+    Pattern playCall (const Form &form, const FormNode &call, const std::vector<Pattern> &args);
+    Pattern playMotif (const Form &form, const std::vector<Pattern> &args);
+    bool fitRhythm (const Form &form, const FormNode &term, const DegreePattern &pitches,
+                    DegreePattern &steps);
     bool requireChainTuning (size_t chain, const std::string &tuning,
                              int line);
     bool parseDegrees (const Token &nameTok);
@@ -374,10 +396,16 @@ private:
     };
     std::map<std::string, DegreeMode> modes_;
     std::map<std::string, ResolvedPhrase> phrases_;
-    std::map<std::string, std::shared_ptr<const DegreePattern> > motifs_;
-    std::map<std::string, std::shared_ptr<const DegreePattern> > rhythms_;
+    std::map<std::string, Pattern> motifs_;
+    std::map<std::string, Pattern> rhythms_;
+    std::map<std::string, Figure> figures_;
+    const std::map<std::string, size_t> *params_ = nullptr; // Of the figure being read.
+    size_t parseDepth_ = 0;     // Calls being read, each inside the last.
+    std::vector<Call> calls_;   // Outermost first.
     size_t formWork_ = 0, formSteps_ = 0;
-    size_t held_ = 0; // Notes and slots kept by declarations and the stages given them.
+    /* Notes and slots kept: by declarations, by the stages given them, and by
+       the calls being played. */
+    size_t held_ = 0;
     std::map<size_t, std::string> chainTunings_;
 
     /* Presets, in declaration order within each one: a preset is a

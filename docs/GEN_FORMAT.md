@@ -872,10 +872,33 @@ rests. Each phrase supplies its own mode and anchor. The loader checks
 the resulting keys and shifted anchors at that use site. The same
 1,048,576-slot limit applies to each expanded group and phrase.
 
+A `figure` is a sequence with motifs left open, for a shape several parts
+share:
+
+```
+figure changes (motif bar) =
+    bar then shift -2 bar then shift 2 bar then shift -1 bar;
+
+motif broken "0 4 7 4 2 4 7 4";
+phrase bassline in amin from A2 changes("0 0 0 0");
+phrase arpeggio in amin from A3 changes(broken);
+```
+
+A figure takes one or more motifs, and its body is what a motif's group may
+hold. `NAME(...)` gives a sequence for each, separated by commas, and is
+read wherever a motif's name is: in a phrase, a group or a later figure,
+with any modifier, as in `retrograde changes(broken) with knock`. It plays
+as if each parameter were a motif declared as what the call gives. A figure
+uses only what is declared above it, so it cannot call itself. Its name and
+its parameters' are ones no motif, rhythm or figure has. What a figure
+spells wrong is an error even if nothing calls it. What depends on the
+motifs given, as a `with` of the wrong count does, is found when it is
+called, and the error names the term there and the term in the figure.
+
 A whole file has limits too, so that a short one cannot take all of a
-machine's memory. Groups nest at most 64 deep. Building all of a file's
-groups and phrases takes at most 67,108,864 steps, one for each term
-visited or note copied, and they hold at most 16,777,216 entries. A
+machine's memory. Groups nest at most 64 deep, and so do calls. Building all of a file's
+groups, phrases and calls takes at most 67,108,864 steps, about one for each
+part visited or note copied, and they hold at most 16,777,216 entries. A
 group counts one for each note. A phrase counts one for each note and,
 if it has no ties, one for each slot. Each stage given a phrase or a
 scale counts it again. A group that only renames a declared motif or
