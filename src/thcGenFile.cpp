@@ -1175,19 +1175,35 @@ thcGenLoader::parsePhrase (void)
     const Token in = take();
     const Token ref = take();
     auto mode = modes_.find(ref.text);
+    auto scale = phrases_.count(ref.text) ? scales_.end() : scales_.find(ref.text);
 
     if (in.kind != Token::WORD || in.text != "in" ||
-        ref.kind != Token::WORD || mode == modes_.end())
+        ref.kind != Token::WORD || (mode == modes_.end() && scale == scales_.end()))
     {
-        error(ref.line, "phrase wants 'in' and a declared degree scale");
+        error(ref.line, "phrase wants 'in' and a declared scale");
         return false;
     }
 
     const Token from = take();
     const Token anchor = take();
-    const std::vector<int> &members = mode->second.members;
+    std::vector<int> members;
     std::vector<int> note;
     std::string bad;
+
+    if (mode != modes_.end())
+        members = mode->second.members;
+    else
+    {
+        /* In every octave, as xform::quantize reads a plain scale. */
+        bool inScale[12] = {};
+
+        for (int key : scale->second)
+            if (key >= 0)
+                inScale[key % 12] = true;
+        for (int key = 0; key < 128; key++)
+            if (inScale[key % 12])
+                members.push_back(key);
+    }
 
     if (from.kind != Token::WORD || from.text != "from" ||
         (anchor.kind != Token::WORD && anchor.kind != Token::STRING) ||
@@ -1204,7 +1220,8 @@ thcGenLoader::parsePhrase (void)
                              members.begin());
     ResolvedPhrase phrase;
 
-    phrase.tuning = mode->second.tuning;
+    if (mode != modes_.end())
+        phrase.tuning = mode->second.tuning;
 
     const DegreeRange limits{-origin, (int)members.size() - origin - 1};
     const std::string owner = "phrase '" + name.text + "'";
@@ -5207,6 +5224,10 @@ bool
 thcGenLoader::requireChainTuning (size_t chain, const std::string &tuning,
                                   int line)
 {
+    // A phrase in a plain scale is of no tuning: keys, as a note list is.
+    if (tuning.empty())
+        return true;
+
     auto entry = chainTunings_.emplace(chain, tuning);
 
     if (entry.first->second == tuning)

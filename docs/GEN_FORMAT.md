@@ -768,6 +768,17 @@ and its name is a scale's: no scale, degree scale or other phrase may
 share it. A chain that plays one is held to its mode's tuning, as a chain
 with a `mode` is.
 
+A phrase can be in a plain `scale` too, and then needs no tuning:
+
+```
+scale cmaj "C3 D3 E3 F3 G3 A3 B3";
+phrase tune in cmaj from C4 "0 2 4 7 . 4 2 -1";
+```
+
+Its members are the scale's notes in every octave, as `xform::quantize`
+reads one, so 7 here is C5. The phrase is keys, as a note list is, and
+plays on any instrument.
+
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
