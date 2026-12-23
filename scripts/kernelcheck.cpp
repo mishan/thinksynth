@@ -1438,7 +1438,7 @@ main ()
                     x1[k] = x;
                     y1[k] = want;
                 }
-                worst = std::max(worst, std::fabs(y - want));
+                worst = std::max(worst, err(y - want));
                 top = std::max(top, std::fabs(want));
             }
             least = std::min(least, top);
