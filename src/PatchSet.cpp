@@ -81,7 +81,7 @@ float thPatchDefaultAmp (int channel)
 static unsigned patchGeneration = 0;
 
 thPatchSet::Slot::Slot (void)
-    : dirty(false), generation(++patchGeneration)
+    : dirty(false), fromPiece(false), generation(++patchGeneration)
 {
 }
 
@@ -146,6 +146,9 @@ bool thPatchSet::clear (int chan)
 void thPatchSet::markDirty (int chan)
 {
     Slot *slot = get(chan);
+
+    if (slot != NULL)
+        slot->fromPiece = false;
 
     /* Idempotent: a slider drag is one edit as far as anybody watching is
        concerned, and emitting per pixel would redraw a Save button sixty

@@ -593,6 +593,27 @@ Composer::useDocument (Document which)
     setDirty(dirty);
 }
 
+std::string
+Composer::wouldLose (void)
+{
+    if (!started_)
+        return "";
+
+    if (!reloadPending_)
+        captureGrids();
+
+    std::string lost;
+
+    for (Document which : { PIECE, SEQUENCE })
+        if (which != which_ ? held_[which].dirty
+                            : dirty_ || (reloadPending_ && reloadMarksDirty_))
+            lost += std::string("The ") +
+                    (which == PIECE ? "piece" : "sequence") +
+                    " has changes that are not saved.\n";
+
+    return lost;
+}
+
 bool
 Composer::setTrackInstrument (size_t ci, size_t si, const std::string &dsp,
                               bool readsNote)
@@ -1469,13 +1490,36 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
                                        why), why);
 }
 
+/* Whether a grid is still the size its text gives: a knob on its steps or
+   rows cuts what it plays, which is no edit to the pattern. */
+bool
+Composer::sizeAsLoaded (size_t ci, size_t si)
+{
+    thcStage *s = liveStage(ci, si);
+    const std::string stage = std::to_string(ci) + "." + std::to_string(si);
+
+    for (int pi = 0; s != NULL && pi < s->plugin->paramCount(); pi++)
+    {
+        const thcPlugin::ParamInfo *info = s->plugin->paramInfo(pi);
+        const auto base = info == NULL ? baseline_.end()
+                          : baseline_.find(stage + "." + info->name);
+
+        if (base != baseline_.end() &&
+            base->second.size() != s->plugin->capture(s->state, pi).size())
+            return false;
+    }
+
+    return true;
+}
+
 void
 Composer::captureGrids (void)
 {
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
         for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
             if (doc_.chains[ci].stages[si].plugin == "grid" &&
-                doc_.chains[ci].stages[si].category == "gen")
+                doc_.chains[ci].stages[si].category == "gen" &&
+                sizeAsLoaded(ci, si))
                 captureStage(ci, si, false);
 }
 
@@ -1623,8 +1667,16 @@ Composer::loadInstrument (const thcInstrument &inst, std::string &why)
         have->doc.tuningName = inst.tuningText.name;
         have->doc.tuningScale = inst.tuningText.scale;
         have->doc.tuningKeymap = inst.tuningText.keymap;
+
+        const bool was = have->fromPiece;
+
         pm->markDirty(inst.channel);
+        have->fromPiece = was;
     }
+
+    if (!keep && have != NULL)
+        have->fromPiece = tuning == inst.tuning;
+
     Owned o;
 
     o.channel = inst.channel;
@@ -1664,8 +1716,16 @@ Composer::loadEffect (int channel, const std::string &effect, int side,
        effect the channel already has under the same name, and it takes one
        off when the name is empty -- which is what a piece that dropped its
        `effect' clause means for a channel this loaded one onto. */
+    gthPatchManager::PatchFile *patch = pm->getPatch(channel);
+    const bool was = patch != NULL && patch->fromPiece;
+
     if (pm->setEffect(channel, effect, side))
+    {
+        if (patch != NULL)
+            patch->fromPiece = was;
+
         return true;
+    }
 
     why = effect.empty()
           ? "the effect could not be taken off channel " +
@@ -2131,6 +2191,9 @@ Composer::onTempo (void)
 void
 Composer::onSave (void)
 {
+    if (!reloadPending_)
+        captureGrids();
+
     if (genPath_.empty())
     {
         onSaveAs();
@@ -2146,6 +2209,9 @@ Composer::onSave (void)
 void
 Composer::onSaveAs (void)
 {
+    if (!reloadPending_)
+        captureGrids();
+
     Gtk::FileChooserDialog *dialog = new Gtk::FileChooserDialog(
         "Save piece as", Gtk::FileChooser::Action::SAVE);
 
@@ -2542,7 +2608,7 @@ Composer::onNew (void)
                 out << "name \"Untitled\";\n";
             }
 
-            scheduleReload(true);
+            scheduleReload(false);
         });
 }
 
@@ -2746,7 +2812,13 @@ Composer::keyOn (int chan, float note, float veloc)
     ev.u.note.velocity = (int)veloc;
     ev.u.note.duration = 0;
 
-    return sched_->injectMidiEvent(ev);
+    const bool taken = sched_->injectMidiEvent(ev);
+
+    /* A grid may have recorded it, which is written down only on a save. */
+    if (taken && saveAct_ && !baseline_.empty())
+        saveAct_->set_enabled(true);
+
+    return taken;
 }
 
 void

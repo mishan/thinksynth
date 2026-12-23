@@ -133,24 +133,40 @@ void confirmOverwrite (Gtk::Window *parent, const std::string &path,
     dlg->present();
 }
 
-void confirmDiscard (Gtk::Window *parent, const std::string &what,
-                     const sigc::slot<void ()> &discard)
+static void confirmLoss (Gtk::Window *parent, const std::string &question,
+                         const std::string &what, const std::string &button,
+                         const sigc::slot<void ()> &done)
 {
     Gtk::MessageDialog *dlg = parent != NULL
-        ? new Gtk::MessageDialog(*parent, "Discard changes?", false,
+        ? new Gtk::MessageDialog(*parent, question, false,
                                  Gtk::MessageType::QUESTION,
                                  Gtk::ButtonsType::NONE, true)
-        : new Gtk::MessageDialog("Discard changes?", false,
+        : new Gtk::MessageDialog(question, false,
                                  Gtk::MessageType::QUESTION,
                                  Gtk::ButtonsType::NONE, true);
 
-    dlg->set_secondary_text(what + ". Discarding them cannot be undone.");
+    dlg->set_secondary_text(what);
     dlg->add_button("_Cancel", Gtk::ResponseType::CANCEL);
-    dlg->add_button("_Discard", Gtk::ResponseType::OK);
+    dlg->add_button(button, Gtk::ResponseType::OK);
     dlg->set_modal(true);
 
     dlg->signal_response().connect(
-        sigc::bind(sigc::ptr_fun(&confirmAnswered), dlg, discard));
+        sigc::bind(sigc::ptr_fun(&confirmAnswered), dlg, done));
 
     dlg->present();
+}
+
+void confirmDiscard (Gtk::Window *parent, const std::string &what,
+                     const sigc::slot<void ()> &discard)
+{
+    confirmLoss(parent, "Discard changes?",
+                what + ". Discarding them cannot be undone.", "_Discard",
+                discard);
+}
+
+void confirmQuit (Gtk::Window *parent, const std::string &what,
+                  const sigc::slot<void ()> &quit)
+{
+    confirmLoss(parent, "Quit without saving?", what, "_Quit without Saving",
+                quit);
 }

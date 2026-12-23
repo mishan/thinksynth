@@ -132,6 +132,9 @@ public:
         thPatchDoc doc;
         string filename;
         bool dirty;
+        /* As a piece put it there: dirty, with no file holding it, and yet
+           nobody's work to lose. markDirty takes it back. */
+        bool fromPiece;
         unsigned generation;
 
         Slot (void);

@@ -81,6 +81,29 @@ sigNoteOff   m_sigKbdNoteOff;
 struct ComposerPeek {
     static thcScheduler *sched (Composer *c) { return c->sched_; }
     static void loadPiece (Composer *c) { c->loadPiece(); }
+    static void open (Composer *c, const std::string &path)
+    {
+        c->onOpenChosen(path);
+    }
+    static std::string text (Composer *c)
+    {
+        std::ifstream in(c->workPath_);
+
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }
+    static void knob (Composer *c, const char *name, float value)
+    {
+        thArg *arg = c->sched_->knob(name);
+
+        arg->setValue(value);
+        c->sched_->knobMoved(arg, true);
+    }
+    static void structuralEdit (Composer *c) { c->scheduleReload(true); }
+    static void reloadAs (Composer *c, const std::string &text)
+    {
+        std::ofstream(c->workPath_.c_str(), std::ios::trunc) << text;
+        c->scheduleReload(false);
+    }
     static std::string &heldPiece (Composer *c)
     {
         return c->held_[Composer::PIECE].text;
@@ -157,6 +180,20 @@ public:
             heldDiscard = discard;
         else if (discardAnswer)
             discard();
+    }
+
+    bool quitAnswer = false;
+    int quitAsked = 0;
+    std::string quitWhat;
+
+    void askQuit (const std::string &what,
+                  sigc::slot<void ()> quit) override
+    {
+        quitAsked++;
+        quitWhat = what;
+
+        if (quitAnswer)
+            quit();
     }
 };
 
@@ -607,6 +644,344 @@ generationOf (int chan)
     gthPatchManager::PatchFile *p = gthPatchManager::instance()->getPatch(chan);
 
     return p != NULL ? p->generation : 0;
+}
+
+/* Quit with nothing to lose: it goes, and asks nothing. */
+static bool
+quitsUnasked (TestWindow *win)
+{
+    win->quitAsked = 0;
+    win->activate_action("win.quit");
+
+    const bool gone = !win->get_visible();
+
+    win->set_visible(true);
+    pump(4);
+
+    return gone && win->quitAsked == 0;
+}
+
+/* Both ways out of the window ask what `want' names and nothing else, stay
+   on a no and go on a yes. */
+static void
+checkQuitAsks (TestWindow *win, const std::string &want,
+               const std::string &what)
+{
+    bool ok = true;
+
+    for (const bool menu : { true, false })
+        for (const bool yes : { false, true })
+        {
+            win->quitAsked = 0;
+            win->quitWhat.clear();
+            win->quitAnswer = yes;
+
+            if (menu)
+                win->activate_action("win.quit");
+            else
+                win->close();
+
+            pump(4);
+
+            if (win->quitAsked != 1 || win->quitWhat != want ||
+                win->get_visible() == yes)
+            {
+                printf("      %s, %s: asked %d, \"%s\", %s\n",
+                       menu ? "Quit" : "close", yes ? "yes" : "no",
+                       win->quitAsked, win->quitWhat.c_str(),
+                       win->get_visible() ? "still up" : "gone");
+                ok = false;
+            }
+
+            win->set_visible(true);
+            pump(4);
+        }
+
+    check(ok, what.c_str());
+}
+
+/* Quitting asks about somebody's work, and only about that. */
+static void
+checkQuit (TestWindow *win, const std::string &dsp)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    const std::string edits = " has changes that are not saved.";
+
+    for (int c = 0; c < thSynth::instance()->channelCount(); c++)
+        patchMgr->unloadPatch(c);
+
+    pump(4);
+    check(quitsUnasked(win), "a window nobody has touched quits unasked");
+
+    pickMode(win, "piece");
+    pump(8);
+    pickMode(win, "seq");
+    pump(8);
+
+    const int filled = win->composer_->sequencer().trackChannel(4);
+
+    check(patchMgr->isDirty(filled) && quitsUnasked(win),
+          "...as does one whose piece and sequence were only loaded, though "
+          "their instruments have no file");
+
+    edit(filled, "amp", 12);
+    checkQuitAsks(win, "Channel " + std::to_string(filled + 1) +
+                           ": This patch" + edits,
+                  "a slider moved on a piece's instrument is asked about");
+    patchMgr->unloadPatch(filled);
+
+    const int mine = win->firstFreeChannel();
+
+    patchMgr->newPatch(dsp, mine);
+    checkQuitAsks(win, "Channel " + std::to_string(mine + 1) +
+                           ": This patch" + edits,
+                  "a graph put on a channel and never saved is asked about");
+    patchMgr->unloadPatch(mine);
+
+    check(quitsUnasked(win), "...and not once it is gone");
+
+    /* In the grid that records and nowhere in the text yet. */
+    check(win->composer_->keyOn(filled, 60, 90), "a key reaches its track");
+    checkQuitAsks(win, "The sequence" + edits,
+                  "a note recorded into the sequence is asked about");
+
+    pickMode(win, "piece");
+    pump(8);
+    checkQuitAsks(win, "The sequence" + edits,
+                  "...and still is with the piece up instead");
+
+    /* An instrument with an effect and a tuning: put there by the piece,
+       and spelled another way in a reload that rebuilds nothing. */
+    {
+        const std::string head = "name \"T\";\ntuning t { scale = \"3/2 ";
+        const std::string tail = "\"; };\ninstrument i { dsp \"" + dsp +
+                                 "\"; tuning = t; effect \"fx/echo.dsp\" { };"
+                                 " };\nchain c { stage g gen::euclid { };"
+                                 " sink { instrument = i; }; };\n";
+        std::vector<unsigned> generations;
+        bool only = true;
+
+        pickMode(win, "seq");
+        pump(8);
+        ComposerPeek::heldPiece(win->composer_) = head + "2/1" + tail;
+        pickMode(win, "piece");
+        pump(8);
+
+        for (const char *period : { "2/1", "2" })
+        {
+            ComposerPeek::reloadAs(win->composer_, head + period + tail);
+            pump(8);
+
+            const int chan = ComposerPeek::sched(win->composer_)
+                                 ->instruments().at(0).channel;
+            const thPatchDoc &doc = patchMgr->getPatch(chan)->doc;
+
+            generations.push_back(generationOf(chan));
+            win->quitAsked = 0;
+            win->quitAnswer = false;
+            win->activate_action("win.quit");
+            only = only && win->quitWhat == "The sequence" + edits &&
+                   win->quitAsked == 1 && doc.effect == "fx/echo.dsp" &&
+                   doc.tuningScale == std::string("3/2 ") + period;
+        }
+
+        only = only && generations[0] == generations[1];
+        check(only, "an instrument's effect and tuning, put there by the "
+                    "piece, are not asked about");
+    }
+
+    /* Asked before the reload an edit queues has run. */
+    ComposerPeek::structuralEdit(win->composer_);
+    win->quitAsked = 0;
+    win->quitAnswer = false;
+    win->activate_action("win.quit");
+    check(win->quitAsked == 1 &&
+              win->quitWhat == "The piece" + edits + "\nThe sequence" + edits,
+          "an edit to the piece is asked about at once, beside the sequence");
+}
+
+/* What quitting now would ask about, "" for nothing. */
+static std::string
+wouldAsk (TestWindow *win)
+{
+    win->quitWhat.clear();
+    win->quitAnswer = false;
+    win->activate_action("win.quit");
+    win->set_visible(true);
+    pump(4);
+
+    return win->quitWhat;
+}
+
+/* An edit that is only half made when Quit is pressed, or that something
+   other than a person's hand also touches. */
+static void
+checkQuitEdges (TestWindow *win, const std::string &dsp)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    const std::string edits = " has changes that are not saved.";
+    const std::filesystem::path dir = thUtil::tempFile("windowcheck-quit-");
+    auto channel = [](int c, const std::string &name)
+    { return "Channel " + std::to_string(c + 1) + ": " + name; };
+
+    std::filesystem::remove(dir);
+    std::filesystem::create_directories(dir);
+
+    for (int c = 0; c < thSynth::instance()->channelCount(); c++)
+        patchMgr->unloadPatch(c);
+
+    patchMgr->newPatch(dsp, 0);
+    patchMgr->savePatch((dir / "mine.patch").string(), 0);
+    win->selectChannel(0);
+    pump(8);
+
+    const std::string before = wouldAsk(win);
+    Gtk::SpinButton *box = NULL;
+    std::vector<Gtk::Widget *> todo{pageFor(win, 0)};
+
+    while (box == NULL && !todo.empty())
+    {
+        Gtk::Widget *w = todo.back();
+
+        todo.pop_back();
+        box = dynamic_cast<Gtk::SpinButton *>(w);
+
+        for (Gtk::Widget *k = w->get_first_child(); k != NULL;
+             k = k->get_next_sibling())
+            todo.push_back(k);
+    }
+
+    if (box != NULL)
+    {
+        const auto range = box->get_adjustment();
+
+        box->grab_focus();
+        box->set_text(std::to_string((range->get_lower() +
+                                      range->get_value()) / 2));
+    }
+
+    check(box != NULL && before.empty() &&
+              wouldAsk(win) == channel(0, "mine.patch") + edits,
+          "a number still being typed is asked about");
+    patchMgr->unloadPatch(0);
+
+    pickMode(win, "piece");
+    pump(8);
+    win->activate_action("composer.new");
+    pump(8);
+    check(ComposerPeek::text(win->composer_).find("Untitled") !=
+                  std::string::npos && wouldAsk(win).empty(),
+          "a new piece nobody has touched is not asked about");
+
+    ComposerPeek::reloadAs(win->composer_, "name \"R\";\n");
+    check(wouldAsk(win).empty(),
+          "...nor is a reload still to come that edits nothing");
+    pump(8);
+
+    auto grid = [&dsp](const std::string &more, const std::string &size,
+                       const std::string &cells)
+    {
+        return "name \"G\";\n" + more + "instrument i { dsp \"" + dsp +
+               "\"; };\nchain c { input midi; stage g gen::grid { notes = "
+               "\"C3\"; rows = 1; period = 1 s; steps = " + size +
+               "; cells = \"" + cells + "\"; listen = 1; };"
+               " sink { instrument = i; }; };\n";
+    };
+
+    ComposerPeek::reloadAs(win->composer_,
+                           grid("@n = 8;\n", "@n", "x..x..x."));
+    pump(8);
+    ComposerPeek::knob(win->composer_, "n", 5);
+    ComposerPeek::sched(win->composer_)->start();
+    ComposerPeek::sched(win->composer_)->stepTransport(2.5);
+    ComposerPeek::sched(win->composer_)->halt();
+    check(wouldAsk(win).empty() &&
+              ComposerPeek::text(win->composer_).find("\"x..x..x.\"") !=
+                  std::string::npos,
+          "a grid a knob has cut short keeps its pattern, and asks nothing");
+
+    /* Save writes down what a grid has recorded. */
+    const std::string file = (dir / "g.gen").string();
+
+    std::ofstream(file) << grid("", "8", "........");
+    ComposerPeek::open(win->composer_, file);
+    pump(8);
+
+    const int plays = ComposerPeek::sched(win->composer_)
+                          ->instruments().at(0).channel;
+
+    win->composer_->keyOn(plays, 48, 90);
+
+    const std::string recorded = wouldAsk(win);
+
+    ComposerPeek::open(win->composer_, file);
+    pump(8);
+    win->composer_->keyOn(plays, 48, 90);
+    win->activate_action("composer.save");
+
+    const std::string after = wouldAsk(win);
+    std::ifstream in(file);
+    const std::string kept(std::istreambuf_iterator<char>(in), {});
+
+    check(recorded == "The piece" + edits && after.empty() &&
+              kept.find("\"........\"") == std::string::npos,
+          "Save keeps a note just recorded, and quitting then asks nothing");
+
+    /* A slider moved on an instrument its piece then reloads around it. */
+    auto voiced = [&dsp](const char *period, const char *effect)
+    {
+        return std::string("name \"T\";\ntuning t { scale = \"3/2 ") + period +
+               "\"; };\ninstrument i { dsp \"" + dsp + "\"; tuning = t; "
+               "effect \"fx/" + effect + ".dsp\" { }; };\nchain c { stage g "
+               "gen::euclid { }; sink { instrument = i; }; };\n";
+    };
+
+    ComposerPeek::reloadAs(win->composer_, voiced("2/1", "echo"));
+    pump(8);
+
+    const int mine = ComposerPeek::sched(win->composer_)
+                         ->instruments().at(0).channel;
+    const unsigned generation = generationOf(mine);
+
+    edit(mine, "amp", 12);
+    ComposerPeek::reloadAs(win->composer_, voiced("2", "hall"));
+    pump(8);
+    check(generationOf(mine) == generation &&
+              patchMgr->getPatch(mine)->doc.effect == "fx/hall.dsp" &&
+              wouldAsk(win) == channel(mine, "This patch") + edits,
+          "a slider moved on a piece's instrument is still asked about after "
+          "the piece gives it another effect");
+
+    /* A sequence's tuning is the person's, through a rebuild. */
+    pickMode(win, "seq");
+    pump(8);
+
+    const int tuned = win->composer_->sequencer().trackChannel(3);
+    thTuningText tuning;
+
+    tuning.name = "mine";
+    tuning.scale = "100. 300. 2/1";
+    win->setChannelTuning(tuned, tuning);
+
+    std::string text = ComposerPeek::text(win->composer_);
+
+    for (const thcInstrument &i :
+         ComposerPeek::sched(win->composer_)->instruments())
+        if (i.channel == tuned)
+            text.insert(text.find("amp = ", text.find("instrument " + i.name)) +
+                            strlen("amp = "), "1");
+
+    const unsigned was = generationOf(tuned);
+
+    ComposerPeek::reloadAs(win->composer_, text);
+    pump(8);
+    check(generationOf(tuned) != was &&
+              wouldAsk(win).find(channel(tuned, "This patch")) !=
+                  std::string::npos,
+          "a sequence channel somebody tuned is still asked about after its "
+          "instrument is rebuilt");
+
+    std::filesystem::remove_all(dir);
 }
 
 /* The patch page's strip, and the three ways it replaces a channel's
@@ -2112,6 +2487,20 @@ run (const std::string &pluginPath, const std::string &dsp)
     check(isClosed(win, "keyboard"),
           "keys hidden by the old preference stay hidden on the first run");
 
+    delete win;
+    pump(4);
+
+    win = new TestWindow;
+    win->set_visible(true);
+    pump(8);
+    checkQuit(win, dsp);
+    delete win;
+    pump(4);
+
+    win = new TestWindow;
+    win->set_visible(true);
+    pump(8);
+    checkQuitEdges(win, dsp);
     delete win;
     pump(4);
 
