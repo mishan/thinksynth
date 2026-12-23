@@ -329,7 +329,6 @@ protected:
        what it plays has moved from what was loaded or last written: see
        useDocument. */
     void captureGrids (void);
-    bool sizeAsLoaded (size_t ci, size_t si);
 
     /* A grid's `rows' after a change of the graph that plays it, and its
        pattern reshaped from the bottom to match. False, with the edit

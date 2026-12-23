@@ -98,6 +98,10 @@ struct ComposerPeek {
         arg->setValue(value);
         c->sched_->knobMoved(arg, true);
     }
+    static void param (Composer *c, const char *name, const char *value)
+    {
+        c->applyParam(0, 0, name, value);
+    }
     static void structuralEdit (Composer *c) { c->scheduleReload(true); }
     static void reloadAs (Composer *c, const std::string &text)
     {
@@ -883,49 +887,87 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
     {
         return "name \"G\";\n" + more + "instrument i { dsp \"" + dsp +
                "\"; };\nchain c { input midi; stage g gen::grid { notes = "
-               "\"C3\"; rows = 1; period = 1 s; steps = " + size +
+               "\"C3 E3 G3 B3\"; period = 1 s; steps = " + size +
                "; cells = \"" + cells + "\"; listen = 1; };"
                " sink { instrument = i; }; };\n";
     };
 
-    ComposerPeek::reloadAs(win->composer_,
-                           grid("@n = 8;\n", "@n", "x..x..x."));
-    pump(8);
-    ComposerPeek::knob(win->composer_, "n", 5);
-    ComposerPeek::sched(win->composer_)->start();
-    ComposerPeek::sched(win->composer_)->stepTransport(2.5);
-    ComposerPeek::sched(win->composer_)->halt();
-    check(wouldAsk(win).empty() &&
-              ComposerPeek::text(win->composer_).find("\"x..x..x.\"") !=
-                  std::string::npos,
-          "a grid a knob has cut short keeps its pattern, and asks nothing");
+    /* What the grid's pattern says in `text'. */
+    auto cellsIn = [](const std::string &text)
+    {
+        const std::string head = "cells = \"";
+        const size_t at = text.find(head);
+
+        return at == std::string::npos ? std::string()
+            : text.substr(at + head.size(),
+                          text.find('"', at + head.size()) - at - head.size());
+    };
+    auto playKnobbed = [win](float steps, float rows)
+    {
+        ComposerPeek::knob(win->composer_, "n", steps);
+        ComposerPeek::knob(win->composer_, "r", rows);
+        ComposerPeek::sched(win->composer_)->start();
+        ComposerPeek::sched(win->composer_)->stepTransport(2.5);
+        ComposerPeek::sched(win->composer_)->halt();
+    };
+    const std::string pattern = ".x.....x/x......x";
+
+    /* 5 by 3 is written in as many characters as 8 by 2. */
+    for (const auto &size : { std::pair<float, float>(5, 2), { 5, 3 },
+                              { 8, 1 }, { 12, 4 } })
+    {
+        ComposerPeek::reloadAs(win->composer_,
+                               grid("@n = 8;\n@r = 2;\n", "@n; rows = @r",
+                                    pattern));
+        pump(8);
+        playKnobbed(size.first, size.second);
+        check(wouldAsk(win).empty() &&
+                  cellsIn(ComposerPeek::text(win->composer_)) == pattern,
+              ("a grid knobs have made " + std::to_string((int)size.first) +
+               " by " + std::to_string((int)size.second) +
+               " keeps its pattern, and asks nothing").c_str());
+    }
 
     /* Save writes down what a grid has recorded. */
     const std::string file = (dir / "g.gen").string();
 
-    std::ofstream(file) << grid("", "8", "........");
-    ComposerPeek::open(win->composer_, file);
-    pump(8);
+    for (const bool resized : { false, true })
+    {
+        auto record = [&]
+        {
+            std::ofstream(file) << grid("", "8; rows = 1", "........");
+            ComposerPeek::open(win->composer_, file);
+            pump(8);
 
-    const int plays = ComposerPeek::sched(win->composer_)
-                          ->instruments().at(0).channel;
+            if (resized)
+                ComposerPeek::param(win->composer_, "steps", "16");
 
-    win->composer_->keyOn(plays, 48, 90);
+            ComposerPeek::sched(win->composer_)->start();
+            ComposerPeek::sched(win->composer_)->stepTransport(0.1);
+            win->composer_->keyOn(ComposerPeek::sched(win->composer_)
+                                      ->instruments().at(0).channel, 48, 90);
+            ComposerPeek::sched(win->composer_)->halt();
+        };
 
-    const std::string recorded = wouldAsk(win);
+        record();
 
-    ComposerPeek::open(win->composer_, file);
-    pump(8);
-    win->composer_->keyOn(plays, 48, 90);
-    win->activate_action("composer.save");
+        const std::string recorded = wouldAsk(win);
 
-    const std::string after = wouldAsk(win);
-    std::ifstream in(file);
-    const std::string kept(std::istreambuf_iterator<char>(in), {});
+        record();
+        win->activate_action("composer.save");
 
-    check(recorded == "The piece" + edits && after.empty() &&
-              kept.find("\"........\"") == std::string::npos,
-          "Save keeps a note just recorded, and quitting then asks nothing");
+        const std::string after = wouldAsk(win);
+        std::ifstream in(file);
+        const std::string kept = cellsIn(
+            std::string(std::istreambuf_iterator<char>(in), {}));
+
+        check(recorded == "The piece" + edits && after.empty() &&
+                  kept.size() == (resized ? 16u : 8u) &&
+                  std::count(kept.begin(), kept.end(), 'x') == 1,
+              resized ? "Save keeps a note recorded on a grid made longer"
+                      : "Save keeps a note just recorded, and quitting then "
+                        "asks nothing");
+    }
 
     /* A slider moved on an instrument its piece then reloads around it. */
     auto voiced = [&dsp](const char *period, const char *effect)

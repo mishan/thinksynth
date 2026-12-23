@@ -1490,36 +1490,13 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
                                        why), why);
 }
 
-/* Whether a grid is still the size its text gives: a knob on its steps or
-   rows cuts what it plays, which is no edit to the pattern. */
-bool
-Composer::sizeAsLoaded (size_t ci, size_t si)
-{
-    thcStage *s = liveStage(ci, si);
-    const std::string stage = std::to_string(ci) + "." + std::to_string(si);
-
-    for (int pi = 0; s != NULL && pi < s->plugin->paramCount(); pi++)
-    {
-        const thcPlugin::ParamInfo *info = s->plugin->paramInfo(pi);
-        const auto base = info == NULL ? baseline_.end()
-                          : baseline_.find(stage + "." + info->name);
-
-        if (base != baseline_.end() &&
-            base->second.size() != s->plugin->capture(s->state, pi).size())
-            return false;
-    }
-
-    return true;
-}
-
 void
 Composer::captureGrids (void)
 {
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
         for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
             if (doc_.chains[ci].stages[si].plugin == "grid" &&
-                doc_.chains[ci].stages[si].category == "gen" &&
-                sizeAsLoaded(ci, si))
+                doc_.chains[ci].stages[si].category == "gen")
                 captureStage(ci, si, false);
 }
 
@@ -4490,6 +4467,40 @@ Composer::presetChanged (const std::string &preset)
         }
 }
 
+/* Whether a grid showing `shown' has nothing on it that `written' does not
+   say. A knob on its steps or rows shows less of a pattern, or more, and
+   neither is an edit to it. */
+static bool
+showsPattern (const std::string &written, const std::string &shown)
+{
+    auto rowsOf = [](const std::string &text)
+    {
+        std::vector<std::string> rows(1);
+
+        for (char c : text)
+            if (c == '/')
+                rows.emplace_back();
+            else if (c == '0')
+                rows.back() += '.';
+            else if (c == '_')
+                rows.back() += '-';
+            else if (strchr("|\" \t\r", c) == NULL)
+                rows.back() += strchr(".-X", c) != NULL ? c : 'x';
+
+        return rows;
+    };
+    const std::vector<std::string> has = rowsOf(written);
+    const std::vector<std::string> shows = rowsOf(shown);
+
+    for (size_t y = 0; y < shows.size(); y++)
+        for (size_t x = 0; x < shows[y].size(); x++)
+            if (shows[y][x] !=
+                (y < has.size() && x < has[y].size() ? has[y][x] : '.'))
+                return false;
+
+    return true;
+}
+
 /* Ask a stage's module what its touchable state is now, and write it
  * back through the ordinary param path.
  *
@@ -4581,11 +4592,14 @@ Composer::captureStage (size_t ci, size_t si, bool report)
 
                 return out;
             };
-            bool same = false;
+            const thcGenEdit::Stage &stage = doc_.chains[ci].stages[si];
+            const bool grid = stage.plugin == "grid";
+            bool same = grid && showsPattern("", text);
 
-            for (const thcGenEdit::Param &p : doc_.chains[ci].stages[si].params)
-                if (p.name == info->name && bare(p.valueText) == bare(text))
-                    same = true;
+            for (const thcGenEdit::Param &p : stage.params)
+                if (p.name == info->name)
+                    same = grid ? showsPattern(p.valueText, text)
+                                : bare(p.valueText) == bare(text);
 
             if (same)
                 continue;
