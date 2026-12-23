@@ -64,9 +64,9 @@
  *
  * With --engine, thvName comes with thvNameEngine, what a tree runs in
  * its nodes' place (libthink/thCompiled.h), and a graph it couldn't run
- * as the engine does -- a knob's glide, but for an effect's svf or fade a
- * knob feeds directly, and the synth's noise, but an audio effect's with
- * numbers for its color and amp -- is refused.
+ * as the engine does -- a knob's glide, but for an effect's svf, allpass
+ * or fade a knob feeds directly, and the synth's noise, but an audio
+ * effect's with numbers for its color and amp -- is refused.
  */
 
 #include <algorithm>
@@ -106,6 +106,7 @@ struct Kernel
     std::vector<string> ins;
     bool pure;                  /* keeps nothing: control-rate if its inputs are */
     const char *type;           /* the state's struct, or NULL */
+    bool glides = false;        /* follows an effect's glide on a knob it reads directly */
 };
 
 static const Kernel KERNELS[] = {
@@ -119,8 +120,8 @@ static const Kernel KERNELS[] = {
       { "phase", "reset" }, false, "thkPd" },
     { "osc/noise", { "color", "amp" }, "thkNoise::ctl", false, {}, false, "thkNoise" },
     { "filt/allpass", { "freq" }, "thkFilterAllpass::ctl", true, { "in" }, false,
-      "thkFilterAllpass" },
-    { "filt/svf", { "cutoff", "res" }, "thkSvf::ctl", true, { "in" }, false, "thkSvf" },
+      "thkFilterAllpass", true },
+    { "filt/svf", { "cutoff", "res" }, "thkSvf::ctl", true, { "in" }, false, "thkSvf", true },
     { "filt/eq", { "type", "freq", "gain", "q" }, "thkEq::ctl", true, { "in" }, false, "thkEq" },
     { "dist/saturate", {}, NULL, false, { "in", "factor" }, true, NULL },
     { "math/exp2", {}, NULL, false, { "in" }, true, NULL },
@@ -129,7 +130,7 @@ static const Kernel KERNELS[] = {
     { "env/adsr", { "a", "d", "s", "r", "p" }, "thkAdsr", false, { "trigger", "reset" },
       false, NULL },
     { "misc/midi2freq", {}, NULL, false, { "note" }, true, NULL },
-    { "mixer/fade", {}, NULL, false, { "in0", "in1", "fade" }, true, NULL },
+    { "mixer/fade", {}, NULL, false, { "in0", "in1", "fade" }, true, NULL, true },
     { "mixer/pan", { "pan" }, "thkPan::ctl", false, { "in" }, true, NULL },
     { "math/clamp", {}, NULL, false, { "in", "lo", "hi" }, true, NULL },
     { "math/add", {}, NULL, false, { "in0", "in1" }, true, NULL },
@@ -604,9 +605,7 @@ struct Compiler
         if (!engine || !effect || a->type() != thArg::ARG_CHANNEL)
             return true;
 
-        const string p = kernelFor(n)->plugin;
-
-        if (p != "filt/svf" && p != "mixer/fade")
+        if (!kernelFor(n)->glides)
             return true;
         for (const thNode::Smooth &sm : n->smoothing())
             if (sm.control && sm.index == a->index())
@@ -719,10 +718,11 @@ struct Compiler
         deps[n] = control[n] ? 0 : k->pure ? d : (int)D_SAMPLE;
         ctlOnce[n] = once;
         order[n] = (int)placed.size();
-        /* A tanf a sample would be most of the filter: while no glide is
-           under way its ctl is worked out once a call, as the plugin works
-           it out once a window. */
-        if (!once && string(k->plugin) == "filt/svf")
+        /* A ctl a sample would be most of the filter (an svf's tanf, an
+           allpass's division in double): while no glide is under way it
+           is worked out once a call, as the plugin works it out once a
+           window. */
+        if (!once && k->glides && k->ctlCall)
         {
             string moving, args;
             size_t i = 0;
@@ -738,10 +738,14 @@ struct Compiler
                 args += (i ? ", " : "") + (g ? g->target : cs[i].text);
             }
             if (i == cs.size() && !moving.empty())
+            {
+                const string call = string(k->ctlCall) + "(" + args + ", runRate)";
+
                 heldCtl[n] = "        const bool " + var(n, "moving") + " = " + moving +
                              ";\n        const auto " + var(n, "held") + " = " +
-                             var(n, "moving") + " ? thkSvf::Ctl{} : thkSvf::ctl(" + args +
-                             ", runRate);\n";
+                             var(n, "moving") + " ? decltype(" + call + "){} : " + call +
+                             ";\n";
+            }
         }
         placed.push_back(n);
         return true;
@@ -1282,7 +1286,7 @@ main (int argc, char **argv)
        the synth's noise, but for an audio effect's noise of numbers alone,
        which the engine's own node draws a window of before the graph runs
        (thCompiledNoise); and glide an arg a knob moves, but for an
-       effect's svf and fade a knob feeds directly. */
+       effect's kernel that `glides' and a knob feeds directly. */
     for (thNode *n : c.placed)
         if (engine && !strcmp(Compiler::kernelFor(n)->plugin, "osc/noise"))
         {

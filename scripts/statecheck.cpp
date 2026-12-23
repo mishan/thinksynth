@@ -16415,9 +16415,10 @@ static void checkMoog (const string &pluginPath)
        which is the only nonlinearity between the input and out_low. */
     const float amp = 0.1f;
 
-    /* A whole number of samples a cycle at 44100, and a whole number of
-       cycles in the window measured below. */
-    static const double hzs[] = { 220.5, 441, 2205, 4410, 11025 };
+    /* A whole number of cycles in the window measured below. The last two
+       are 0.48 and 0.4895 of the rate, past where `cutoff' stops. */
+    static const double hzs[] = { 220.5, 441, 2205, 4410, 11025, 21168,
+                                  21586.95 };
 
     /* ---- asking in hertz puts the 3 dB point there ---- */
     for (size_t k = 0; k < sizeof(hzs) / sizeof(hzs[0]); k++)
@@ -16558,6 +16559,39 @@ static void checkMoog (const string &pluginPath)
                      " stays finite and inside full scale",
                      "peak " + num(peak(out, 0)));
         }
+    }
+
+    /* ---- the resonance means the same thing all the way up ---- */
+    for (float hz : { 20000.0f, 20500.0f, 21168.0f, 21600.0f, 22050.0f })
+    {
+        /* A click, so what is left at the end is the ladder's own. */
+        vector<NodeSpec> spec = moogGraph(0, 0, 0, hz, 0.97f, true);
+        vector<float> shy, full;
+        string why;
+
+        spec[0].spelling = "env/ad";
+        spec[0].values = { { "a", 0 }, { "d", 1 }, { "p", 0.5f } };
+
+        bool ran = render1(pluginPath, spec, "filt", "out_low", 512, 44100,
+                           shy, why);
+
+        spec[1].values[1].value = 1;
+        ran = ran && render1(pluginPath, spec, "filt", "out_low", 512, 44100,
+                             full, why);
+
+        if (!ran)
+        {
+            fail("filt::moog resonates at " + num(hz) + " Hz", why);
+            continue;
+        }
+
+        const double rest = peak(shy, 40000), ring = peak(full, 40000);
+
+        okOrFail(allFinite(shy) && allFinite(full) && peak(shy, 0) > 0.01 &&
+                 rest < 1e-6 && ring > 0.05 && ring < 0.99,
+                 "filt::moog: at " + num(hz) + " Hz a `res' of 0.97 dies away "
+                 "and 1 rings, short of full scale",
+                 "0.97 ends at " + num(rest) + ", 1 at " + num(ring));
     }
 
     windowsAgree(pluginPath, moogGraph(441, amp, 0, 1200, 0.7f, true), "filt",

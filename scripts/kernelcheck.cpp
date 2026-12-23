@@ -46,6 +46,7 @@
 #include "../plugins/dist/saturate.h"
 #include "../plugins/fft/fft.h"
 #include "../plugins/fft/stft.h"
+#include "../plugins/filt/allpass.h"
 #include "../plugins/filt/eq.h"
 #include "../plugins/filt/svf.h"
 #include "../plugins/osc/blep.h"
@@ -1403,6 +1404,82 @@ main ()
             }
         }
         report("delay::allpass's impulse response", worst, 1e-6);
+    }
+
+    /* A dozen filt::allpass in series, as Spring has them, on a full-scale
+       signal of steps, against the same chain in double. Its peaks are well
+       past full scale, and come out as they are. */
+    {
+        const double rate = 44100;
+        double least = 1e9;
+
+        worst = 0;
+        for (float freq : { 50.0f, 700.0f, 3000.0f, 12000.0f })
+        {
+            const float a = thkFilterAllpass::ctl(freq, rate);
+            thkFilterAllpass ap[12];
+            double x1[12] = {}, y1[12] = {}, top = 0;
+            uint32_t seed = 1;
+
+            for (int n = 0; n < 20000; n++)
+            {
+                if (n % 5 == 0)
+                    seed = seed * 1664525 + 1013904223;
+
+                float y = seed >> 31 ? 1 : -1;
+                double want = y;
+
+                for (int k = 0; k < 12; k++)
+                {
+                    const double x = want;
+
+                    y = ap[k].tick(a, y);
+                    want = a * x + x1[k] - a * y1[k];
+                    x1[k] = x;
+                    y1[k] = want;
+                }
+                worst = std::max(worst, err(y - want));
+                top = std::max(top, std::fabs(want));
+            }
+            least = std::min(least, top);
+        }
+        report("filt::allpass's chain passes peaks over full scale", worst, 1e-3);
+        report("and has them to pass", 1.5 / least, 1);
+    }
+
+    /* Whatever reaches it, in its input, its frequency or the state it
+       starts from, it stays finite and then forgets. */
+    {
+        const float wild[] = { 0, 3e38f, -3e38f, thkHeld(INFINITY), thkHeld(-INFINITY),
+                               thkHeld(NAN) };
+        int bad = 0;
+
+        worst = 0;
+        for (float in : wild)
+            for (float freq : wild)
+                for (float x1 : wild)
+                    for (float y1 : wild)
+                    {
+                        const float a = thkFilterAllpass::ctl(freq, 44100);
+                        const float b = thkFilterAllpass::ctl(1000, 44100);
+                        thkFilterAllpass ap, fresh;
+
+                        ap.x1 = x1;
+                        ap.y1 = y1;
+                        for (int n = 0; n < 100; n++)
+                            bad += !thkFinite(ap.tick(a, n % 3 ? in : -in));
+                        for (int n = 0; n < 2000; n++)
+                        {
+                            const float x = n % 40 < 20 ? 0.5f : -0.5f;
+                            const float got = ap.tick(b, x), want = fresh.tick(b, x);
+
+                            bad += !thkFinite(got);
+                            if (n >= 1000)
+                                worst = std::max(worst, (double)fabsf(got - want));
+                        }
+                    }
+        report("filt::allpass is finite whatever reaches it", bad, 0);
+        report("and forgets it", worst, 1e-6);
     }
 
     /* The echo's ring, its repeats filtered and driven, against the same

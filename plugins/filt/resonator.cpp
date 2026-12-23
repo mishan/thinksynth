@@ -16,6 +16,33 @@
  * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+/* A first-order allpass in a negative feedback loop, with one sample of
+ * delay round it:
+ *
+ *     y[n] = x[n] - fb * w[n-1],    w = A(y),    out = w
+ *
+ * where A is filt::allpass's section with filt::allpass's mapping of
+ * `freq' (see that file). So
+ *
+ *     H(z) = A(z) / (1 + fb z^-1 A(z))
+ *
+ * Its magnitude is 1/(1 - fb) wherever the loop's phase reaches -180
+ * degrees -- the delay's -w plus the allpass's lag -- and 1/(1 + fb) at DC,
+ * where the loop is in phase: 20 dB up and 5.6 down at an fb of 0.9, as
+ * measured. The allpass's lag passes 90 degrees near `freq' and the delay
+ * supplies the rest, so the peak sits well above `freq': 2.46 kHz for 440
+ * at 44.1 kHz. The derivation of that, and the check of it against the
+ * measured table, is in docs/cleanroom/LOG.md.
+ *
+ * The output is the allpass's rather than the loop's input y. The two have
+ * the same magnitude everywhere (|A| is 1), but not the same phase, and at
+ * an fb of 0 one is the input and the other the input phase-shifted; the
+ * measurement can tell them apart, and it is the allpass's.
+ *
+ * Nothing is clipped: a resonance is 40 dB up at 0.99, and the description
+ * of the node says it may exceed full scale.
+ */
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,16 +50,29 @@
 
 #include "think.h"
 
+#define FREQ_CEIL 0.49f
+
+/* filt::allpass's floor, for its reason: at 0 Hz the allpass's a is -1 and
+   it forgets nothing, so the state would stay as a DC offset, multiplied
+   here by the loop's 1/(1 - fb). */
+#define FREQ_FLOOR_HZ 1.0f
+
+/* `fb' of 1 is a loop gain of exactly one at the peak: a sine there never
+   decays, and noise there random-walks upward without bound. A hair short
+   of it is a decay time of minutes, which is the same sound. */
+#define FB_MAX 0.9999f
+
+#define RS_FLUSH 1e-30f
+
+enum {IN_ARG, IN_FREQ, IN_FB, INOUT_LAST, OUT_ARG, ARGS_LAST};
+std::atomic<int> args[ARGS_LAST];
+
 static const char desc[] = "Resonator filter";
 thPlugin::State    mystate = thPlugin::ACTIVE;
 
 void module_cleanup (thPlugin *plugin)
 {
 }
-
-enum { IN_ARG,IN_FREQ,IN_FB,INOUT_LAST,OUT_ARG };
-
-std::atomic<int> args[OUT_ARG + 1];
 
 int module_init (thPlugin *plugin)
 {
@@ -43,69 +83,93 @@ int module_init (thPlugin *plugin)
     plugin->setArgDesc(args[IN_ARG], "Signal in");
     plugin->setArgRange(args[IN_ARG], TH_MIN, TH_MAX);
     plugin->setArgUnits(args[IN_ARG], "full scale");
+
     args[IN_FREQ] = plugin->regArg("freq", thPlugin::ARG_IN);
-    /* filt::allpass with its output fed back, so the peak sits where the
-       allpass turns over. */
+    plugin->setArgSmooth(args[IN_FREQ], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_FREQ], "Where the resonance sits");
     plugin->setArgUnits(args[IN_FREQ], "Hz");
+
     args[IN_FB] = plugin->regArg("fb", thPlugin::ARG_IN);
-    /* The allpass coefficient's magnitude is under 1, so the loop gain is
-       under fb: at 1 it rings without decaying and past it, it grows. */
-    plugin->setArgDesc(args[IN_FB],
-                       "Feedback round the allpass; 1 never decays");
+    plugin->setArgSmooth(args[IN_FB], TH_SMOOTH_MS);
+    plugin->setArgDesc(args[IN_FB], "Feedback round the allpass; 1 never "
+                       "decays");
     plugin->setArgRange(args[IN_FB], 0, 1);
+
     args[INOUT_LAST] = plugin->regArg("last", thPlugin::ARG_STATE);
+
     args[OUT_ARG] = plugin->regArg("out", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_ARG], "Filtered signal");
     plugin->setArgUnits(args[OUT_ARG], "full scale");
+
     return 0;
+}
+
+/* filt::allpass's coefficient: the bilinear allpass with w = pi f / rate,
+   unwarped, and its floor. */
+static inline float coefficient (float freq, unsigned int samples)
+{
+    const float f = thClampArg(freq, FREQ_FLOOR_HZ, FREQ_CEIL * samples);
+    const double w = M_PI * f / (double)samples;
+
+    return (float)((w - 1.0) / (w + 1.0));
+}
+
+static inline float flush (float x)
+{
+    return fabsf(x) < RS_FLUSH ? 0.0f : x;
 }
 
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
-    float *out;
-    thArg *in_arg, *in_freq, *in_fb;
-    thArg *out_arg;
-    thArg *inout_last;
-    unsigned int i;
+    thArg *in_arg = mod->getArg(node, args[IN_ARG]);
+    thArg *in_freq = mod->getArg(node, args[IN_FREQ]);
+    thArg *in_fb = mod->getArg(node, args[IN_FB]);
+    thArg *inout_last = mod->getArg(node, args[INOUT_LAST]);
+    float *out = mod->getArg(node, args[OUT_ARG])->allocate(windowlen);
     float *last;
-    float in, omega, a0, freq, fb;
+    float y1, w1, a = 0, lastFreq = 0;
+    bool have = false;
+    unsigned int i;
 
-    in_arg = mod->getArg(node, args[IN_ARG]);
-    in_freq = mod->getArg(node, args[IN_FREQ]);
-    in_fb = mod->getArg(node, args[IN_FB]);
+    /* The loop's previous y (the allpass's previous input) and the
+       allpass's previous output. */
+    y1 = (*inout_last)[0];
+    w1 = (*inout_last)[1];
+    last = inout_last->allocate(2);
 
-    inout_last = mod->getArg(node, args[INOUT_LAST]);
-    last = inout_last->allocate(3);
+    if (!thIsFinite(y1) || !thIsFinite(w1))
+        y1 = w1 = 0;
 
-    out_arg = mod->getArg(node, args[OUT_ARG]);
-    out = out_arg->allocate(windowlen);
+    for (i = 0; i < windowlen; i++)
+    {
+        const float x = thClampMag((*in_arg)[i], TH_MAX);
+        const float freq = (*in_freq)[i];
+        const float fb = thClampArg((*in_fb)[i], 0.0f, FB_MAX);
+        float y, w;
 
-    for(i = 0; i < windowlen; i++) {
-        in = (*in_arg)[i];
-        freq = (*in_freq)[i];
-        fb = (*in_fb)[i];
+        if (!have || freq != lastFreq)
+        {
+            a = coefficient(freq, samples);
+            lastFreq = freq;
+            have = true;
+        }
 
-        omega = M_PI * freq / samples;
-        a0 = -(1.0 - omega) / (1.0 + omega);
+        y = x - fb * w1;
+        w = a * y + y1 - a * w1;
 
-        in -= (last[0] * fb);
-
-        out[i] = a0 * (in - last[0]) + last[1];
-        last[2] = last[0];
-        last[0] = out[i];
-        last[1] = in;
-
-        /* allpass algorithm from krodokov on #musicdsp
-        omega = pi * freq / samplerate;
-        a0 = -(1.0 - omega) / (1.0 + omega);
-        Out[0] = a0 * (In[0] - Out[1]) + In[1];
-        Out[1] = Out[0]; In[1] = In[0];
-        */
-
-        //printf("%f %f %f: %f \t%f\n", freq, (*in_fb)[i], a0, in, out[i]);
+        y1 = flush(y);
+        w1 = flush(w);
+        out[i] = w;
     }
+
+    /* A loop gain under one cannot leave the finite region on its own; this
+       is for what arrives. */
+    if (!thIsFinite(y1) || !thIsFinite(w1))
+        y1 = w1 = 0;
+
+    last[0] = y1;
+    last[1] = w1;
 
     return 0;
 }

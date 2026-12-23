@@ -81,13 +81,8 @@
  * different stretch of the same noise-like wave: the same pad,
  * decorrelated, for a stereo pair from one table.
  *
- * THE TRANSFORM is osc/realfft.h, the radix-2 decimation-in-frequency FFT
- * in plugins/fft/dsp.c, Embree and Kimble's, with its two faults taken out:
- * the twiddle factors are the caller's rather than a function-static
- * keyed on the last size asked for, and computed in double rather than
- * by a float recurrence that has drifted a long way by the end of a
- * quarter-million points; and a failed allocation is the caller's to
- * report, not an exit(1) from inside a library.
+ * THE TRANSFORM is osc/realfft.h, with the twiddle factors the caller's,
+ * computed here once in double.
  */
 
 #include <stdio.h>

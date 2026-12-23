@@ -181,7 +181,8 @@ knob's glide, which `dspcompile` refuses.
   as it clears the rest of the effect's, and it draws its seed again.
 - **Refused:** any other `osc::noise`, and an arg the engine glides
   because a knob feeds it -- but for
-  an effect's `filt::svf` cutoff and res and `mixer::fade` fade with a
+  an effect's `filt::svf` cutoff and res, `filt::allpass` freq and
+  `mixer::fade` fade with a
   knob wired straight to them. Those glide as `smoothArgs` glides them
   (`thCompiledGlide`), each in a window's room `bind` makes, and on a loop
   as the engine's sample at a time does.
