@@ -99,19 +99,15 @@ section end;
 scale amin "A3 B3 C4 D4 E4 F4 G4";
 scale tune "A4 B4 C5 D5 E5 F5 G5";
 
-# The chords, a bar each: Am F C G, Am F G G.
-phrase roots in amin from A3 "0 -2 2 -1 0 -2 -1 -1";
+# The chords, a bar each: Am F C G, Am F G G. Each part is one bar, moved
+# to the bar's root.
+figure changes (motif bar) =
+    bar then shift -2 bar then shift 2 bar then shift -1 bar
+    then bar then shift -2 bar then shift -1 bar repeat 2;
 
-# The bass and the arpeggio, each one bar moved to the bar's root.
-motif pulse "0 0 0 0";
-phrase bassline in amin from A2
-    pulse then shift -2 pulse then shift 2 pulse then shift -1 pulse
-    then pulse then shift -2 pulse then shift -1 pulse repeat 2;
-
-motif broken "0 4 7 4 2 4 7 4 0 4 7 4 2 7 4 7";
-phrase arpeggio in amin from A3
-    broken then shift -2 broken then shift 2 broken then shift -1 broken
-    then broken then shift -2 broken then shift -1 broken repeat 2;
+phrase roots in amin from A3 changes("0");
+phrase bassline in amin from A2 changes("0 0 0 0");
+phrase arpeggio in amin from A3 changes("0 4 7 4 2 4 7 4 0 4 7 4 2 7 4 7");
 
 # The two ends of the riser, in supersaw's units.
 preset closed {

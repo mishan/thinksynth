@@ -271,6 +271,7 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     modes_.clear();
     motifs_.clear();
     rhythms_.clear();
+    figures_.clear();
     formWork_ = formSteps_ = held_ = 0;
     chainTunings_.clear();
     presets_.clear();
@@ -672,6 +673,12 @@ thcGenLoader::parseStatement (thcScheduler *sched)
         return parseMotif();
     }
 
+    if (t.text == "figure")
+    {
+        take();
+        return parseFigure();
+    }
+
     if (t.text == "phrase")
     {
         take();
@@ -939,6 +946,14 @@ readDegree (const std::string &word, int &degree)
     return (item >> degree) && item.eof();
 }
 
+/* A name as an error or a context quotes it: short, since a few bytes can
+   repeat a long one declared elsewhere. */
+static std::string
+quotedName (const std::string &name)
+{
+    return "'" + (name.size() > 64 ? name.substr(0, 64) + "..." : name) + "'";
+}
+
 static std::string
 termContext (const std::string &owner, size_t term)
 {
@@ -1020,14 +1035,14 @@ thcGenLoader::parseRhythm (void)
               "', a word a phrase is read with");
         return false;
     }
-    if (name.kind != Token::WORD || rhythms_.count(name.text))
+    if (name.kind != Token::WORD || rhythms_.count(name.text) || figures_.count(name.text))
     {
         error(name.line, "rhythm wants a fresh rhythm name");
         return false;
     }
     DegreePattern pattern;
-    std::shared_ptr<const DegreePattern> group;
-    const std::string owner = "rhythm '" + name.text + "'";
+    Pattern group;
+    const std::string owner = "rhythm " + quotedName(name.text);
     if (peek().kind == Token::PUNCT && peek().text == "(")
     {
         group = readForm({}, owner, SequenceKind::Rhythm);
@@ -1105,20 +1120,18 @@ thcGenLoader::parseMotif (void)
         return false;
     }
 
-    if (name.kind != Token::WORD || motifs_.count(name.text))
+    if (name.kind != Token::WORD || motifs_.count(name.text) || figures_.count(name.text))
     {
         error(name.line, "motif wants a fresh motif name");
         return false;
     }
 
     DegreePattern steps;
-    std::shared_ptr<const DegreePattern> group;
-    const std::string owner = "motif '" + name.text + "'";
+    Pattern group;
+    const std::string owner = "motif " + quotedName(name.text);
     if (peek().kind == Token::PUNCT && peek().text == "(")
     {
-        const DegreeRange limits{std::numeric_limits<int>::min(),
-                                 std::numeric_limits<int>::max()};
-        group = readForm(limits, owner, SequenceKind::Motif);
+        group = readForm(ANY_DEGREE, owner, SequenceKind::Motif);
         if (!group)
             return false;
     }
@@ -1224,7 +1237,7 @@ thcGenLoader::parsePhrase (void)
         phrase.tuning = mode->second.tuning;
 
     const DegreeRange limits{-origin, (int)members.size() - origin - 1};
-    const std::string owner = "phrase '" + name.text + "'";
+    const std::string owner = "phrase " + quotedName(name.text);
     const auto pattern = readForm(limits, owner, SequenceKind::Phrase);
     if (!pattern)
         return false;
@@ -1297,9 +1310,9 @@ thcGenLoader::hold (size_t count, const std::string &owner, int line)
     return true;
 }
 
-/* The declared pattern a form only gives another name, or null. */
-std::shared_ptr<const thcGenLoader::DegreePattern>
-thcGenLoader::renamedPattern (const Form &form)
+/* The atom that is all a form is, or null where it changes or joins any. */
+const thcGenLoader::FormNode *
+thcGenLoader::onlyAtom (const Form &form)
 {
     const FormNode *node = &form.nodes[0];
     for (;;)
@@ -1324,10 +1337,9 @@ thcGenLoader::renamedPattern (const Form &form)
             node = &form.nodes[node->operand];
             break;
         case FormNode::Op::Ref:
-            // A quoted list may be longer than a group may be.
-            return node->ref->slots > MAX_PHRASE_SLOTS ? nullptr : node->ref;
-        case FormNode::Op::Literal:
-            return nullptr;
+        case FormNode::Op::Param:
+        case FormNode::Op::Call:
+            return node;
         }
     }
 }
@@ -1336,7 +1348,7 @@ thcGenLoader::renamedPattern (const Form &form)
    before it plays, so the error reported is the first in the text: a term
    that cannot play is reported ahead of a syntax error after it. Null on an
    error. */
-std::shared_ptr<const thcGenLoader::DegreePattern>
+thcGenLoader::Pattern
 thcGenLoader::readForm (DegreeRange limits, const std::string &owner, SequenceKind kind)
 {
     Form form;
@@ -1344,14 +1356,17 @@ thcGenLoader::readForm (DegreeRange limits, const std::string &owner, SequenceKi
     form.line = peek().line;
     const size_t before = errors_.size();
     const bool parsed = parseForm(form, kind);
-    // A phrase still has to check the pattern against its keyboard.
-    if (parsed && kind != SequenceKind::Phrase)
-        if (auto renamed = renamedPattern(form))
-            return renamed;
+    // Another name for a declared pattern shares it. A phrase still has to
+    // check it against its keyboard, and a quoted list may be longer than a
+    // group may.
+    const FormNode *atom = parsed && kind != SequenceKind::Phrase ? onlyAtom(form) : nullptr;
+    if (atom && atom->op == FormNode::Op::Ref && !atom->quoted &&
+        atom->ref->slots <= MAX_PHRASE_SLOTS)
+        return atom->ref;
     const std::vector<std::string> parseErrors(errors_.begin() + before, errors_.end());
     errors_.resize(before);
     auto pattern = std::make_shared<DegreePattern>();
-    if (playForm(form, limits, *pattern) && parsed)
+    if (playForm(form, limits, {}, *pattern) && parsed)
         return hold(pattern->notes.size(), owner, form.line) ? pattern : nullptr;
     if (errors_.size() == before)
         errors_.insert(errors_.end(), parseErrors.begin(), parseErrors.end());
@@ -1420,6 +1435,8 @@ thcGenLoader::parseForm (Form &form, SequenceKind kind)
                 break;
             if (groups.empty())
             {
+                if (kind == SequenceKind::Argument)
+                    return true;
                 error(peek().line, termContext(form.owner, term) + ": unexpected ')'");
                 return false;
             }
@@ -1428,7 +1445,7 @@ thcGenLoader::parseForm (Form &form, SequenceKind kind)
             groups.pop_back();
             parent = groups.empty() ? 0 : groups.back().node;
         }
-        if (kind != SequenceKind::Phrase && groups.empty())
+        if ((kind == SequenceKind::Motif || kind == SequenceKind::Rhythm) && groups.empty())
             return true;
         if (peek().kind != Token::WORD || peek().text != "then")
             break;
@@ -1443,7 +1460,7 @@ thcGenLoader::parseForm (Form &form, SequenceKind kind)
 }
 
 /* One term: a rhythm's quoted slots or name, or a phrase term -- a quoted
- * list or a motif's name, perhaps fitted `with' a rhythm, after any of
+ * list, a motif's name or a figure's call, perhaps fitted `with' a rhythm, after any of
  * `invert', which turns each degree's sign over, `retrograde', which reads
  * the term last to first, and `shift N', which moves this term's anchor N
  * members. An invert or a retrograde given twice cancels.
@@ -1457,9 +1474,11 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
     atom.line = list.line;
     atom.term = term;
     auto readLiteral = [&](PatternKind kind) {
-        atom.op = FormNode::Op::Literal;
-        atom.literal = form.literals.size();
-        return readDegreePattern(list, form.owner, term, form.literals.emplace_back(), kind);
+        auto pattern = std::make_shared<DegreePattern>();
+        atom.op = FormNode::Op::Ref;
+        atom.ref = pattern;
+        atom.quoted = true;
+        return readDegreePattern(list, form.owner, term, *pattern, kind);
     };
     auto attach = [&](FormNode &node) {
         form.nodes[parent].parts.push_back(form.nodes.size());
@@ -1534,6 +1553,11 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
     }
     atom.line = list.line;
 
+    const bool call = list.kind == Token::WORD && peek().kind == Token::PUNCT &&
+                      peek().text == "(" && !motifs_.count(list.text) && !isPhraseWord(list.text);
+    if (call && !parseCall(form, list, atom))
+        return fail();
+
     const bool withRhythm = peek().kind == Token::WORD &&
                             peek().text == "with";
     if (list.kind == Token::STRING)
@@ -1541,18 +1565,26 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
         if (!readLiteral(withRhythm ? PatternKind::Pitches : PatternKind::Motif))
             return fail();
     }
-    else
+    else if (!call)
     {
         auto motif = motifs_.find(list.text);
-
-        if (list.kind != Token::WORD || motif == motifs_.end())
+        if (list.kind == Token::WORD && params_ && params_->count(list.text))
         {
-            error(list.line, "phrase wants a quoted list of degrees or a "
-                  "declared motif");
+            atom.op = FormNode::Op::Param;
+            atom.param = params_->at(list.text);
+        }
+        else if (list.kind == Token::WORD && motif != motifs_.end())
+        {
+            atom.op = FormNode::Op::Ref;
+            atom.ref = motif->second;
+        }
+        else
+        {
+            error(list.line, list.kind == Token::WORD && figures_.count(list.text) ?
+                  "figure " + quotedName(list.text) + " wants its motifs, in parentheses" :
+                  "phrase wants a quoted list of degrees or a declared motif");
             return fail();
         }
-        atom.op = FormNode::Op::Ref;
-        atom.ref = motif->second;
     }
 
     if (withRhythm)
@@ -1582,26 +1614,209 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
     return true;
 }
 
+/* `changes(broken, "0 2" then rise)': after a figure's name, a sequence for
+   each of its parameters. */
+bool
+thcGenLoader::parseCall (const Form &form, const Token &name, FormNode &call)
+{
+    take(); // (
+    auto figure = figures_.find(name.text);
+    if (figure == figures_.end())
+    {
+        error(name.line, "no figure called " + quotedName(name.text) + " has been declared");
+        return false;
+    }
+    if (parseDepth_ == MAX_GROUP_DEPTH)
+    {
+        error(name.line, form.owner + ": calls nest more than " +
+              std::to_string(MAX_GROUP_DEPTH) + " deep");
+        return false;
+    }
+    call.op = FormNode::Op::Call;
+    call.figure = &figure->second;
+    for (;;)
+    {
+        auto arg = std::make_shared<Form>();
+        arg->owner = figure->second.body.owner + " argument " +
+                     std::to_string(call.args.size() + 1);
+        arg->line = name.line;
+        ++parseDepth_;
+        const bool parsed = parseForm(*arg, SequenceKind::Argument);
+        --parseDepth_;
+        if (!parsed)
+            return false;
+        arg->atom = onlyAtom(*arg);
+        call.args.push_back(std::move(arg));
+        const Token next = take();
+        if (next.kind == Token::PUNCT && next.text == ")")
+            break;
+        if (next.kind != Token::PUNCT || next.text != ",")
+        {
+            error(next.line, figure->second.body.owner +
+                  ": expected ',' or ')' after an argument");
+            return false;
+        }
+    }
+    const size_t wanted = figure->second.params.size();
+    if (call.args.size() != wanted)
+    {
+        error(name.line, figure->second.body.owner + " wants " + std::to_string(wanted) +
+              (wanted == 1 ? " motif" : " motifs") + "; given " +
+              std::to_string(call.args.size()));
+        return false;
+    }
+    return true;
+}
+
+bool
+thcGenLoader::freshPatternName (const Token &name) const
+{
+    return name.kind == Token::WORD && !isPhraseWord(name.text) && !motifs_.count(name.text) &&
+           !rhythms_.count(name.text) && !figures_.count(name.text);
+}
+
+/* `figure answer (motif call) = call then retrograde call;'
+ *
+ * A sequence with motifs left open, which each call gives. It is read once,
+ * here, and its terms that name no parameter and make no call are tried, so
+ * that a mistake in those is found though nothing calls it. The rest is
+ * checked at each call.
+ */
+bool
+thcGenLoader::parseFigure (void)
+{
+    const Token name = take();
+    if (!freshPatternName(name))
+    {
+        error(name.line, "figure wants a name no motif, rhythm or figure has");
+        return false;
+    }
+    const std::string owner = "figure " + quotedName(name.text);
+    Figure figure;
+    if (!expectPunct('('))
+        return false;
+    for (;;)
+    {
+        const Token kind = take();
+        const Token param = take();
+        if (kind.kind != Token::WORD || kind.text != "motif" || !freshPatternName(param) ||
+            param.text == name.text ||
+            !figure.params.emplace(param.text, figure.params.size()).second)
+        {
+            error(param.line, owner + ": a parameter is 'motif' and a name nothing else has");
+            return false;
+        }
+        if (peek().kind != Token::PUNCT || peek().text != ",")
+            break;
+        take();
+    }
+    if (!expectPunct(')') || !expectPunct('='))
+        return false;
+
+    figure.body.owner = owner;
+    figure.body.line = name.line;
+    params_ = &figure.params;
+    const bool parsed = parseForm(figure.body, SequenceKind::Figure);
+    params_ = nullptr;
+    if (!parsed || !expectPunct(';'))
+        return false;
+    figure.body.atom = onlyAtom(figure.body);
+    for (const FormNode &node : figure.body.nodes)
+    {
+        DegreePattern alone;
+        if (node.op == FormNode::Op::Transform &&
+            figure.body.nodes[node.operand].op == FormNode::Op::Ref &&
+            !playFormTerm(figure.body, node, ANY_DEGREE, {}, alone))
+            return false;
+    }
+    figures_.emplace(name.text, std::move(figure));
+    return true;
+}
+
+/* Where a term is, through the calls it is played in. */
+std::string
+thcGenLoader::playContext (const Form &form, size_t term) const
+{
+    std::string context;
+    for (const Call &call : calls_)
+        context += termContext(call.from->owner, call.term) + ", in ";
+    return context + termContext(form.owner, term);
+}
+
+/* `building' is how many notes wait on this one, held while a call is played
+   so that calls inside calls cannot keep more than a file may. */
+thcGenLoader::Pattern
+thcGenLoader::playAtom (const Form &form, const FormNode &atom, const std::vector<Pattern> &args,
+                        size_t building)
+{
+    if (atom.op == FormNode::Op::Ref)
+        return atom.ref;
+    if (atom.op == FormNode::Op::Param)
+        return args[atom.param];
+
+    if (calls_.size() == MAX_GROUP_DEPTH)
+    {
+        error(atom.line, playContext(form, atom.term) + ": calls nest more than " +
+              std::to_string(MAX_GROUP_DEPTH) + " deep");
+        return nullptr;
+    }
+    const size_t before = held_;
+    Pattern result;
+    calls_.push_back({&form, atom.term});
+    if (hold(building, form.owner, form.line))
+        result = playCall(form, atom, args);
+    calls_.pop_back();
+    held_ = before;
+    return result;
+}
+
+thcGenLoader::Pattern
+thcGenLoader::playCall (const Form &form, const FormNode &call, const std::vector<Pattern> &args)
+{
+    if (!spend(form, 1 + call.args.size()))
+        return nullptr;
+    formSteps_ += 1 + call.args.size();
+    std::vector<Pattern> given;
+    for (const auto &arg : call.args)
+    {
+        given.push_back(playMotif(*arg, args));
+        // One shared with a declaration or a caller is counted there.
+        if (!given.back() || (given.back().use_count() == 1 &&
+                              !hold(given.back()->notes.size(), form.owner, form.line)))
+            return nullptr;
+    }
+    return playMotif(call.figure->body, given);
+}
+
+thcGenLoader::Pattern
+thcGenLoader::playMotif (const Form &form, const std::vector<Pattern> &args)
+{
+    if (form.atom)
+        return playAtom(form, *form.atom, args, 0);
+    auto pattern = std::make_shared<DegreePattern>();
+    return playForm(form, ANY_DEGREE, args, *pattern) ? pattern : nullptr;
+}
+
 /* Bind pitches to attacks in a copy. The declaration may serve another term. */
 bool
-thcGenLoader::fitRhythm (const Form &form, const FormNode &term, DegreePattern &steps)
+thcGenLoader::fitRhythm (const Form &form, const FormNode &term, const DegreePattern &pitches,
+                         DegreePattern &steps)
 {
     const FormNode &motif = form.nodes[term.operand];
-    const DegreePattern &pitches = form.pattern(motif);
     // A rest or a tie takes a slot with no attack of its own.
     if (pitches.slots != pitches.notes.size())
     {
-        error(motif.line, termContext(form.owner, term.term) + ": motif '" +
-              tokens_[term.motifToken].text +
-              "' already contains rests or ties; 'with' needs degrees only");
+        error(motif.line, playContext(form, term.term) + ": motif " +
+              quotedName(tokens_[term.motifToken].text) +
+              " already contains rests or ties; 'with' needs degrees only");
         return false;
     }
     if (pitches.notes.size() != term.rhythm->notes.size())
     {
         const size_t attacks = term.rhythm->notes.size();
         const size_t degrees = pitches.notes.size();
-        error(motif.line, termContext(form.owner, term.term) + ": rhythm '" +
-              tokens_[term.rhythmToken].text + "' has " +
+        error(motif.line, playContext(form, term.term) + ": rhythm " +
+              quotedName(tokens_[term.rhythmToken].text) + " has " +
               std::to_string(attacks) + (attacks == 1 ? " attack" : " attacks") +
               "; given " + std::to_string(degrees) +
               (degrees == 1 ? " degree" : " degrees"));
@@ -1626,7 +1841,8 @@ thcGenLoader::fitRhythm (const Form &form, const FormNode &term, DegreePattern &
 /* In source order, appending to `pattern', with groups on a stack of
    their own. A repeat or stretch acts on the range its operand added. */
 bool
-thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pattern)
+thcGenLoader::playForm (const Form &form, DegreeRange limits, const std::vector<Pattern> &args,
+                        DegreePattern &pattern)
 {
     struct Frame { size_t node, next, slot, note; };
     std::vector<Frame> stack{{0, 0, pattern.slots, pattern.notes.size()}};
@@ -1651,7 +1867,7 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
         case FormNode::Op::Seq:
             break;
         case FormNode::Op::Transform:
-            if (!playFormTerm(form, node, limits, pattern))
+            if (!playFormTerm(form, node, limits, args, pattern))
                 return false;
             break;
         case FormNode::Op::Repeat:
@@ -1662,7 +1878,7 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
             const size_t slots = pattern.slots - start;
             if (slots > (MAX_PHRASE_SLOTS - start) / factor)
             {
-                error(node.line, termContext(form.owner, node.term) +
+                error(node.line, playContext(form, node.term) +
                       " makes the phrase longer than " +
                       std::to_string(MAX_PHRASE_SLOTS) + " slots");
                 return false;
@@ -1701,13 +1917,15 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
             pattern.slots = start + factor * slots;
             break;
         }
+        case FormNode::Op::Param:
+        case FormNode::Op::Call:
+            break; // Only ever a transform's operand.
         case FormNode::Op::Ref:
-        case FormNode::Op::Literal:
         {
-            const DegreePattern &source = form.pattern(node);
+            const DegreePattern &source = *node.ref;
             if (source.slots > MAX_PHRASE_SLOTS - pattern.slots)
             {
-                error(node.line, termContext(form.owner, node.term) + " exceeds " +
+                error(node.line, playContext(form, node.term) + " exceeds " +
                       std::to_string(MAX_PHRASE_SLOTS) + " slots");
                 return false;
             }
@@ -1732,8 +1950,11 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
    checked. */
 bool
 thcGenLoader::playFormTerm (const Form &form, const FormNode &term, DegreeRange limits,
-                            DegreePattern &phrase)
+                            const std::vector<Pattern> &args, DegreePattern &phrase)
 {
+    if (!spend(form, term.endShift - term.firstShift))
+        return false;
+    formSteps_ += term.endShift - term.firstShift;
     for (size_t i = term.firstShift; i < term.endShift; ++i)
     {
         const Form::Shift &shift = form.shifts[i];
@@ -1752,11 +1973,14 @@ thcGenLoader::playFormTerm (const Form &form, const FormNode &term, DegreeRange 
     const long long shift = term.firstShift == term.endShift ? 0 :
                             form.shifts[term.endShift - 1].anchor;
     const FormNode *list = &form.nodes[term.operand];
-    const DegreePattern *steps = &form.pattern(*list);
+    const Pattern source = playAtom(form, *list, args, phrase.notes.size());
+    if (!source)
+        return false;
+    const DegreePattern *steps = source.get();
     DegreePattern fitted;
     if (term.rhythm)
     {
-        if (!fitRhythm(form, term, fitted))
+        if (!fitRhythm(form, term, *source, fitted))
             return false;
         steps = &fitted;
     }
@@ -1766,7 +1990,7 @@ thcGenLoader::playFormTerm (const Form &form, const FormNode &term, DegreeRange 
        keeps the sum of a term repeated with `then' from wrapping. */
     if (steps->slots > MAX_PHRASE_SLOTS - phrase.slots)
     {
-        error(list->line, termContext(form.owner, term.term) + " makes the phrase longer than " +
+        error(list->line, playContext(form, term.term) + " makes the phrase longer than " +
               std::to_string(MAX_PHRASE_SLOTS) + " slots");
         return false;
     }
