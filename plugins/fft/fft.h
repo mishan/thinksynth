@@ -22,9 +22,9 @@
 /* A radix-2 FFT of real input in float, 256 to 4096 points, for the fft/
  * plugins' audio path.
  *
- * The tree has three others and none is this. thv::FFTR (libthink/thFFT.h)
+ * The tree has two others and neither is this. thv::FFTR (libthink/thFFT.h)
  * is a display's: double, forward and magnitude only. osc::pad's is double
- * and builds a table once. plugins/fft/dsp.c is not built. A spectral node
+ * and builds a table once. A spectral node
  * runs a transform a hop per voice, in float as KERNELS.md asks, on real
  * input, so the n-point real transform is an n/2-point complex one with a
  * pass either side, half the work of a complex transform of the samples.

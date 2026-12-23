@@ -351,9 +351,9 @@ static const EffectKnobs CASSETTE = { "fx/cassette.dsp",
    silent stretches, -0 among their zeros, its five `knobs' moved again
    before their glides arrive but held from 200 to 250 while it sounds, a
    new piece seed at 180, a stop at 120 and 300, and the effect replaced
-   at 250. With `extremes', Spring's knobs on the svfs and the fade also go
-   infinite, NaN, and from -3e38 to 3e38, a step whose glide overflows on
-   the loop. Into `samples', both sides interleaved. */
+   at 250. With `extremes', Spring's knobs on the svfs, the fade and the
+   allpasses also go infinite, NaN, and from -3e38 to 3e38, a step whose
+   glide overflows on the loop. Into `samples', both sides interleaved. */
 static string
 effectPlayback (const string &plugins, const string &dsp, const EffectKnobs &knobs, int rate,
                 bool compiled, bool extremes, std::vector<float> &samples)
@@ -387,6 +387,7 @@ effectPlayback (const string &plugins, const string &dsp, const EffectKnobs &kno
             fx->getArg("tone")->setValue(w == 31 ? 1e38f : INFINITY);
             fx->getArg("mix")->setValue(w == 140 ? -INFINITY : NAN);
             fx->getArg("low")->setValue(w == 30 ? -3e38f : 3e38f);
+            fx->getArg("chirp")->setValue(w == 30 ? 3e38f : w == 31 ? NAN : -3e38f);
         }
         if (w == 120 || w == 300)
             synth.silence();
