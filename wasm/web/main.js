@@ -73,6 +73,7 @@ import { createSeqView } from './seqview.js';
 import { LEVEL, createSessionView } from './sessionview.js';
 import { createSynth } from './host.js';
 import { TextHistory } from './history.js';
+import * as share from './share.js';
 import { micAvailable, openMic } from './mic.js';
 import { MidiRoutes, midiAvailable, midiToggle } from './midi.js';
 import { midiMapView } from './midimap.js';
@@ -569,6 +570,37 @@ const diff = new TapeDiff();
    makes the aiming a choice rather than a thing to redo after every
    Load. The engine's numbering, as everything held here is. */
 const aimed = new Map();
+
+/* The piece a link brought, until the visitor leaves it: its mode, text
+   and seed, the aiming that is not in `aimed' just now -- the link's or
+   the visitor's own -- and what it named that the site has not. */
+let linked = null;
+
+/* The link's aiming into `aimed' and the visitor's out, or back. */
+function linkVoices ()
+{
+    const was = new Map(aimed);
+
+    aimed.clear();
+
+    for (const [c, name] of linked.voices)
+        aimed.set(c, name);
+
+    linked.voices = was;
+}
+
+/* Another piece in the box: a piece from a link is left. A sequence from
+   one stays in its own mode's text. */
+function leaveLink ()
+{
+    if (linked?.mode !== 'piece')
+        return;
+
+    if (textMode === 'piece')
+        linkVoices();
+
+    linked = null;
+}
 
 /* What is on each channel now, as patch.js reported putting it there:
    channel -> { patch, dsp, title }, or the piece's own instrument by
@@ -1450,6 +1482,7 @@ function history ()
 function setLoaded (text, join = null)
 {
     loadedText = text;
+    showShare();
 
     /* Kept once it is somebody's: edited, or opened or made here. A
        shipped piece only listened to is not, or it would put the last
@@ -1688,6 +1721,9 @@ async function openText (label, text, menuValue = '#opened')
         $('piece').prepend(mine);
     }
 
+    if (text !== linked?.text)
+        leaveLink();
+
     mine.textContent = label;
     $('piece').value = menuValue;
     band.forget();
@@ -1734,6 +1770,10 @@ let sessionTimer = null;
    dragged is a change a tenth of a second -- and when the page goes. */
 function keepSession (text)
 {
+    /* Somebody else's piece, until it is changed. */
+    if (text === linked?.text)
+        return;
+
     sessionText = text;
     sessionName = $('piece').value === '#saved'
         ? lastSession?.name ?? ''
@@ -1797,6 +1837,247 @@ function offerLastSession ()
                          '#saved');
 
     $('piece').prepend(o);
+}
+
+/* ---- a link ----
+ *
+ * The piece in the address's fragment (share.js), which no server is sent.
+ */
+const LINK_HASH = '#share=';
+
+/* The link is made ahead, so that a press is still a press when it comes
+   to the clipboard and the share sheet: { url }, or { why } it cannot be,
+   or null while Share is off. */
+let sharing = Promise.resolve();
+let shareLink = null;
+
+function showShare ()
+{
+    sharing = sharing.then(makeLink);
+}
+
+/* Why the piece cannot be shared as it sounds, or "". */
+function unshared ()
+{
+    if (synth === null || piece === null || loading > 0)
+        return 'Load a piece first';
+
+    if ($('gen').value !== loadedText)
+        return 'Load the changes to the text first';
+
+    /* A .dsp a menu put on a channel is the site's file, whatever was
+       edited here (patch.js, place); a .patch's graph and an instrument
+       of the piece's are the edited one. */
+    const edited = [...(piece.instruments ?? []),
+                    ...(piece.sinks ?? []).map((c) => placed.get(c))
+                        .filter((p) => p?.patch)]
+        .find(({ dsp }) => dspAsShipped.has(dsp) &&
+                           dspAsShipped.get(dsp) !== dspTexts[dsp]);
+
+    return edited === undefined ? ''
+        : `${edited.dsp} was edited here, and a link cannot carry that. ` +
+          'Reload the page to share.';
+}
+
+async function makeLink ()
+{
+    const why = unshared();
+
+    $('share').disabled = why !== '';
+    $('share').title = why || 'Copy a link that opens this piece';
+
+    let link = null;
+
+    if (why === '')
+    {
+        /* A text without the mark opens as a piece, where the sequence's
+           own voices have to be named. */
+        const seq = textMode === 'seq';
+        const marked = loadedText.includes(SEQ_MARK);
+        const it = {
+            mode: seq && marked ? 'seq' : 'piece',
+            text: loadedText,
+            voices: Object.fromEntries(
+                [...(seq && !marked ? sequenceVoices() : []), ...aimed]
+                    .filter(([c]) => piece.sinks.includes(c))),
+            seed: piece.seeded ? undefined : piece.seed,
+        };
+
+        try
+        {
+            link = { url: await share.encode(
+                it, `${location.origin}${location.pathname}${LINK_HASH}`) };
+        }
+        catch (e)
+        {
+            link = { why: e.message };
+        }
+    }
+
+    if (link?.url !== shareLink?.url)
+        $('sharelink').hidden = true;
+
+    shareLink = link;
+}
+
+async function shareIt ()
+{
+    await sharing;
+
+    if (shareLink?.url === undefined)
+    {
+        if (shareLink !== null)
+            status(shareLink.why, true);
+
+        return;
+    }
+
+    const { url } = shareLink;
+
+    if (onPhone && navigator.share !== undefined)
+    {
+        try
+        {
+            await navigator.share({ url });
+            return;
+        }
+        catch (e)
+        {
+            if (e.name === 'AbortError')
+                return;
+        }
+    }
+
+    try
+    {
+        await navigator.clipboard.writeText(url);
+    }
+    catch
+    {
+        /* Refused, or no clipboard over plain http: the link, selected,
+           for whoever is there to copy it by hand. */
+        $('sharelink').value = url;
+        $('sharelink').hidden = false;
+        $('sharelink').select();
+        status('Copy the link from the box.', true);
+        return;
+    }
+
+    status('Link copied.', true);
+}
+
+/* The fragment being opened. It stays in the address until the piece has
+   loaded, since an update may reload the page before, and only it is
+   taken out: another link may have arrived. */
+let linkInAddress = null;
+
+function dropLink ()
+{
+    if (location.hash === linkInAddress)
+        window.history.replaceState(null, '',
+                                    location.pathname + location.search);
+
+    linkInAddress = null;
+}
+
+/* The piece in `hash', or null: none, or one that will not open,
+   which is said and left in the address for a reload. */
+async function readLink (hash)
+{
+    if (!hash.startsWith(LINK_HASH))
+        return null;
+
+    try
+    {
+        return await share.decode(hash.slice(LINK_HASH.length));
+    }
+    catch (e)
+    {
+        status(e.message, true);
+        log(e.message);
+        return null;
+    }
+}
+
+async function openLink (it, which, hash)
+{
+    if (linked !== null && textMode === linked.mode)
+        linkVoices();
+
+    linked = null;
+    composer?.forgetMix();
+
+    if (mode() !== which)
+    {
+        $('mode').value = which;
+        await pickMode();
+    }
+
+    holdText(which);
+
+    const names = new Set([...playableDsps(), ...patchNames]);
+    const voices = Object.entries(it.voices).map(([c, name]) => [+c, name]);
+
+    linked = {
+        mode: which, text: it.text, seed: it.seed,
+        voices: new Map(voices.filter(([, name]) => names.has(name))),
+        unknown: voices.filter(([, name]) => !names.has(name)).map(
+            ([c, name]) => `channel ${c + 1}: no instrument called ` +
+                           `${name} here; the default plays`),
+    };
+    linkVoices();
+    linkInAddress = hash;
+
+    if (which === 'piece')
+        await openText('A piece from a link', it.text);
+    else
+    {
+        forgetHistory();
+        $('gen').value = it.text;
+        await loadPiece();
+        fromTheTop();
+    }
+
+    if (synth === null)
+        status('A piece from a link: press Start', true);
+}
+
+/* Start, while it runs. */
+let starting = Promise.resolve();
+
+/* The link in the address: the one the page opened with, or one followed
+   in it since. */
+function followLink ()
+{
+    const { hash } = location;
+    const before = picking;
+    const run = (async () =>
+    {
+        await before;
+        await starting;
+
+        const it = await readLink(hash);
+
+        if (it === null)
+            return;
+
+        const which = it.mode === 'seq' && it.text.includes(SEQ_MARK)
+            ? 'seq' : 'piece';
+
+        if ((histories[which].canUndo || $('gen').value !== loadedText ||
+             (textMode !== which && modeText[which] !== modeLoaded[which])) &&
+            !confirm('Open the piece from the link? The changes you have ' +
+                     'made will be lost.'))
+        {
+            linkInAddress = hash;
+            dropLink();
+            return;
+        }
+
+        await openLink(it, which, hash);
+    })();
+
+    picking = run.catch(() => {});
 }
 
 /* The control, put where the piece that is playing leaves it.
@@ -2436,7 +2717,10 @@ async function keepGraph (instrument, body)
 async function loadPiece ()
 {
     if (synth === null)
+    {
+        loadedText = $('gen').value;
         return;
+    }
 
     let aiming = { placed: new Map(), failed: [] };
 
@@ -2462,7 +2746,10 @@ async function loadPiece ()
     {
         it = await quietly(async () =>
         {
-            const loaded = await synth.loadPiece($('gen').value);
+            const text = $('gen').value;
+            const theirs = text === linked?.text;
+            const loaded = await synth.loadPiece(
+                text, theirs ? linked.seed : undefined);
 
             /* MIDI in follows the piece the engine has now, not after the
                aiming: a key played while it is awaited goes to this
@@ -2478,10 +2765,15 @@ async function loadPiece ()
             }
 
             if (loaded.errors.length === 0)
+            {
                 aiming = await patch.aim(
                     synth, loaded.sinks,
                     mode() === 'seq' ? new Map([...sequenceVoices(), ...aimed])
                                      : aimed, placedNames());
+
+                if (theirs)
+                    aiming.failed.push(...linked.unknown.splice(0));
+            }
 
             return loaded;
         });
@@ -2495,6 +2787,13 @@ async function loadPiece ()
     pickSerial++;
     followRoutes();
     placed = aiming.placed;
+
+    if (linkInAddress !== null)
+        dropLink();
+
+    if (linked?.mode === 'piece' && $('gen').value === linked.text)
+        $('piece').selectedOptions[0].textContent =
+            `${piece?.name || 'A piece'} (from a link)`;
 
     if (piece === null)
     {
@@ -2518,6 +2817,8 @@ async function loadPiece ()
 /* Everything that shows what the piece is, after a load or an edit. */
 async function followPiece ()
 {
+    showShare();
+
     if (mode() === 'band')
         band.follow($('piece').selectedOptions[0]?.textContent ?? '');
 
@@ -2812,7 +3113,8 @@ async function loadSequence ()
     if (other)
         fromTheTop();
 
-    if (piece !== null)
+    /* What the load had to say for itself stays up. */
+    if (piece !== null && !$('status').hasAttribute('data-alert'))
         status(`${TAP} cells to draw a pattern, then press Play.`);
 }
 
@@ -2828,6 +3130,7 @@ async function loadSequence ()
  * text the first time (loadSequence), and the piece is given the menu's
  * default at init. */
 const modeText = { seq: null, piece: null };
+const modeLoaded = { seq: null, piece: null }; /* loadedText, likewise */
 let textMode = null;             /* whose text the box is holding now */
 
 /* Whether the box changed hands: the sequence for the piece, or back. */
@@ -2837,12 +3140,21 @@ function holdText (which)
         return false;
 
     if (textMode !== null)
+    {
         modeText[textMode] = $('gen').value;
+        modeLoaded[textMode] = loadedText;
+    }
 
     textMode = which;
 
     if (modeText[which] !== null)
+    {
         $('gen').value = modeText[which];
+        loadedText = modeLoaded[which];
+    }
+
+    if (linked !== null)
+        linkVoices();
 
     showUndo();
     return true;
@@ -2930,6 +3242,7 @@ async function pickPiece ()
     }
 
     $('piece').querySelector('option[value="#opened"]')?.remove();
+    leaveLink();
     band.forget();
 
     const run = (async () =>
@@ -3369,6 +3682,7 @@ async function aimByHand (channel, name)
            piece that names this channel for the rest of the session. */
         aimed.set(channel, name);
         placed.set(channel, what);
+        showShare();
         await readLoaded();
         status(`${what.title} on channel ${channel + 1}. Play.`);
 
@@ -4153,7 +4467,11 @@ const nodeFiles = {
         /* The worklet resolves an instrument by name against what it was
            handed, so the new text goes over there before anything can
            play it -- and the piece picks it up at the next load. */
+        if (!dspAsShipped.has(name))
+            dspAsShipped.set(name, dspTexts[name]);
+
         dspTexts[name] = next;
+        showShare();
         synth?.instrument(name, next);
         status(`${name} changed. Load the piece again to hear it.`, true);
         nodeFileChanged(name);
@@ -4696,10 +5014,10 @@ window.solo = {
     settled: async () =>
     {
         for (let was = null, drew = null, chose = null, ed = null, pd = null,
-                 sd = null, se = null;
+                 sd = null, se = null, sh = null;
              was !== quiet || drew !== drawn || chose !== picking ||
              ed !== editing || pd !== paramsDrawn || sd !== sessionDrawn ||
-             se !== sessionEditing; )
+             se !== sessionEditing || sh !== sharing; )
         {
             se = sessionEditing;
             await sessionEditing.catch(() => {});
@@ -4709,7 +5027,9 @@ window.solo = {
             ed = editing;
             pd = paramsDrawn;
             sd = sessionDrawn;
+            sh = sharing;
 
+            await sharing;
             await sessionDrawn.catch(() => {});
             await picking;
             await quiet;
@@ -4852,7 +5172,13 @@ async function pickMode ()
         grow.reset($('dsp').value);
 
     if (synth === null)
+    {
+        /* A link's text and the piece's own are not to share the box. */
+        if (linked !== null && !playsPatch())
+            holdText(which === 'seq' ? 'seq' : 'piece');
+
         return;
+    }
 
     showComposer(panes.visible('composerview') && which === 'piece');
     band.show(panes.visible('bandview') && which === 'band');
@@ -4892,6 +5218,9 @@ async function pickMode ()
    so is the .dsp a .patch names. */
 let dspNames = [];
 let dspTexts = {};
+
+/* What each one edited here said before. */
+const dspAsShipped = new Map();
 
 /* The same graphs, as the module reads their headers: the groups a menu
    draws, each entry with the title and the description its author wrote
@@ -5024,6 +5353,8 @@ function fillPieces (select, preferred)
     }
 }
 
+let onPhone = false;            /* the phone's layout, decided at load */
+
 async function init ()
 {
     const [dsps, gens, patchList] = await Promise.all([
@@ -5053,6 +5384,7 @@ async function init ()
     /* The piece the menu names, which the box holds until a mode says
        otherwise -- see holdText. */
     textMode = 'piece';
+    loadedText = $('gen').value;
 
     [packsOffered, packsHave] =
         await Promise.all([packs.available(), packs.installed()
@@ -5086,7 +5418,7 @@ async function init ()
     keyboard.fit();
     showRange($('range'), keyboard);
 
-    $('start').addEventListener('click', start);
+    $('start').addEventListener('click', () => { starting = start(); });
     $('mic').addEventListener('click', toggleMic);
     routesTable({ rows: $('midirouterows'), add: $('midirouteadd'),
                   onChange: (routes) => midiRoutes.set('machine', routes) });
@@ -5222,6 +5554,9 @@ async function init ()
     $('undo').addEventListener('click', () => undo(true));
     $('redo').addEventListener('click', () => undo(false));
     $('savepiece').addEventListener('click', savePiece);
+    $('share').hidden = !share.canShare();
+    $('share').addEventListener('click', shareIt);
+    $('gen').addEventListener('input', showShare);
     $('openpiece').addEventListener('click', () => $('openfile').click());
     $('openfile').addEventListener('change', openPiece);
     $('exportmidi').addEventListener('click', exportMidi);
@@ -5373,6 +5708,8 @@ async function init ()
     const forced = new URLSearchParams(location.search).get('phone') === '1';
     const phone = forced || matchMedia(PHONE).matches;
 
+    onPhone = phone;
+
     tile(phone, forced);
 
     if (phone)
@@ -5420,6 +5757,11 @@ async function init ()
                 e.matches ? SIDEWAYS_LAYOUTS : phoneLayouts(),
                 { store: e.matches ? 'thinksynth:panes:touch-sideways'
                                    : 'thinksynth:panes:touch' }));
+
+    /* A piece from a link, last: it goes over what the page opened on,
+       and Start keeps it. */
+    addEventListener('hashchange', followLink);
+    followLink();
 }
 
 offerInstall($('install'));

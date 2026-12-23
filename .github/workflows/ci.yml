@@ -958,6 +958,11 @@ jobs:
       - name: MIDI knobs, learned
         run: node wasm/web/midimapcheck.mjs
 
+      # A shared link's string (share.js): the round trip and what it
+      # refuses. No module.
+      - name: Shared links
+        run: node wasm/web/sharecheck.mjs
+
       # A video synth played live, through the module: notes landing on the
       # line they sounded on, nothing drawn past the audio, a picture far
       # behind skipping to the frame that is due (twvideo.cpp).

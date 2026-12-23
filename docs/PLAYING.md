@@ -229,6 +229,16 @@ same patch the desktop's first run puts there, so the piece sounds without
 being set up; the menu on its line is every shipped `.patch` and `.dsp` if
 you want something else.
 
+**Share**, beside Save, copies a link that opens the page with the piece as
+loaded (on a phone it opens the share sheet). The whole piece is in the link,
+after the `#`, which no server is sent. So are the instruments you chose for
+its channels and the seed of a piece that pins none, so it plays the same
+notes. Sliders in Patch params not saved into the piece, tunings, speed, mute
+and solo, MIDI maps, layouts and your own samples stay behind. A piece too
+long for a link needs **Save**. Whoever opens one presses Start to hear it,
+and their last session is kept until they change the piece. An edited
+instrument graph that the piece plays turns **Share** off.
+
 Playing together
 ----------------
 

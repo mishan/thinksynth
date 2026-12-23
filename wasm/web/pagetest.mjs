@@ -69,6 +69,7 @@ import { chromium, firefox } from 'playwright';
 
 import { axeFindings } from './a11y.mjs';
 import { serve } from './serve.mjs';
+import { decode as decodeShare, encode as encodeShare } from './share.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const top = path.join(here, '..', '..');
@@ -8355,6 +8356,883 @@ try
               'a route plays where storage keeps nothing, and Remove leaves ' +
               'the keyboard in the table: ' +
               JSON.stringify({ unkept, lastGone, next }));
+    }
+
+    /* A piece as a link: Share, and the page that opens one. */
+    {
+        const AT = '#share=';
+        const linkTo = async (it) => url + AT + await encodeShare(it);
+        const stored = 'thinksynth:piece';
+        const mine = { name: 'Mine', text: 'name "Mine";\n' };
+
+        /* A page of its own, `address' opened and, unless `start' is
+           false, Start pressed. What Share copies is window.copied. */
+        const visit = async (address, { start = true, context = null,
+                                        refuse = false, session = null,
+                                        without = [], ...options } = {}) =>
+        {
+            const ctx = context ?? await browser.newContext(options);
+            const pg = await ctx.newPage();
+
+            pg.on('pageerror', (e) => errors.push(e.message));
+            await pg.addInitScript(([refuse, key, session, without]) =>
+            {
+                for (const name of without)
+                    delete window[name];
+
+                Object.defineProperty(navigator, 'clipboard', { value: {
+                    writeText: async (text) =>
+                    {
+                        if (refuse)
+                            throw new DOMException('no', 'NotAllowedError');
+
+                        window.copied = text;
+                    } } });
+
+                if (session !== null)
+                    localStorage.setItem(key, JSON.stringify(session));
+            }, [refuse, stored, session, without]);
+            await pg.goto(address);
+            /* init() has run once the piece menu is wired and, for a
+               link, said what it made of it. */
+            await pg.waitForFunction(
+                (link) => document.getElementById('range').textContent !== '' &&
+                          (!link || /link/i.test(
+                              document.getElementById('status').textContent)),
+                address.includes(AT), { polling: 100 });
+
+            if (start)
+                await begin(pg);
+
+            return pg;
+        };
+        const settle = (pg) => pg.evaluate(() => window.solo.settled());
+        const begin = async (pg) =>
+        {
+            await pg.click('#start');
+            await pg.waitForFunction(
+                () => !('unstarted' in document.body.dataset), null,
+                { timeout: 30000, polling: 100 });
+            await settle(pg);
+        };
+        const choose = async (pg, select, value) =>
+        {
+            await pg.selectOption(select, value);
+            await settle(pg);
+        };
+        /* The .gen box's text set, and typed at, which is what tells the
+           page it is not what was loaded. */
+        const setText = async (pg, text) =>
+        {
+            await pg.$eval('#gen', (box, v) => { box.value = v; }, text);
+            await pg.click('#loadpiece');
+            await settle(pg);
+        };
+        const type = async (pg, text) =>
+        {
+            await pg.$eval('#gen', (box) => box.focus());
+            await pg.keyboard.press('Control+End');
+            await pg.keyboard.type(text);
+            await settle(pg);
+        };
+        const share = async (pg) =>
+        {
+            await settle(pg);
+            await pg.evaluate(() => { window.copied = undefined; });
+            await pg.click('#share');
+            await pg.waitForTimeout(100);
+            return pg.evaluate(() => window.copied ?? null);
+        };
+        const follow = async (pg, it) => pg.evaluate(
+            (hash) => { location.hash = hash; }, AT + await encodeShare(it));
+        const holds = (pg) => pg.evaluate(() => window.solo.loaded());
+        const shareState = (pg) => pg.$eval('#share',
+                                            (b) => [b.disabled, b.title]);
+        const row = (pg, channel) => pg.$eval(
+            `[aria-label="Channel ${channel}"]`, (s) => s.value);
+        /* What a graph added to the piece's instrument writes. */
+        const editGraph = async (pg) =>
+        {
+            await pg.evaluate(() =>
+            {
+                document.getElementById('nodeview').open = true;
+            });
+            await pg.waitForFunction(() => window.solo.node()?.boxes > 0, null,
+                                     { polling: 100 });
+            await pg.click('#nodeadd');
+            await pg.click('#nodepicklist [data-plugin="osc::simple"]');
+            await settle(pg);
+        };
+        const read = (link) => decodeShare(link.slice(link.indexOf(AT) +
+                                                      AT.length));
+        const statusOf = (pg) => pg.textContent('#status');
+        const genOf = (pg) => pg.evaluate(() => window.solo.genText());
+        const pieceName = (pg) => pg.$eval(
+            '#piece', (m) => m.selectedOptions[0]?.textContent);
+        /* The first notes from the top. */
+        const notes = async (pg) =>
+        {
+            await pg.click('#rewind');
+            await pg.click('#play');
+            await pg.waitForFunction(
+                () => window.solo.notes().filter((n) => n.at < 4).length > 0 &&
+                      window.solo.transport().now > 5, null,
+                { timeout: 30000, polling: 100 });
+
+            const got = await pg.evaluate(() => window.solo.notes()
+                .filter((n) => n.at < 4)
+                .map((n) => `${n.at.toFixed(4)} ${n.note} ${n.channel}`)
+                .sort());
+
+            await pg.click('#stop');
+            return got;
+        };
+        const sound = async (pg, channel) =>
+        {
+            await choose(pg, '#paramchan', { value: String(channel) });
+
+            return {
+                loaded: (await holds(pg))[channel],
+                values: await pg.evaluate(() => window.solo.chanParams().rows
+                    .map((r) => [r.id, r.value])),
+            };
+        };
+
+        /* Share, and the link opened by somebody else. */
+        for (const [what, mode, set] of [
+            ['a sequence with a preset on a track', 'seq', async (pg) =>
+            {
+                await choose(pg, '#paramchan', { value: '3' });
+
+                const preset = await pg.$eval('#parampatch',
+                                              (s) => s.options[1].value);
+
+                await choose(pg, '#parampatch', preset);
+                return { channels: [3], voices: { 3: preset } };
+            }],
+            ['an unseeded shipped piece with a graph chosen', 'piece',
+             async (pg) =>
+            {
+                await choose(pg, '#mode', 'piece');
+                await choose(pg, '#piece', AIMED_PIECE);
+                await choose(pg, '[aria-label="Channel 3"]', 'organ0.dsp');
+                /* One the piece's sinks do not name, which stays here. */
+                await choose(pg, '[aria-label="Channel 1"]', 'organ0.dsp');
+                return { channels: [2], voices: { 2: 'organ0.dsp' } };
+            }],
+        ])
+        {
+            const from = await visit(url);
+            const { channels, voices } = await set(from);
+            const link = await share(from);
+            const it = link === null ? null : await read(link);
+            const to = await visit(url + link.slice(link.indexOf('#')),
+                                   { start: false });
+            const before = await statusOf(to);
+
+            await begin(to);
+
+            const same = await genOf(to) === await genOf(from);
+            const heard = [await notes(from), await notes(to)];
+            const sounds = [await sound(from, channels[0]),
+                            await sound(to, channels[0])];
+            const again = await share(to);
+            const label = mode === 'seq' ? null : await pieceName(to);
+
+            check(link?.startsWith(url.split('?')[0] + AT + '1.') &&
+                  it.mode === mode && Number.isInteger(it.seed) &&
+                  JSON.stringify(it.voices) === JSON.stringify(voices) &&
+                  /from a link: press Start/.test(before) && same &&
+                  await to.$eval('#mode', (m) => m.value) === mode &&
+                  heard[0].length > 0 &&
+                  JSON.stringify(heard[0]) === JSON.stringify(heard[1]) &&
+                  sounds[0].values.length > 0 &&
+                  JSON.stringify(sounds[0]) === JSON.stringify(sounds[1]) &&
+                  again === link &&
+                  (label === null || / \(from a link\)$/.test(label)) &&
+                  !to.url().includes('#'),
+                  `a link opens as it was shared, ${what}: ` +
+                  JSON.stringify({ voices: it?.voices, seed: it?.seed, same,
+                                   notes: heard.map((n) => n.length),
+                                   heard: JSON.stringify(heard[0]) ===
+                                          JSON.stringify(heard[1]),
+                                   alike: again === link, label }));
+            await from.context().close();
+            await to.context().close();
+        }
+
+        const theirs = { mode: 'piece', voices: {}, text:
+            'name "Theirs";\ntempo 120;\n' +
+            'instrument org { dsp "organ0.dsp"; };\n' +
+            'chain a { stage s gen::eno_line { period = 0.1 s; ' +
+            'hold = 0.05 s; }; sink { instrument = org; }; };\n' };
+
+        /* The last session: kept until the piece is changed. */
+        {
+            const pg = await visit(await linkTo(theirs),
+                                   { start: false, session: mine });
+            const held = pg.url().includes(AT);
+
+            await begin(pg);
+            await pg.waitForTimeout(1500);
+
+            const kept = () => pg.evaluate(
+                (key) => JSON.parse(localStorage.getItem(key)), stored);
+            const after = await kept();
+            const dropped = !pg.url().includes('#');
+
+            await setText(pg, theirs.text + '# mine now\n');
+            await pg.waitForTimeout(1500);
+
+            const edited = await kept();
+
+            check(held && dropped && after.text === mine.text &&
+                  edited.text === theirs.text + '# mine now\n' &&
+                  edited.name === 'Theirs (from a link)',
+                  'a link leaves the last session alone until its piece is ' +
+                  'changed: ' + JSON.stringify({ held, dropped,
+                      after: after.name, edited: edited.name }));
+            await pg.context().close();
+        }
+
+        /* Off while what would be sent is not what is heard. */
+        {
+            const pg = await visit(url, { start: false });
+            const state = () => pg.$eval('#share',
+                                         (b) => [b.disabled, b.title]);
+            const unstarted = await state();
+
+            await begin(pg);
+            await choose(pg, '#mode', 'piece');
+
+            const loaded = await state();
+
+            await type(pg, '# typed');
+
+            const typed = await state();
+
+            await pg.click('#loadpiece');
+            await settle(pg);
+
+            const reloaded = await state();
+
+            await setText(pg, theirs.text);
+
+            const fresh = await state();
+
+            await editGraph(pg);
+
+            const unkept = await state();
+
+            await pg.click('#nodeundo');
+            await settle(pg);
+
+            const undone = await state();
+
+            check(unstarted[0] && !loaded[0] && typed[0] &&
+                  /Load the changes/.test(typed[1]) && !reloaded[0] &&
+                  !fresh[0] && unkept[0] &&
+                  /organ0\.dsp was edited here.*Reload the page/.test(unkept[1]) &&
+                  !undone[0],
+                  'Share is off before a piece, with text not loaded and ' +
+                  `with a graph edited and not kept: ${JSON.stringify(
+                      { unstarted, loaded, typed, reloaded, fresh, unkept,
+                        undone })}`);
+            await pg.context().close();
+        }
+
+        /* A link followed in a page already open. */
+        for (const [what, changed, answer] of [
+            ['with nothing changed it opens unasked', false, null],
+            ['over a changed piece it asks, and no changes nothing', true,
+             false],
+            ['and yes opens it', true, true],
+        ])
+        {
+            const pg = await visit(url);
+            const asked = [];
+
+            pg.on('dialog', (d) =>
+            {
+                asked.push(d.message());
+                return answer ? d.accept() : d.dismiss();
+            });
+            await choose(pg, '#mode', 'piece');
+
+            if (changed)
+            {
+                await setText(pg, await genOf(pg) + '# changed\n');
+            }
+
+            const before = [await genOf(pg), await pieceName(pg),
+                            await pg.isDisabled('#undo')];
+
+            await pg.evaluate((hash) => { location.hash = hash; },
+                              AT + await encodeShare(theirs));
+            await settle(pg);
+
+            const after = [await genOf(pg), await pieceName(pg),
+                           await pg.isDisabled('#undo')];
+            const took = after[0] === theirs.text &&
+                         after[1] === 'Theirs (from a link)' && after[2];
+
+            check(asked.length === (changed ? 1 : 0) &&
+                  asked.every((q) => /will be lost/.test(q)) &&
+                  (answer === false
+                       ? JSON.stringify(after) === JSON.stringify(before)
+                       : took) &&
+                  !pg.url().includes('#'),
+                  `a link followed ${what}: ` +
+                  JSON.stringify({ asked: asked.length, took,
+                                   name: after[1] }));
+            await pg.context().close();
+        }
+
+        /* A link that will not open. */
+        const whole = await encodeShare(theirs);
+
+        for (const [what, data, said] of [
+            ['not base64', '1.@@@', /broken/],
+            ['cut short', whole.slice(0, -8), /broken/],
+            ['from a later version', '2.abcd', /newer thinksynth; reload/],
+        ])
+        {
+            const pg = await visit(url + AT + data, { start: false });
+            const message = await statusOf(pg);
+
+            await begin(pg);
+
+            const mode = await pg.$eval('#mode', (m) => m.value);
+            const usual = mode === 'seq' &&
+                          (await genOf(pg)).startsWith('# A sequence') &&
+                          await pg.isEnabled('#play');
+
+            check(said.test(message) && usual && pg.url().endsWith(data),
+                  `a link ${what} says so, and the page opens as usual: ` +
+                  `${message}`);
+            await pg.context().close();
+        }
+
+        /* What a stranger wrote is shown, not run, and names only what the
+           site has. */
+        {
+            const markup = '<img src=x onerror=window.pwned=1>';
+            const asked = [];
+            const context = await browser.newContext();
+
+            context.on('request', (r) => asked.push(r.url()));
+
+            const pg = await visit(await linkTo({
+                mode: 'piece',
+                text: theirs.text.replace('Theirs', markup) +
+                      'chain b { stage s gen::eno_line { period = 0.1 s; ' +
+                      'hold = 0.05 s; }; sink { channel = 2; }; };\n',
+                voices: { 1: '../nowhere.dsp', 0: 'sampled_drums.dsp' },
+            }), { context });
+            const name = await pieceName(pg);
+            const images = await pg.$$eval('#piece img, #status img',
+                                           (i) => i.length);
+            const ran = await pg.evaluate(() => window.pwned === 1);
+            const message = await statusOf(pg);
+            const loaded = await pg.evaluate(() => window.solo.loaded());
+            const log = await pg.textContent('#log');
+
+            check(name === `${markup} (from a link)` && images === 0 && !ran &&
+                  /not everything it asked for/.test(message) &&
+                  /channel 2: no instrument called \.\.\/nowhere\.dsp/
+                      .test(log) &&
+                  loaded[1] !== '' && /organ/i.test(loaded[0]) &&
+                  !asked.some((u) => u.includes('nowhere')),
+                  'a link\'s markup is text, its unknown instrument is the ' +
+                  'default and said, and its piece keeps its own: ' +
+                  JSON.stringify({ name, images, ran, message, loaded }));
+            await context.close();
+        }
+
+        /* The visitor's own instruments stay theirs. */
+        {
+            const pg = await visit(url);
+            const rows = () => Promise.all([3, 4].map((c) =>
+                pg.$eval(`[aria-label="Channel ${c}"]`, (s) => s.value)));
+            const third = async () => (await holds(pg))[2];
+
+            await choose(pg, '#mode', 'piece');
+            await choose(pg, '#piece', AIMED_PIECE);
+            await choose(pg, '[aria-label="Channel 3"]', 'organ0.dsp');
+            await choose(pg, '[aria-label="Channel 4"]', 'organ0.dsp');
+
+            const fern = await genOf(pg);
+
+            await pg.evaluate((hash) => { location.hash = hash; },
+                              AT + await encodeShare({
+                                  mode: 'piece', text: fern + '# theirs\n',
+                                  voices: { 2: 'ladder.dsp' } }));
+            await settle(pg);
+
+            const there = (await rows())[0];
+            const playing = await third();
+
+            await choose(pg, '[aria-label="Channel 4"]', 'ladder.dsp');
+            const sent = (await read(await share(pg))).voices;
+
+            await choose(pg, '#mode', 'seq');
+
+            const away = await third();
+
+            await choose(pg, '#mode', 'piece');
+
+            const back = await rows();
+
+            await choose(pg, '#piece', 'ebb.gen');
+            await choose(pg, '#piece', AIMED_PIECE);
+
+            const left = await rows();
+
+            check(there === 'ladder.dsp' &&
+                  JSON.stringify(back) === '["ladder.dsp","ladder.dsp"]' &&
+                  away !== playing &&
+                  JSON.stringify(sent) ===
+                      '{"2":"ladder.dsp","3":"ladder.dsp"}' &&
+                  JSON.stringify(left) === '["organ0.dsp","organ0.dsp"]',
+                  'a link plays its own instruments and what is chosen ' +
+                  'there, and leaving it gives back the visitor\'s: ' +
+                  JSON.stringify({ there, playing, sent, away, back, left }));
+            await pg.context().close();
+        }
+
+        /* Where the link goes when it cannot be copied, or is too long. */
+        {
+            const pg = await visit(url, { refuse: true });
+
+            await choose(pg, '#mode', 'piece');
+            await share(pg);
+
+            const told = await statusOf(pg);
+            const field = await pg.$eval('#sharelink', (f) =>
+                [f.hidden, f.value.includes('#share=1.'),
+                 f.selectionEnd - f.selectionStart === f.value.length]);
+
+            let state = 7;
+            const noise = Array.from({ length: 60000 }, () =>
+                String.fromCharCode(
+                    97 + (state = (state * 48271) % 2147483647) % 26))
+                .join('');
+
+            await setText(pg, await genOf(pg) + `# ${noise}\n`);
+
+            const stale = await pg.$eval('#sharelink', (f) => f.hidden);
+
+            await share(pg);
+
+            const message = await statusOf(pg);
+
+            check(told === 'Copy the link from the box.' &&
+                  !field[0] && field[1] && field[2] && stale &&
+                  /too long for a link; use Save/.test(message),
+                  'a link that cannot be copied is selected in a field, and ' +
+                  `one too long says to Save: ${JSON.stringify(
+                      { field, stale, message })}`);
+            await pg.context().close();
+        }
+
+        /* A phone's share sheet, dismissed or not. */
+        {
+            const pg = await visit(`${url}&phone=1`, {
+                viewport: { width: 400, height: 800 }, hasTouch: true,
+                isMobile: true });
+
+            await choose(pg, '#mode', 'piece');
+            await pg.evaluate(() =>
+            {
+                navigator.share = async (data) =>
+                {
+                    window.sheet = data.url;
+
+                    throw new DOMException('dismissed', 'AbortError');
+                };
+            });
+
+            const was = await statusOf(pg);
+            const copied = await share(pg);
+            const sheet = await pg.evaluate(() => window.sheet ?? '');
+
+            check(sheet.includes('#share=1.') && copied === null &&
+                  await statusOf(pg) === was,
+                  'on a phone Share opens the sheet, and dismissing it says ' +
+                  'nothing');
+            await pg.context().close();
+        }
+
+        /* A link over text that was typed and never loaded. */
+        for (const [what, started, typed, away, picked] of [
+            ['before Start, over a box typed in', false, true, false],
+            ['before Start, over a box left alone', false, false, false],
+            ['before Start, over a piece just chosen', false, false, false,
+             true],
+            ['over text typed in the other mode', true, true, true],
+            ['after a look at the other mode', true, false, true],
+        ])
+        {
+            const pg = await visit(url, { start: started });
+            let asked = 0;
+
+            pg.on('dialog', (d) =>
+            {
+                asked++;
+                return d.dismiss();
+            });
+            await choose(pg, '#mode', 'piece');
+
+            if (typed)
+                await type(pg, '# typed');
+            else if (picked)
+                await choose(pg, '#piece', 'airports.gen');
+
+            const before = await genOf(pg);
+
+            if (away)
+                await choose(pg, '#mode', 'seq');
+
+            await follow(pg, theirs);
+            await settle(pg);
+
+            if (away && asked > 0)
+                await choose(pg, '#mode', 'piece');
+
+            const after = await genOf(pg);
+
+            check(asked === (typed ? 1 : 0) &&
+                  after === (typed ? before : theirs.text),
+                  `a link ${what} ${typed ? 'asks' : 'opens unasked'}: ` +
+                  JSON.stringify({ asked, kept: after === before }));
+            await pg.context().close();
+        }
+
+        /* A second link while the first is loading. */
+        for (const [what, data] of [
+            ['is opened', await encodeShare({
+                ...theirs, text: theirs.text.replace('Theirs', 'Second') })],
+            ['that will not open stays in the address', '2.abcd'],
+        ])
+        {
+            const pg = await visit(url);
+
+            await choose(pg, '#mode', 'piece');
+            await pg.evaluate(() => window.solo.holdAim());
+            await follow(pg, theirs);
+            await pg.waitForFunction(() => window.solo.aimHeld(), null,
+                                     { polling: 100 });
+            await pg.evaluate((hash) => { location.hash = hash; }, AT + data);
+            await pg.evaluate(() => window.solo.releaseAim());
+            await settle(pg);
+
+            const name = await pieceName(pg);
+            const left = new URL(pg.url()).hash;
+
+            check(data === '2.abcd'
+                      ? name === 'Theirs (from a link)' && left === AT + data
+                      : name === 'Second (from a link)' && left === '',
+                  `a second link ${what}: ` +
+                  JSON.stringify({ name, left: left.slice(0, 20) }));
+            await pg.context().close();
+        }
+
+        /* The link's mode says how it opens, and the mark has to agree. */
+        {
+            const from = await visit(url);
+            const written = await genOf(from);
+
+            for (const [what, mode, text, opens] of [
+                ['a sequence\'s text sent as a piece', 'piece', written,
+                 'piece'],
+                ['a piece sent as a sequence', 'seq', theirs.text, 'piece'],
+            ])
+            {
+                const pg = await visit(await linkTo({ mode, text,
+                                                      voices: {} }));
+                const got = await pg.$eval('#mode', (m) => m.value);
+
+                check(got === opens && await genOf(pg) === text,
+                      `${what} opens as a ${opens}: ${got}`);
+                await pg.context().close();
+            }
+
+            for (const [what, set] of [
+                ['a text the sequence\'s mode holds without the mark',
+                 async () => setText(from,
+                                     written.slice(written.indexOf('\n')))],
+                ['a marked text held as a piece', async () =>
+                {
+                    await choose(from, '#mode', 'piece');
+                    await setText(from, written);
+                }],
+            ])
+            {
+                await set();
+
+                const link = await share(from);
+                const sent = await read(link);
+                const to = await visit(link);
+                const heard = [(await holds(from)).slice(0, 5),
+                               (await holds(to)).slice(0, 5)];
+
+                check(sent.mode === 'piece' &&
+                      await to.$eval('#mode', (m) => m.value) === 'piece' &&
+                      JSON.stringify(heard[0]) === JSON.stringify(heard[1]),
+                      `${what} is sent and opened as a piece, with the same ` +
+                      `instruments: ${sent.mode} ${JSON.stringify(heard)}`);
+                await to.context().close();
+            }
+
+            await from.context().close();
+        }
+
+        /* A .dsp chosen from a menu is the site's; a patch's is the edited
+           one. */
+        {
+            const pg = await visit(url);
+
+            await choose(pg, '#mode', 'piece');
+            await setText(pg, theirs.text);
+            await editGraph(pg);
+            await choose(pg, '#piece', AIMED_PIECE);
+            await choose(pg, '[aria-label="Channel 3"]', 'organ0.dsp');
+
+            const graph = await shareState(pg);
+
+            await choose(pg, '#paramchan', { value: '2' });
+            await choose(pg, '#parampatch', await pg.$eval(
+                '#parampatch', (s) => s.options[1].value));
+
+            const patched = await shareState(pg);
+
+            check(!graph[0] && patched[0] && /organ0\.dsp/.test(patched[1]),
+                  'an edited graph turns Share off under a patch, not where ' +
+                  `the site's file plays: ${JSON.stringify(
+                      { graph, patched })}`);
+            await pg.context().close();
+        }
+
+        /* Mutes go with the piece they were set on. */
+        {
+            const pg = await visit(url);
+
+            await choose(pg, '#mode', 'piece');
+            await pg.evaluate(() =>
+            {
+                document.getElementById('composerview').open = true;
+            });
+            await settle(pg);
+            await pg.waitForFunction(() => window.solo.pieces() > 0 &&
+                                           window.solo.chipOf(0, 0), null,
+                                     { polling: 100 });
+
+            const ebb = await genOf(pg);
+
+            await pg.locator('#composerscroll').scrollIntoViewIfNeeded();
+
+            const chip = await pg.evaluate(() => window.solo.chipOf(0, 0));
+            const box = await pg.locator('#composerscroll').boundingBox();
+            const muted = async () => (await pg.evaluate(
+                () => window.solo.mix())).map((c) => c.muted);
+
+            await pg.mouse.click(box.x + chip.x, box.y + chip.y);
+            await pg.waitForTimeout(500);
+
+            const before = await muted();
+
+            await follow(pg, { mode: 'piece', voices: {},
+                               text: ebb + '# theirs\n' });
+            await settle(pg);
+            await pg.waitForTimeout(500);
+
+            const after = await muted();
+
+            check(before.includes(true) && !after.includes(true),
+                  'a link\'s piece starts with nothing muted: ' +
+                  JSON.stringify({ before, after }));
+            await pg.context().close();
+        }
+
+        /* What a sequence's load said is still up after Start. */
+        {
+            const from = await visit(url);
+            const pg = await visit(await linkTo({
+                mode: 'seq', text: await genOf(from),
+                voices: { 0: 'nowhere.dsp' } }), { start: false });
+
+            await begin(pg);
+
+            const message = await statusOf(pg);
+
+            check(/not everything it asked for/.test(message),
+                  `a linked sequence's trouble stays said: ${message}`);
+            await from.context().close();
+            await pg.context().close();
+        }
+
+        /* A link followed while Start, or a piece chosen, is still on its
+           way: held, and then opened over it. */
+        for (const [what, held, ready, act] of [
+            ['while Start runs', '**/dsp/organ0.dsp', async () => {},
+             (pg) => pg.click('#start')],
+            ['while a piece is fetched', '**/gen/airports.gen',
+             async (pg) =>
+            {
+                await begin(pg);
+                await choose(pg, '#mode', 'piece');
+            },
+             (pg) => pg.selectOption('#piece', 'airports.gen')],
+        ])
+        {
+            const pg = await visit(url, { start: false,
+                                          serviceWorkers: 'block' });
+            let release;
+            const gate = new Promise((go) => { release = go; });
+
+            await ready(pg);
+            await pg.route(held, async (r) =>
+            {
+                await gate;
+                await r.continue();
+            });
+
+            const asked = pg.waitForRequest(held);
+
+            await act(pg);
+            await asked;
+            await follow(pg, theirs);
+            await pg.waitForTimeout(500);
+
+            const early = await genOf(pg) === theirs.text;
+
+            release();
+            await pg.waitForFunction(
+                () => !('unstarted' in document.body.dataset), null,
+                { timeout: 30000, polling: 100 });
+            await pg.waitForTimeout(500);
+            await settle(pg);
+
+            const took = await genOf(pg) === theirs.text;
+
+            check(!early && took,
+                  `a link followed ${what} waits for it: ` +
+                  JSON.stringify({ early, took }));
+            await pg.context().close();
+        }
+
+        /* Before Start, a linked sequence and the piece mode's text each
+           keep the box to their own mode. */
+        {
+            const from = await visit(url);
+            const pg = await visit(await linkTo({
+                mode: 'seq', text: await genOf(from), voices: {} }),
+                                   { start: false });
+
+            await choose(pg, '#mode', 'piece');
+            await choose(pg, '#piece', 'airports.gen');
+
+            const chosen = await genOf(pg);
+
+            await begin(pg);
+
+            check(chosen.length > 0 && await genOf(pg) === chosen,
+                  'a piece chosen before Start over a linked sequence is ' +
+                  'the one Start plays');
+            await from.context().close();
+            await pg.context().close();
+        }
+
+        /* A sequence's link, in a page already playing one. */
+        {
+            const pg = await visit(url);
+            const sent = (await genOf(pg)) + '# theirs\n';
+
+            pg.on('dialog', (d) => d.accept());
+            await setText(pg, (await genOf(pg)) + '# mine\n');
+            await pg.click('#play');
+            await pg.waitForTimeout(1500);
+            await pg.click('#stop');
+            await pg.waitForTimeout(300);
+
+            const at = () => pg.evaluate(() => window.solo.transport().now);
+            const was = [await pg.isDisabled('#undo'), await at()];
+
+            await follow(pg, { mode: 'seq', text: sent, voices: {} });
+            await settle(pg);
+            await pg.waitForTimeout(300);
+
+            const is = [await pg.isDisabled('#undo'), await at()];
+
+            check(!was[0] && was[1] > 1 && is[0] && is[1] < 0.5 &&
+                  await genOf(pg) === sent,
+                  'a sequence\'s link takes over an open page from the top, ' +
+                  `with nothing to undo: ${JSON.stringify({ was, is })}`);
+            await pg.context().close();
+        }
+
+        /* A link's instruments go when another link or a file takes its
+           place. */
+        for (const [what, next] of [
+            ['another link', async (pg, text) =>
+                follow(pg, { mode: 'piece', text, voices: {} })],
+            ['a file', async (pg, text) => pg.setInputFiles('#openfile', {
+                name: 'mine.gen', mimeType: 'text/plain',
+                buffer: Buffer.from(text) })],
+        ])
+        {
+            const source = await visit(url);
+
+            await choose(source, '#mode', 'piece');
+            await choose(source, '#piece', AIMED_PIECE);
+
+            const fern = await genOf(source);
+            const usual = await row(source, 3);
+            const pg = await visit(await linkTo({
+                mode: 'piece', text: fern, voices: { 2: 'ladder.dsp' } }));
+            const theirRow = await row(pg, 3);
+
+            await next(pg, fern + '# another\n');
+            await settle(pg);
+
+            const now = await row(pg, 3);
+
+            /* And nor does the piece chosen after it. */
+            await choose(pg, '#piece', AIMED_PIECE);
+
+            const later = await row(pg, 3);
+
+            check(theirRow === 'ladder.dsp' && usual !== theirRow &&
+                  now === usual && later === usual,
+                  `${what} does not keep a link's instruments: ` +
+                  JSON.stringify({ usual, theirRow, now, later }));
+            await source.context().close();
+            await pg.context().close();
+        }
+
+        /* No sheet on a desktop, and no Share where it cannot be made. */
+        {
+            const pg = await visit(url);
+
+            await pg.evaluate(() =>
+            {
+                navigator.share = async () => { window.sheet = true; };
+            });
+
+            const copied = await share(pg);
+            const sheet = await pg.evaluate(() => window.sheet === true);
+            const old = await visit(await linkTo(theirs), {
+                start: false, without: ['CompressionStream',
+                                        'DecompressionStream'] });
+            const message = await statusOf(old);
+
+            check(copied !== null && !sheet && await old.isHidden('#share') &&
+                  /too old/.test(message),
+                  'a desktop copies the link, and a browser without ' +
+                  `deflate-raw has no Share and is told: ${message}`);
+            await pg.context().close();
+            await old.context().close();
+        }
     }
 
     for (const e of errors)
