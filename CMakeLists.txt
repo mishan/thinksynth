@@ -553,6 +553,32 @@ install(CODE "
 install(DIRECTORY patches/ DESTINATION "${THINK_PKG_DATA_DIR}/patches"
         FILES_MATCHING PATTERN "*.patch")
 
+install(DIRECTORY gen/ DESTINATION "${THINK_PKG_DATA_DIR}/gen"
+        FILES_MATCHING PATTERN "*.gen")
+
+# An installed piece opens with every instrument and effect it names. The
+# application says nothing when gen/ is missing -- it starts on a blank
+# page -- so the install does.
+install(CODE "
+  set(_data \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${THINK_PKG_DATA_DIR}\")
+  file(GLOB _pieces \"\${_data}/gen/*.gen\")
+
+  if(NOT _pieces)
+    message(FATAL_ERROR \"no pieces installed in \${_data}/gen\")
+  endif()
+
+  foreach(_piece IN LISTS _pieces)
+    file(STRINGS \"\${_piece}\" _lines
+         REGEX \"^[^#\\\"]*(dsp|effect)[ \t]+\\\"[^\\\"]+[.]dsp\\\"\")
+    foreach(_line IN LISTS _lines)
+      string(REGEX REPLACE \"^[^\\\"]*\\\"([^\\\"]+)\\\".*\" \"\\\\1\" _graph \"\${_line}\")
+      if(NOT EXISTS \"\${_data}/dsp/\${_graph}\")
+        message(FATAL_ERROR \"\${_piece} plays \${_graph}, which did not install\")
+      endif()
+    endforeach()
+  endforeach()
+")
+
 # ---------------------------------------------------------------------------
 # Freedesktop desktop entry, icon and AppStream metainfo.
 #
