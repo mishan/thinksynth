@@ -148,13 +148,13 @@ def close(kind, want, got):
     if kind == 'db':
         return abs(got - want) <= (1.5 if want <= 25 else 5)
     if kind in ('lowDb', 'level'):
-        return abs(got - want) <= 1.5 + 0.25 * abs(want) if want > -40 else got < -30
+        return abs(got - want) <= 1.5 if want > -40 else got < -30
     if kind == 'outPeak':
         return abs(got - want) <= 0.1 * want
     if kind == 'h3Db':
         return abs(got - want) <= 6 if want > -70 else got < -60
     if kind == 'curve':
-        return abs(got - want) <= 0.03 * abs(want) + 0.002
+        return abs(got - want) <= 0.03 * abs(want) + 0.0001      # both are rounded to 4 places
     raise ValueError(kind)
 
 
