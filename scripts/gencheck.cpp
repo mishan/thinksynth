@@ -17219,9 +17219,20 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             " rhythm reply \". x _ x x . x _\"; motif rise \"0 0 2 4\";"
             " motif twice (\"0\" then \"1\") repeat 2;"
             " motif slow (\"0\" then \"1\") stretch 2;"
-            " rhythm beat (\"X\" then \"x _\") repeat 2; rhythm spelled \"X x _ X x _\";";
+            " rhythm beat (\"X\" then \"x _\") repeat 2; rhythm spelled \"X x _ X x _\";"
+            " motif steps \"0 1\"; rhythm gap \"x _ x\"; motif same (steps);"
+            " motif inverted (invert steps); motif reversed (retrograde steps);"
+            " motif raised (shift 1 steps); motif fitted (steps with gap);"
+            " motif doubled (steps repeat 2); motif slowed (steps stretch 2);";
         const struct { const char *fitted, *written; } fits[] = {
             { "twice then \"4\"", "\"0 1 0 1 4\"" },
+            { "same", "\"0 1\"" },
+            { "inverted", "\"0 -1\"" },
+            { "reversed", "\"1 0\"" },
+            { "raised", "\"1 2\"" },
+            { "fitted", "\"0 _ 1\"" },
+            { "doubled", "\"0 1 0 1\"" },
+            { "slowed", "\"0 _ 1 _\"" },
             { "slow then \"4\"", "\"0 _ 1 _ 4\"" },
             { "\"0 1 2 3\" with beat", "\"0 1 2 3\" with spelled" },
             { "\"2\" then (\"0 _\" then \". 4\") stretch 2 then \"1\"",
@@ -17638,12 +17649,17 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         rests += ". ";
         longPhrase += " then r";
     }
+    std::string tooLong;
+    for (int i = 0; i <= 1048576; i++)
+        tooLong += ". ";
     struct Bad { const char *label; std::string body; const char *says; };
     const Bad bad[] = {
         { "named-group-self", "motif a (a);", "declared motif" },
         { "named-group-forward", "motif a (b); motif b \"0\";", "declared motif" },
         { "named-group-missing-close", "motif a (\"0\";", "close group" },
         { "named-group-limit", "motif a (\". .\" repeat 524288); motif b (a then a);",
+          "longer than 1048576 slots" },
+        { "named-group-long-list", "motif a \"" + tooLong + "\"; motif b (a);",
           "longer than 1048576 slots" },
         { "named-group-silent-shift", edo + "motif a (shift -24 \".\"); phrase p in m from C4 a;",
           "anchor outside the keyboard" },
@@ -17851,6 +17867,109 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
 
     for (const Bad &b : bad)
         expectReject(plugins, synth, b.label, b.body, b.says);
+
+    /* A small file that asks for a great deal loads or is refused after a
+       bounded number of steps. One loader for them all: a file's limits are
+       its own, and the last row must load after the refusals before it. */
+    {
+        const auto times = [](int count, const std::function<std::string(std::string)> &line)
+        {
+            std::string all;
+            for (int i = 0; i < count; i++)
+                all += line(std::to_string(i));
+            return all;
+        };
+        const auto nested = [](int depth, const std::string &inner, const std::string &post)
+        {
+            std::string all(depth, '(');
+            all += inner;
+            for (int i = 0; i < depth; i++)
+                all += ")" + post;
+            return all;
+        };
+        const size_t full = (size_t)1 << 20;
+        const std::string big = "motif big (\"0\" repeat 1048576);";
+        const std::string half = "motif half (\"0\" repeat 524288);";
+        const std::string beats = "rhythm beats (\"x\" repeat 1048576);";
+        const std::string silent = "motif silent (\".\" repeat 1048576);";
+        // Fills all but `left' million of what a file may hold.
+        const auto filled = [&](int left)
+        {
+            return edo + silent + times(16 - left, [](std::string n)
+                { return "phrase f" + n + " in m from C4 silent;"; });
+        };
+        const auto stages = [](int count, const std::string &stage)
+        {
+            std::string all = "chain c {";
+            for (int i = 0; i < count; i++)
+                all += " stage s" + std::to_string(i) + " " + stage;
+            return all + " sink { channel = 1; }; };";
+        };
+        const std::string held = "hold more than 16777216 notes";
+        const struct { const char *label; std::string body, says; size_t steps; } hostile[] = {
+            { "groups at the depth limit", "motif a (" + nested(63, "\"0\"", "") + ");", "", 200 },
+            { "groups past the depth limit", "motif a (" + nested(64, "\"0\"", "") + ");",
+              "groups nest more than 64 deep", 200 },
+            { "groups opened without end", "rhythm a " + std::string(200000, '(') + ";",
+              "groups nest more than 64 deep", 200 },
+            { "a thousand names for one motif",
+              big + times(1000, [](std::string n) { return "motif c" + n + " (big);"; }),
+              "", full + 10 },
+            { "a thousand names for one rhythm",
+              beats + times(1000, [](std::string n)
+                  { return "rhythm c" + n + " ((beats) repeat 1);"; }),
+              "", full + 10 },
+            { "groups that change nothing", half + "motif a (" +
+              nested(60, "half", " stretch 1") + " then \".\");", "", full + 200 },
+            { "a thousand inverts", "motif a (" +
+              times(1000, [](std::string) { return "invert "; }) + "\"0\");", "", 10 },
+            { "motifs past what a file may hold",
+              filled(2) + big + "motif a (retrograde big); motif b (retrograde big);",
+              held, 5 * full },
+            { "rhythms past what a file may hold",
+              filled(1) + beats + "rhythm a ((\"x\" repeat 1024) repeat 1024);", held, 3 * full },
+            { "silent phrases past what a file may hold",
+              filled(0) + "phrase p in m from C4 silent;", held, 100 },
+            { "stages past what a file may hold", filled(2) +
+              stages(3, "gen::euclid { notes = f0; };"), held, 100 },
+            { "played silence past what a file may hold", filled(2) +
+              stages(3, "gen::phrase { phrase = f0; };"), held, 100 },
+            { "played phrases past what a file may hold", filled(6) + big +
+              "phrase p in m from C4 big;" + stages(2, "gen::phrase { phrase = p; };"),
+              held, 3 * full },
+            // Each fails its length and keeps nothing, after copying a million notes.
+            { "refused motifs", big + times(100, [](std::string n)
+                { return "motif c" + n + " (big then big);"; }),
+              "take more than 67108864 steps", 64 * full },
+            { "refused fits", big + beats + times(100, [](std::string n)
+                { return "motif c" + n + " (big with beats then big);"; }),
+              "take more than 67108864 steps", 64 * full },
+            { "refused rhythms", beats + times(100, [](std::string n)
+                { return "rhythm c" + n + " (beats then beats);"; }),
+              "take more than 67108864 steps", 64 * full },
+            { "refused stretches", half + times(100, [](std::string n)
+                { return "motif c" + n + " (half stretch 2 then half);"; }),
+              "take more than 67108864 steps", 64 * full },
+            { "a full-length phrase", edo + "phrase p in m from C4"
+              " (\"0\" repeat 1024) repeat 1024;", "", full + 1000 },
+        };
+
+        thcScheduler sched(synth);
+        thcGenLoader loader(plugins);
+        for (const auto &h : hostile)
+        {
+            const bool loaded = loader.loadText(h.body, "hostile.gen", &sched);
+            bool said = h.says.empty();
+            for (const std::string &error : loader.errors())
+                said = said || error.find(h.says) != std::string::npos;
+            if (loaded != h.says.empty() || !said)
+                fail(std::string(h.label) + ": " + (loader.errors().empty() ? "it loaded" :
+                                                    loader.errors().back()));
+            if (loader.formSteps() == 0 || loader.formSteps() > h.steps)
+                fail(std::string(h.label) + ": took " + std::to_string(loader.formSteps()) +
+                     " steps, not 1 to " + std::to_string(h.steps));
+        }
+    }
 
     /* A counterpoint's intervals: a list of keys, and only with a mode. */
     const struct { const char *label, *params, *says; } counter[] = {

@@ -271,6 +271,7 @@ thcGenLoader::load (const std::string &path, thcScheduler *sched)
     modes_.clear();
     motifs_.clear();
     rhythms_.clear();
+    formWork_ = formSteps_ = held_ = 0;
     chainTunings_.clear();
     presets_.clear();
     tunings_.clear();
@@ -1025,10 +1026,12 @@ thcGenLoader::parseRhythm (void)
         return false;
     }
     DegreePattern pattern;
+    std::shared_ptr<const DegreePattern> group;
     const std::string owner = "rhythm '" + name.text + "'";
     if (peek().kind == Token::PUNCT && peek().text == "(")
     {
-        if (!readForm({}, owner, pattern, SequenceKind::Rhythm))
+        group = readForm({}, owner, SequenceKind::Rhythm);
+        if (!group)
             return false;
     }
     else if (peek().kind == Token::WORD && peek().text == "euclid")
@@ -1079,7 +1082,8 @@ thcGenLoader::parseRhythm (void)
     }
     if (!expectPunct(';'))
         return false;
-    rhythms_.emplace(name.text, std::move(pattern));
+    rhythms_.emplace(name.text, group ? group :
+                     std::make_shared<const DegreePattern>(std::move(pattern)));
     return true;
 }
 
@@ -1108,12 +1112,14 @@ thcGenLoader::parseMotif (void)
     }
 
     DegreePattern steps;
+    std::shared_ptr<const DegreePattern> group;
     const std::string owner = "motif '" + name.text + "'";
     if (peek().kind == Token::PUNCT && peek().text == "(")
     {
         const DegreeRange limits{std::numeric_limits<int>::min(),
                                  std::numeric_limits<int>::max()};
-        if (!readForm(limits, owner, steps, SequenceKind::Motif))
+        group = readForm(limits, owner, SequenceKind::Motif);
+        if (!group)
             return false;
     }
     else
@@ -1130,7 +1136,8 @@ thcGenLoader::parseMotif (void)
     if (!expectPunct(';'))
         return false;
 
-    motifs_.emplace(name.text, std::move(steps));
+    motifs_.emplace(name.text, group ? group :
+                    std::make_shared<const DegreePattern>(std::move(steps)));
 
     return true;
 }
@@ -1199,17 +1206,18 @@ thcGenLoader::parsePhrase (void)
 
     phrase.tuning = mode->second.tuning;
 
-    DegreePattern pattern;
     const DegreeRange limits{-origin, (int)members.size() - origin - 1};
-    if (!readForm(limits, "phrase '" + name.text + "'", pattern))
+    const std::string owner = "phrase '" + name.text + "'";
+    const auto pattern = readForm(limits, owner, SequenceKind::Phrase);
+    if (!pattern)
         return false;
 
     if (!expectPunct(';'))
         return false;
 
-    phrase.slots = pattern.slots;
-    phrase.notes.reserve(pattern.notes.size());
-    for (const auto &note : pattern.notes)
+    phrase.slots = pattern->slots;
+    phrase.notes.reserve(pattern->notes.size());
+    for (const auto &note : pattern->notes)
     {
         phrase.notes.push_back({members[origin + note.degree], note.start,
                                 note.length, note.accented});
@@ -1219,6 +1227,9 @@ thcGenLoader::parsePhrase (void)
 
     if (!phrase.hasTies)
     {
+        if (!hold(phrase.slots, owner, name.line))
+            return false;
+
         std::vector<int> keys(phrase.slots, -1);
 
         for (const auto &note : phrase.notes)
@@ -1234,24 +1245,100 @@ thcGenLoader::parsePhrase (void)
 
 static const size_t MAX_PHRASE_SLOTS = (size_t)1 << 20;
 
+/* A declaration can name a pattern a million notes long in a few bytes,
+   so what one file may copy and keep is limited as well as each pattern. */
+static const size_t MAX_FORM_WORK = 64 * MAX_PHRASE_SLOTS;
+static const size_t MAX_HELD = 16 * MAX_PHRASE_SLOTS;
+static const size_t MAX_GROUP_DEPTH = 64;
+
+/* Asked before the work it pays for. */
+bool
+thcGenLoader::spend (const Form &form, size_t cost)
+{
+    if (cost > MAX_FORM_WORK - formWork_)
+    {
+        error(form.line, form.owner + ": the file's motifs, rhythms and phrases take more than " +
+              std::to_string(MAX_FORM_WORK) + " steps to build");
+        return false;
+    }
+    formWork_ += cost;
+    return true;
+}
+
+/* A form's pattern is built before it is asked for here, as its size is not
+   known until then; the slot limit bounds that one. */
+bool
+thcGenLoader::hold (size_t count, const std::string &owner, int line)
+{
+    if (count > MAX_HELD - held_)
+    {
+        error(line, owner + ": the file's motifs, rhythms and phrases hold more than " +
+              std::to_string(MAX_HELD) + " notes and slots");
+        return false;
+    }
+    held_ += count;
+    return true;
+}
+
+/* The declared pattern a form only gives another name, or null. */
+std::shared_ptr<const thcGenLoader::DegreePattern>
+thcGenLoader::renamedPattern (const Form &form)
+{
+    const FormNode *node = &form.nodes[0];
+    for (;;)
+    {
+        switch (node->op)
+        {
+        case FormNode::Op::Seq:
+            if (node->parts.size() != 1)
+                return nullptr;
+            node = &form.nodes[node->parts[0]];
+            break;
+        case FormNode::Op::Repeat:
+        case FormNode::Op::Stretch:
+            if (node->count != 1)
+                return nullptr;
+            node = &form.nodes[node->operand];
+            break;
+        case FormNode::Op::Transform:
+            if (node->invert || node->retrograde || node->rhythm ||
+                node->firstShift != node->endShift)
+                return nullptr;
+            node = &form.nodes[node->operand];
+            break;
+        case FormNode::Op::Ref:
+            // A quoted list may be longer than a group may be.
+            return node->ref->slots > MAX_PHRASE_SLOTS ? nullptr : node->ref;
+        case FormNode::Op::Literal:
+            return nullptr;
+        }
+    }
+}
+
 /* Parsed whole, then played. A parse error stands only if what was parsed
    before it plays, so the error reported is the first in the text: a term
-   that cannot play is reported ahead of a syntax error after it. */
-bool
-thcGenLoader::readForm (DegreeRange limits, const std::string &owner,
-                        DegreePattern &pattern, SequenceKind kind)
+   that cannot play is reported ahead of a syntax error after it. Null on an
+   error. */
+std::shared_ptr<const thcGenLoader::DegreePattern>
+thcGenLoader::readForm (DegreeRange limits, const std::string &owner, SequenceKind kind)
 {
     Form form;
     form.owner = owner;
+    form.line = peek().line;
     const size_t before = errors_.size();
     const bool parsed = parseForm(form, kind);
+    // A phrase still has to check the pattern against its keyboard.
+    if (parsed && kind != SequenceKind::Phrase)
+        if (auto renamed = renamedPattern(form))
+            return renamed;
     const std::vector<std::string> parseErrors(errors_.begin() + before, errors_.end());
     errors_.resize(before);
-    if (playForm(form, limits, pattern) && parsed)
-        return true;
+    auto pattern = std::make_shared<DegreePattern>();
+    if (playForm(form, limits, *pattern) && parsed)
+        return hold(pattern->notes.size(), owner, form.line) ? pattern : nullptr;
     if (errors_.size() == before)
         errors_.insert(errors_.end(), parseErrors.begin(), parseErrors.end());
-    return false;
+    return nullptr;
 }
 
 /* Groups still open are kept on a stack, so nesting does not recurse. */
@@ -1264,6 +1351,12 @@ thcGenLoader::parseForm (Form &form, SequenceKind kind)
     {
         while (peek().kind == Token::PUNCT && peek().text == "(")
         {
+            if (groups.size() == MAX_GROUP_DEPTH)
+            {
+                error(peek().line, termContext(form.owner, term) + ": groups nest more than " +
+                      std::to_string(MAX_GROUP_DEPTH) + " deep");
+                return false;
+            }
             form.nodes[groups.empty() ? 0 : groups.back().node].parts.push_back(form.nodes.size());
             groups.push_back({form.nodes.size(), take().line});
             form.nodes.emplace_back();
@@ -1372,7 +1465,7 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
                 return false;
             }
             atom.op = FormNode::Op::Ref;
-            atom.ref = &found->second;
+            atom.ref = found->second;
         }
         attach(atom);
         return true;
@@ -1442,7 +1535,7 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
             return fail();
         }
         atom.op = FormNode::Op::Ref;
-        atom.ref = &motif->second;
+        atom.ref = motif->second;
     }
 
     if (withRhythm)
@@ -1460,7 +1553,7 @@ thcGenLoader::parseFormTerm (Form &form, size_t parent, size_t term, SequenceKin
                   (reverseRhythm ? "'with retrograde'" : "'with'"));
             return fail();
         }
-        transform.rhythm = &rhythm->second;
+        transform.rhythm = rhythm->second;
         transform.retrogradeRhythm = reverseRhythm;
         transform.motifToken = token;
         transform.rhythmToken = rhythmToken;
@@ -1497,7 +1590,10 @@ thcGenLoader::fitRhythm (const Form &form, const FormNode &term, DegreePattern &
               (degrees == 1 ? " degree" : " degrees"));
         return false;
     }
+    if (!spend(form, term.rhythm->notes.size()))
+        return false;
     steps = *term.rhythm;
+    formSteps_ += steps.notes.size();
     steps.anchors = pitches.anchors;
     if (term.retrogradeRhythm)
     {
@@ -1530,6 +1626,9 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
             continue;
         }
         stack.pop_back();
+        if (!spend(form, 1))
+            return false;
+        ++formSteps_;
         switch (node.op)
         {
         case FormNode::Op::Seq:
@@ -1555,6 +1654,10 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
             if (factor == 1)
                 break;
             const size_t end = pattern.notes.size();
+            // Notes are never more than slots, so this cannot overflow.
+            if (!spend(form, (end - first) *
+                             (node.op == FormNode::Op::Stretch ? 1 : factor - 1)))
+                return false;
             if (node.op == FormNode::Op::Stretch)
             {
                 for (size_t i = first; i < end; ++i)
@@ -1562,6 +1665,7 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
                     DegreeSpan &note = pattern.notes[i];
                     note.start = start + (note.start - start) * factor;
                     note.length *= factor;
+                    ++formSteps_;
                 }
             }
             else if (end > first)
@@ -1573,6 +1677,7 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
                         DegreeSpan note = pattern.notes[i];
                         note.start += copy * slots;
                         pattern.notes.push_back(note);
+                        ++formSteps_;
                     }
                 }
             }
@@ -1589,10 +1694,13 @@ thcGenLoader::playForm (const Form &form, DegreeRange limits, DegreePattern &pat
                       std::to_string(MAX_PHRASE_SLOTS) + " slots");
                 return false;
             }
+            if (!spend(form, source.notes.size()))
+                return false;
             for (auto note : source.notes)
             {
                 note.start += pattern.slots;
                 pattern.notes.push_back(note);
+                ++formSteps_;
             }
             pattern.slots += source.slots;
             break;
@@ -1659,10 +1767,14 @@ thcGenLoader::playFormTerm (const Form &form, const FormNode &term, DegreeRange 
     phrase.anchors.low = std::min(phrase.anchors.low, (int)low);
     phrase.anchors.high = std::max(phrase.anchors.high, (int)high);
 
+    if (!spend(form, steps->notes.size()))
+        return false;
+
     const size_t first = phrase.notes.size();
 
     for (const auto &note : steps->notes)
     {
+        ++formSteps_;
         /* Widened first, so that turning over the most negative int
            cannot overflow. */
         const long long offset = term.invert ? -(long long)note.degree :
@@ -4528,6 +4640,10 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
         if (!requireChainTuning(chainIndex, phrase->tuning, ref.line))
             return false;
 
+        // The stage keeps an entry for every slot, sounding or not.
+        if (!hold(phrase->slots + phrase->notes.size(), "'" + pname.text + "'", ref.line))
+            return false;
+
         std::ostringstream payload;
 
         payload.imbue(std::locale::classic());
@@ -5071,6 +5187,9 @@ thcGenLoader::parseParam (thcScheduler *sched, size_t chainIndex,
                   "' has been declared");
             return false;
         }
+
+        if (!hold(s->second.size(), "'" + pname.text + "'", ref.line))
+            return false;
 
         stage->params.setString(idx, noteListToString(s->second));
 

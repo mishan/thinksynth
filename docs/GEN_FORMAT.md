@@ -861,6 +861,15 @@ rests. Each phrase supplies its own mode and anchor. The loader checks
 the resulting keys and shifted anchors at that use site. The same
 1,048,576-slot limit applies to each expanded group and phrase.
 
+A whole file has limits too, so that a short one cannot take all of a
+machine's memory. Groups nest at most 64 deep. Building all of a file's
+groups and phrases takes at most 67,108,864 steps, one for each term
+visited or note copied, and they hold at most 16,777,216 entries. A
+group counts one for each note. A phrase counts one for each note and,
+if it has no ties, one for each slot. Each stage given a phrase or a
+scale counts it again. A group that only renames a declared motif or
+rhythm, such as `motif refrain (verse);`, shares it and counts nothing.
+
 Generate a named rhythm with `rhythm tresillo euclid 3 of 8;`. The first
 count is the number of attacks and the second is the number of slots
 (1-64). Both are integer literals. Zero attacks gives a full cycle of rests.
