@@ -86,7 +86,9 @@ jobs:
   linux-package:
     name: package (linux x86_64)
     if: github.event_name != 'workflow_dispatch' || inputs.build_linux
-    runs-on: ubuntu-latest
+    # Pinned, as ci.yml's linux job is: 26.04's GCC 15 fails compilecheck,
+    # and a binary built there may not start on 24.04.
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
@@ -325,6 +327,9 @@ jobs:
             gtkmm-4.0:p
             adwaita-icon-theme:p
             librsvg:p
+
+      - name: Hold the packages that break under us
+        run: sh .github/msys2-holds.sh
 
       # RelWithDebInfo is already CMakeLists.txt's default. Spelled out
       # anyway, so that a release does not quietly change if that changes.
