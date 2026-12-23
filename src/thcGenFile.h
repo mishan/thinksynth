@@ -107,6 +107,11 @@ public:
     };
     const ResolvedPhrase *resolvedPhrase (const std::string &name) const;
 
+    /* How many parts and notes the last load visited or copied to build its
+       motifs, rhythms and phrases. Counted where it happens, apart from the
+       limit on it, so that a test can hold one to the other. */
+    size_t formSteps (void) const { return formSteps_; }
+
     /* Where the piece is filed, or empty. Free text in the format and a
        documented list the shipped corpus is held to (scripts/gencheck), which
        is the difference between a category and a schema: a piece of one's own
@@ -174,14 +179,15 @@ private:
         size_t count = 0;                        // Repeat, Stretch.
         bool invert = false, retrograde = false; // Transform.
         size_t firstShift = 0, endShift = 0;     // Transform: its range of the shifts.
-        const DegreePattern *rhythm = nullptr;   // Transform: one fitted `with' it.
+        std::shared_ptr<const DegreePattern> rhythm; // Transform: one fitted `with' it.
         bool retrogradeRhythm = false;           // Transform.
         size_t motifToken = 0, rhythmToken = 0;  // Transform: `with' as written.
-        const DegreePattern *ref = nullptr;      // Ref.
+        std::shared_ptr<const DegreePattern> ref; // Ref.
         size_t literal = 0;                      // Literal: its index in the literals.
     };
     struct Form {
         std::string owner;
+        int line = 0;
         std::vector<FormNode> nodes = std::vector<FormNode>(1); // The root, a Seq.
         // The anchor after each shift, each of which must be on the keyboard.
         struct Shift { long long anchor; int line; };
@@ -192,8 +198,11 @@ private:
             return atom.op == FormNode::Op::Literal ? literals[atom.literal] : *atom.ref;
         }
     };
-    bool readForm (DegreeRange limits, const std::string &owner,
-                   DegreePattern &pattern, SequenceKind kind = SequenceKind::Phrase);
+    std::shared_ptr<const DegreePattern> readForm (DegreeRange limits, const std::string &owner,
+                                                   SequenceKind kind);
+    static std::shared_ptr<const DegreePattern> renamedPattern (const Form &form);
+    bool spend (const Form &form, size_t cost);
+    bool hold (size_t count, const std::string &owner, int line);
     bool parseForm (Form &form, SequenceKind kind);
     bool parseFormTerm (Form &form, size_t parent, size_t term, SequenceKind kind);
     bool playForm (const Form &form, DegreeRange limits, DegreePattern &pattern);
@@ -365,8 +374,10 @@ private:
     };
     std::map<std::string, DegreeMode> modes_;
     std::map<std::string, ResolvedPhrase> phrases_;
-    std::map<std::string, DegreePattern> motifs_;
-    std::map<std::string, DegreePattern> rhythms_;
+    std::map<std::string, std::shared_ptr<const DegreePattern> > motifs_;
+    std::map<std::string, std::shared_ptr<const DegreePattern> > rhythms_;
+    size_t formWork_ = 0, formSteps_ = 0;
+    size_t held_ = 0; // Notes and slots kept by declarations and the stages given them.
     std::map<size_t, std::string> chainTunings_;
 
     /* Presets, in declaration order within each one: a preset is a
