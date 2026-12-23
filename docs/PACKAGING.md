@@ -1,20 +1,20 @@
 # Packaging
 
-Three layouts, one requirement: the binary finds its plugins, DSPs and patches
-with nothing configured, because on macOS and Windows there is no install prefix
-to point at.
+Three layouts, one requirement: the binary finds its plugins, DSPs, patches
+and pieces with nothing configured, because on macOS and Windows there is no
+install prefix to point at.
 
 ```
 Linux    <prefix>/bin/thinksynth
          <prefix>/lib/thinksynth/plugins/<category>/
-         <prefix>/share/thinksynth/{dsp,patches}/
+         <prefix>/share/thinksynth/{dsp,patches,gen}/
 
 macOS    thinksynth.app/Contents/MacOS/thinksynth
-         thinksynth.app/Contents/Resources/{plugins,dsp,patches}/
+         thinksynth.app/Contents/Resources/{plugins,dsp,patches,gen}/
          thinksynth.app/Contents/Frameworks/libthink.dylib + the gtkmm set
 
 Windows  thinksynth/thinksynth.exe
-         thinksynth/{plugins,dsp,patches}/
+         thinksynth/{plugins,dsp,patches,gen}/
          thinksynth/*.dll -- libthink and the MinGW/GTK closure
 ```
 
