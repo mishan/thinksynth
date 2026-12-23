@@ -15,9 +15,66 @@
  * Public License along with this program; if not, write to the
  * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
-// Moog 24 dB/oct resonant lowpass VCF
-// References: CSound source code, Stilson/Smith CCRMA paper.
-// Modified by paul.kellett@maxim.abel.co.uk July 2000
+
+/* A four-pole resonant low-pass in the manner of the Moog transistor ladder:
+ * four identical one-pole low-passes in series, the last one's output fed
+ * back, inverted, to the first one's input.
+ *
+ * The digital form is the one Stilson and Smith analyze ("Analyzing the
+ * Moog VCF with Considerations for Digital Implementation", ICMC 1996):
+ * the loop cannot be closed within a sample without solving for the
+ * output, so it is closed through one sample of delay,
+ *
+ *     u[n] = sat(x[n] - k y4[n-1]),   y1..y4 = G(u), G(y1), G(y2), G(y3)
+ *
+ * and the price of the delay is theirs too -- the loop's phase reaches
+ * -180 degrees lower than the four stages alone would put it, so the
+ * resonance sits below the four-pole's natural frequency and the gain that
+ * starts it oscillating, which an analog ladder has at exactly 4, falls as
+ * the cutoff rises. Each stage is the bilinear transform of a one-pole,
+ * G(z) = g (1 + z^-1) / ((1 + g) - (1 - g) z^-1), run as the trapezoidal
+ * integrator (Zavalishin's topology-preserving form), g = tan(pi fc / rate)
+ * for a stage corner fc.
+ *
+ * What was fitted, and how, is in docs/cleanroom/LOG.md; in short:
+ *
+ *   - The corner. Four coincident one-poles are 3 dB down where each one is
+ *     3/4 dB down, at tan(pi f / rate) = 0.43497 g (0.43497 is the square
+ *     root of 2^(1/4) - 1), so `cutoffhz' sets g = tan(pi hz / rate) /
+ *     0.43497 and is exact, up to HZ_FRAC_MAX of the rate. `cutoff' is the
+ *     shipped instruments' own 0 to 1 scale, which the measurement in
+ *     SPEC.md gives as corners at 44.1 kHz; as a fraction of the rate it is
+ *     the least-squares quartic
+ *     0.25521 c + 0.1837 c^2 + 1.2589 c^3 - 1.27665 c^4 through them, held
+ *     at its maximum, 0.4592 of the rate, from c = 0.8847 where it turns
+ *     over.
+ *
+ *   - The feedback. k = res * scale * kcrit, where kcrit is the loop gain
+ *     at which this ladder starts to oscillate, worked out from the loop's
+ *     phase (see kcritSolve) and tabulated at load. Scaling by kcrit is
+ *     what keeps `res' meaning nearly the same thing at every cutoff. The
+ *     scale is RES_TOP + RES_SPAN (1 - corner / FRAC_PEAK): 1.13 at a cutoff
+ *     of 0.3 and 1.06 at 0.6, which is what the measured passband levels
+ *     and resonance peaks ask for there, 1.02 at the top of `cutoff' and
+ *     1.01 at the top of `cutoffhz'. Always over 1, so a res of 1
+ *     oscillates at every cutoff -- but the onset, at 1/scale, is under it:
+ *     about 0.88 at a cutoff of 0.3, 0.94 at 0.6 and 0.98 at the top of
+ *     `cutoff'. SPEC.md's prose puts the onset at 1; its measured peaks at
+ *     0.3 need it at about 0.88 in this ladder. LOG.md has the numbers.
+ *
+ *   - The passband falls as the resonance rises, as 1/(1 + k): the ladder's
+ *     own behavior and nothing added.
+ *
+ *   - The saturation, on the loop's input, x / sqrt(1 + (x/SAT_LEVEL)^2):
+ *     smooth, odd, and bounded by SAT_LEVEL, so an oscillating ladder
+ *     settles at an amplitude rather than growing. SAT_LEVEL 2 is what the
+ *     measured third harmonic asks for: -51 dB at full scale, -63 at half,
+ *     -75 at a quarter, falling 12 dB a halving as a cubic's does.
+ *
+ *   - The other two outputs are taps on the same ladder, chosen by their
+ *     measured levels: the high pass is the loop's input less the fourth
+ *     stage, u - y4, and the band pass is 3 (y3 - y4).
+ */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,147 +83,114 @@
 
 #include "think.h"
 
+#define CUTOFF_MAX 0.999f
+#define RES_MAX    1.0f
+
+/* The fitted corner curve: its turning point, and its value there. */
+#define CUT_PEAK  0.8847378714
+#define FRAC_PEAK 0.4592012162
+
+/* The highest corner `cutoffhz' may ask for, as a fraction of the rate. At
+   Nyquist g is infinite and a stage's pole is on the unit circle at -1.
+   The nearer the ceiling is to it, the more a stage's state holds, and a
+   cutoff falling fast from there lets that out: modulation that overshoots
+   sits at the ceiling. At 0.49, filt::svf's ceiling too, the pole is at
+   -0.973. */
+#define HZ_FRAC_MAX 0.49
+
+/* sqrt(2^(1/4) - 1): where four coincident one-poles are 3 dB down, as a
+   fraction of one stage's own (prewarped) corner. */
+#define CORNER_RATIO 0.4349655341
+
+/* The table of kcrit against the corner's fraction of the rate: KCRIT_LEN
+   steps up to FRAC_PEAK, and on in the same steps to KCRIT_TOP, the first
+   past HZ_FRAC_MAX. */
+#define KCRIT_LEN 1024
+#define KCRIT_TOP 1093
+
+#define MG_FLUSH 1e-30f
+
+/* Fitted; see the head. */
+#define RES_TOP   1.02
+#define RES_SPAN  0.15
+#define SAT_LEVEL 2.0f
+
+enum {INOUT_BUFFER, IN_ARG, IN_CUTOFF, IN_CUTOFFHZ, IN_RES, OUT_LOW, OUT_HIGH,
+      OUT_BAND, ARGS_LAST};
+std::atomic<int> args[ARGS_LAST];
+
 static const char desc[] = "Moog Filter";
 thPlugin::State    mystate = thPlugin::ACTIVE;
 
-/* The coefficients are fitted for cutoff and res in 0..1 and mean nothing
-   outside it: past 1 the cutoff turns the one-pole coefficient inside out and
-   every stage of the ladder diverges. FMAX stops short of 1, where each
-   stage's pole sits exactly on the unit circle.
+static float kcritTable[KCRIT_TOP + 1];
 
-   BMAX is where the cubic soft clip below stops being a soft clip: y = x -
-   x*x*x/6 turns over at sqrt(2) and changes sign past sqrt(6), so a signal
-   loud enough to push the ladder that far took the filter with it. Clamping at
-   the turning point keeps the saturation monotonic. */
-#define FMAX 0.999f
-#define QMAX 1.0f
-#define BMAX 1.4142135f
-
-/* How near Nyquist `cutoffhz' may ask for, as a fraction of the rate. The
-   conversion below runs on cos(2*pi*hz/rate), which is flat at Nyquist and
-   where the arithmetic it feeds degenerates; filt::svf stops at the same
-   fraction, for the same kind of reason. What is past it is a filter that
-   passes everything, and FMAX is already that. */
-#define CUTOFF_CEIL 0.49f
-
-/* The 0 to 1 cutoff whose four-pole response is 3 dB down at `hz'.
+/* The loop gain at which the ladder oscillates, for one stage coefficient.
  *
- * Why this is not a division. The fit's `cutoff' is not a fraction of
- * anything measurable: each of the four stages is y = (x + x[-1])*p - y[-1]*f
- * with p = 1.8c - 0.8c^2 and f = 2p - 1, and what a listener calls the cutoff
- * is where all four together have lost 3 dB -- which is a long way below
- * where one of them has. A `cutoff' of 0.18, which is what dsp/ladder.dsp
- * shipped with, is 2564 Hz at 44.1k and not the 3969 Hz that reading it as a
- * fraction of Nyquist would suggest. So the mapping is derived rather than
- * assumed, and it is exact:
- *
- *   one stage is H(z) = p(1 + z^-1) / (1 + f z^-1), so with c = cos(w),
- *
- *       |H|^2 = 2p^2 (1 + c) / (1 + f^2 + 2 f c)
- *
- *   the cascade is 3 dB down where |H|^8 = 1/2, so where |H|^2 is K below.
- *   Substituting f = 2p - 1 and u = 1 - c leaves a quadratic in p,
- *
- *       (2 - 2K - u) p^2 + 2K u p - K u = 0
- *
- *   and p = 1.8c - 0.8c^2 is a second one in the cutoff. Two roots to pick
- *   and both are the smaller.
- *
- * The first is taken in the form that does not cancel: its leading
- * coefficient passes through zero at about a fifth of the rate -- 5760 Hz at
- * 44.1k, squarely inside the range anything asks for -- where the usual
- * spelling is 0/0.
- *
- * Measured against a swept response afterwards rather than trusted: asking
- * for 40, 250, 1000, 4000 and 20000 Hz puts the 3 dB point within about a
- * per cent of each, and statecheck holds the gain at five frequencies to
- * within half a dB of -3. Resonance moves the peak, as it does in every
- * filter here and in filt::svf's hertz cutoff too; this is the design
- * frequency, not a promise about the peak. */
-static float moogCutoffFromHz (float hz, unsigned int rate)
+ * On the unit circle a stage is g / (g + j t), t = tan(w/2): a lag of
+ * atan(t/g) and a magnitude of g / sqrt(g^2 + t^2). The loop -- the delay
+ * and four stages -- reaches -180 degrees where w + 4 atan(t/g) = pi, which
+ * has one root in (0, pi) since the left side rises from 0 to 3 pi; the
+ * gain that makes the loop unity there is the reciprocal of four stages'
+ * magnitude, (1 + t^2/g^2)^2. As g goes to 0 the root goes to t = g and
+ * kcrit to 4, the analog ladder's figure. */
+static double kcritSolve (double g)
 {
-    /* 2^(-1/4): one stage's |H|^2 where the four of them are 3 dB down. */
-    static const double K = 0.8408964152537145;
+    double lo = 0, hi = M_PI;
 
-    const double top = (double)rate * (double)CUTOFF_CEIL;
-    double w, u, A, B, C, disc, p;
+    if (g <= 0)
+        return 4.0;
 
-    /* Written so a NaN takes this branch: it is `no cutoff in hertz', which
-       is what a 0 on this arg already means. */
-    if (!(hz > 0))
-        return 0;
+    for (int i = 0; i < 60; i++)
+    {
+        const double w = 0.5 * (lo + hi);
 
-    if (!((double)hz < top))
-        hz = (float)top;
+        if (w + 4.0 * atan(tan(0.5 * w) / g) > M_PI)
+            hi = w;
+        else
+            lo = w;
+    }
 
-    w = 2.0 * M_PI * (double)hz / (double)rate;
-    u = 1.0 - cos(w);
+    const double t = tan(0.25 * (lo + hi));
+    const double r = 1.0 + (t * t) / (g * g);
 
-    A = 2.0 - 2.0 * K - u;
-    B = 2.0 * K * u;
-    C = -K * u;
+    return r * r;
+}
 
-    /* Positive for every w the ceiling allows, reaching zero only at
-       Nyquist itself. */
-    disc = B * B - 4.0 * A * C;
-
-    if (disc < 0)
-        disc = 0;
-
-    p = 2.0 * C / (-B - sqrt(disc));
-
-    /* p is 1 at Nyquist and the radicand below is 0.04 there. Clamped so
-       that a last ulp the other side of 1 cannot make it negative. */
-    if (p > 1.0)
-        p = 1.0;
-    else if (p < 0.0)
-        p = 0.0;
-
-    return (float)((1.8 - sqrt(3.24 - 3.2 * p)) / 1.6);
+static inline double stageG (double frac)
+{
+    return tan(M_PI * frac) / CORNER_RATIO;
 }
 
 void module_cleanup (thPlugin *plugin)
 {
 }
 
-enum { INOUT_BUFFER,IN_ARG,IN_CUTOFF,IN_CUTOFFHZ,IN_RES,
-       OUT_LOW,OUT_HIGH,OUT_BANDPASS };
-
-std::atomic<int> args[OUT_BANDPASS + 1];
-
 int module_init (thPlugin *plugin)
 {
     plugin->setDesc (desc);
     plugin->setState (mystate);
 
+    for (int i = 0; i <= KCRIT_TOP; i++)
+        kcritTable[i] = (float)kcritSolve(stageG(FRAC_PEAK * i / KCRIT_LEN));
+
     args[INOUT_BUFFER] = plugin->regArg("buffer", thPlugin::ARG_STATE);
+
     args[IN_ARG] = plugin->regArg("in", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_ARG], "Signal in");
     plugin->setArgRange(args[IN_ARG], TH_MIN, TH_MAX);
     plugin->setArgUnits(args[IN_ARG], "full scale");
+
     args[IN_CUTOFF] = plugin->regArg("cutoff", thPlugin::ARG_IN);
     plugin->setArgSmooth(args[IN_CUTOFF], TH_SMOOTH_MS);
-    /* Not a fraction of the rate, whatever this said before `cutoffhz'
-       existed to measure it against: 0.18 is 2564 Hz at 44.1k, which is a
-       seventeenth of the rate and not a fifth. It is the fit's own number and
-       there is no shorter true thing to call it. */
     plugin->setArgDesc(args[IN_CUTOFF],
                        "Cutoff, 0 to 1 -- the fit's own scale, not hertz and "
                        "not a fraction of the rate; see `cutoffhz'. Clamped: "
                        "the fit means nothing past 1");
-    plugin->setArgRange(args[IN_CUTOFF], 0, FMAX);
+    plugin->setArgRange(args[IN_CUTOFF], 0, CUTOFF_MAX);
     plugin->setArgUnits(args[IN_CUTOFF], "0..1");
+
     args[IN_CUTOFFHZ] = plugin->regArg("cutoffhz", thPlugin::ARG_IN);
     plugin->setArgSmooth(args[IN_CUTOFFHZ], TH_SMOOTH_MS);
-    /* The same cutoff the arg above sets, in the units filt::svf and
-       filt::res2pole2 take it in -- and the reason a graph can key-track this
-       filter at all, since hertz of pitch is what there is to track with and
-       the language has no rate-aware way to spell a fraction of the rate.
-
-       An override rather than a second cutoff summed with the first: two
-       spellings of one number, and 0 is "not this one", which is what a rate
-       fraction of 0 already meant. No numeric range, for the reason every
-       hertz arg in the tree gives. */
     plugin->setArgDesc(args[IN_CUTOFFHZ],
                        "Cutoff in hertz. Overrides `cutoff' when above 0, "
                        "which is what it is unless a graph says otherwise");
@@ -175,120 +199,173 @@ int module_init (thPlugin *plugin)
     args[IN_RES] = plugin->regArg("res", thPlugin::ARG_IN);
     plugin->setArgSmooth(args[IN_RES], TH_SMOOTH_MS);
     plugin->setArgDesc(args[IN_RES],
-                       "Resonance, 0 to 1; 1 self-oscillates. Clamped for "
-                       "the same reason the cutoff is");
-    plugin->setArgRange(args[IN_RES], 0, QMAX);
+                       "Resonance, 0 to 1; 1 self-oscillates. Clamped for the "
+                       "same reason the cutoff is");
+    plugin->setArgRange(args[IN_RES], 0, RES_MAX);
 
-    /* These three are what the filter is *for*, and until now they existed
-       only as string lookups in the callback -- created on first use, invisible
-       to anything asking the plugin what it produces. A .dsp reading
-       filt->out_low was therefore reading an output nothing declared. */
     args[OUT_LOW] = plugin->regArg("out_low", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_LOW], "Low pass, the ladder's fourth stage");
     plugin->setArgUnits(args[OUT_LOW], "full scale");
     args[OUT_HIGH] = plugin->regArg("out_high", thPlugin::ARG_OUT);
     plugin->setArgDesc(args[OUT_HIGH], "High pass");
     plugin->setArgUnits(args[OUT_HIGH], "full scale");
-    args[OUT_BANDPASS] = plugin->regArg("out_bandpass", thPlugin::ARG_OUT);
-    plugin->setArgDesc(args[OUT_BANDPASS], "Band pass");
-    plugin->setArgUnits(args[OUT_BANDPASS], "full scale");
+    args[OUT_BAND] = plugin->regArg("out_bandpass", thPlugin::ARG_OUT);
+    plugin->setArgDesc(args[OUT_BAND], "Band pass");
+    plugin->setArgUnits(args[OUT_BAND], "full scale");
 
     return 0;
+}
+
+/* The corner, as a fraction of the rate, for a `cutoff' on the 0 to 1
+   scale. */
+static inline double cutoffFrac (double c)
+{
+    if (c > CUT_PEAK)
+        return FRAC_PEAK;
+
+    return c * (0.25521 + c * (0.1837 + c * (1.2589 - c * 1.27665)));
+}
+
+static inline double kcritAt (double frac)
+{
+    const double pos = frac / FRAC_PEAK * KCRIT_LEN;
+    int i = (int)pos;
+
+    if (i >= KCRIT_TOP)
+        return kcritTable[KCRIT_TOP];
+
+    if (i < 0)
+        i = 0;
+
+    const double t = pos - i;
+
+    return kcritTable[i] + t * (kcritTable[i + 1] - kcritTable[i]);
+}
+
+static void coefficients (float cut, float hz, float res,
+                          unsigned int samples, float *G, float *k)
+{
+    double frac;
+
+    if (thIsFinite(hz) && hz > 0)
+    {
+        frac = (double)hz / (double)samples;
+
+        if (frac > HZ_FRAC_MAX)
+            frac = HZ_FRAC_MAX;
+    }
+    else
+        frac = cutoffFrac(thClampArg(cut, 0.0f, CUTOFF_MAX));
+
+    const double g = stageG(frac);
+
+    *G = (float)(g / (1.0 + g));
+    const double scale = RES_TOP + RES_SPAN * (1.0 - frac / FRAC_PEAK);
+
+    *k = (float)(thClampArg(res, 0.0f, RES_MAX) * scale * kcritAt(frac));
+}
+
+static inline float sat (float x)
+{
+    const float y = x / SAT_LEVEL;
+
+    return x / sqrtf(1.0f + y * y);
+}
+
+static inline float clip (float x)
+{
+    return x > TH_MAX ? TH_MAX : (x < TH_MIN ? TH_MIN : x);
+}
+
+static inline float flush (float x)
+{
+    return fabsf(x) < MG_FLUSH ? 0.0f : x;
+}
+
+/* One trapezoidal one-pole: returns the output, updates the state. */
+static inline float stage (float in, float &s, float G)
+{
+    const float v = (in - s) * G;
+    const float y = v + s;
+
+    s = flush(y + v);
+
+    return y;
 }
 
 int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
                      unsigned int samples)
 {
-    float *buffer;
-    thArg *in_arg, *in_cutoff, *in_cutoffhz, *in_res;
-    thArg *inout_buffer;
-    float b0, b1, b2, b3, b4;  //filter buffers (beware denormals!)
-    float f, p, q;  /* feedback, cutoff, resonance */
-    float t1, t2;
-    unsigned int i;
-
+    thArg *inout_buffer = mod->getArg(node, args[INOUT_BUFFER]);
+    thArg *in_arg = mod->getArg(node, args[IN_ARG]);
+    thArg *in_cutoff = mod->getArg(node, args[IN_CUTOFF]);
+    thArg *in_cutoffhz = mod->getArg(node, args[IN_CUTOFFHZ]);
+    thArg *in_res = mod->getArg(node, args[IN_RES]);
     float *out_low = mod->getArg(node, args[OUT_LOW])->allocate(windowlen);
     float *out_high = mod->getArg(node, args[OUT_HIGH])->allocate(windowlen);
-    float *out_band = mod->getArg(node, args[OUT_BANDPASS])->allocate(windowlen);
+    float *out_band = mod->getArg(node, args[OUT_BAND])->allocate(windowlen);
+    float *buffer;
+    float s[4], y4;
+    float G = 0, k = 0, lastCut = 0, lastHz = 0, lastRes = 0;
+    bool have = false, ok = true;
+    unsigned int i;
 
-    inout_buffer = mod->getArg(node, args[INOUT_BUFFER]);
-    b0 = (*inout_buffer)[0];
-    b1 = (*inout_buffer)[1];
-    b2 = (*inout_buffer)[2];
-    b3 = (*inout_buffer)[3];
-    b4 = (*inout_buffer)[4];
+    /* The four stages' states, and the fourth stage's last output, which
+       is what the loop feeds back. */
+    for (i = 0; i < 4; i++)
+        s[i] = (*inout_buffer)[i];
+
+    y4 = (*inout_buffer)[4];
     buffer = inout_buffer->allocate(5);
 
-    /* Feedback state: one non-finite input is read back for ever after, so
-       start over rather than stay dead for the life of the note. */
-    if (!thIsFinite(b0) || !thIsFinite(b1) || !thIsFinite(b2) ||
-        !thIsFinite(b3) || !thIsFinite(b4))
+    for (i = 0; i < 4; i++)
+        ok = ok && thIsFinite(s[i]);
+
+    if (!ok || !thIsFinite(y4))
+        s[0] = s[1] = s[2] = s[3] = y4 = 0;
+
+    for (i = 0; i < windowlen; i++)
     {
-        b0 = b1 = b2 = b3 = b4 = 0;
-    }
-
-    in_arg = mod->getArg(node, args[IN_ARG]);
-    in_cutoff = mod->getArg(node, args[IN_CUTOFF]);
-    in_cutoffhz = mod->getArg(node, args[IN_CUTOFFHZ]);
-    in_res = mod->getArg(node, args[IN_RES]);
-
-    /* The hertz cutoff and what it converted to, so a cutoff that holds
-       still -- a sustained note with no key follow -- converts once a window
-       rather than once a sample. A moving one does not benefit: a filter
-       envelope, a glide or a tracked vibrato converts every sample, which
-       measured at about 5% of rendering a ladder.dsp line. A NaN fails
-       `hz > 0' and reads `cutoff' instead, as a 0 does. */
-    float lastHz = 0, fromHz = 0;
-    bool haveHz = false;
-
-    for(i = 0; i < windowlen; i++) {
+        const float x = thClampMag((*in_arg)[i], TH_MAX);
+        const float cut = (*in_cutoff)[i];
         const float hz = (*in_cutoffhz)[i];
-        float asked;
+        const float res = (*in_res)[i];
+        float u, y1, y2, y3;
 
-        if (hz > 0)
+        if (!have || cut != lastCut || hz != lastHz || res != lastRes)
         {
-            if (!haveHz || hz != lastHz)
-            {
-                fromHz = moogCutoffFromHz(hz, samples);
-                lastHz = hz;
-                haveHz = true;
-            }
-
-            asked = fromHz;
+            coefficients(cut, hz, res, samples, &G, &k);
+            lastCut = cut;
+            lastHz = hz;
+            lastRes = res;
+            have = true;
         }
-        else
-            asked = (*in_cutoff)[i];
 
-        float frequency = thClampArg(asked, 0.0f, FMAX);
-        float res = thClampArg((*in_res)[i], 0.0f, QMAX);
-        float in = (*in_arg)[i] / TH_MAX;
+        u = sat(x - k * y4);
+        y1 = stage(u, s[0], G);
+        y2 = stage(y1, s[1], G);
+        y3 = stage(y2, s[2], G);
+        y4 = stage(y3, s[3], G);
 
-        // Set coefficients given frequency & resonance [0.0...1.0]
-        q = 1.0f - frequency;
-        p = frequency + 0.8f * frequency * q;
-        f = p + p - 1.0f;
-        q = res* (1.0f + 0.5f * q * (1.0f - q + 5.6f * q * q));
-
-        // Filter (in [-1.0...+1.0])
-        in -= q * b4;                          //feedback
-        t1 = b1;  b1 = (in + b0) * p - b1 * f;
-        t2 = b2;  b2 = (b1 + t1) * p - b2 * f;
-        t1 = b3;  b3 = (b2 + t2) * p - b3 * f;
-        b4 = (b3 + t1) * p - b4 * f;
-        b4 = thClampMag(b4, BMAX);             //see BMAX: keep the clip soft
-        b4 = b4 - b4 * b4 * b4 * 0.166667f;    //clipping
-        b0 = in;
-
-        out_low[i] = b4 * TH_MAX;
-        out_high[i] = (in - b4) * TH_MAX;
-        out_band[i] = 3.0f * (b3 - b4) * TH_MAX;
+        out_low[i] = clip(y4);
+        out_high[i] = clip(u - y4);
+        out_band[i] = clip(3.0f * (y3 - y4));
     }
 
-    buffer[0] = b0;
-    buffer[1] = b1;
-    buffer[2] = b2;
-    buffer[3] = b3;
-    buffer[4] = b4;
+    /* Bounded by the saturation whatever the feedback, so this is for what
+       arrives rather than for what the ladder does. */
+    ok = true;
+
+    for (i = 0; i < 4; i++)
+        ok = ok && thIsFinite(s[i]);
+
+    if (!ok || !thIsFinite(y4))
+        s[0] = s[1] = s[2] = s[3] = y4 = 0;
+
+    for (i = 0; i < 4; i++)
+        buffer[i] = s[i];
+
+    buffer[4] = y4;
 
     return 0;
 }
