@@ -8632,7 +8632,7 @@ try
             check(unstarted[0] && !loaded[0] && typed[0] &&
                   /Load the changes/.test(typed[1]) && !reloaded[0] &&
                   !fresh[0] && unkept[0] &&
-                  /organ0\.dsp was edited here.*Reload the page/.test(unkept[1]) &&
+                  /organ0\.dsp was edited here.*Save the piece, then reload/.test(unkept[1]) &&
                   !undone[0],
                   'Share is off before a piece, with text not loaded and ' +
                   `with a graph edited and not kept: ${JSON.stringify(

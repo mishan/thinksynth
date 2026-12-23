@@ -1876,7 +1876,7 @@ function unshared ()
 
     return edited === undefined ? ''
         : `${edited.dsp} was edited here, and a link cannot carry that. ` +
-          'Reload the page to share.';
+          'Save the piece, then reload the page to share.';
 }
 
 async function makeLink ()
