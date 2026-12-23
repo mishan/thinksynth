@@ -900,8 +900,9 @@ machine's memory. Groups nest at most 64 deep, and so do calls. Building all of 
 groups, phrases and calls takes at most 67,108,864 steps, about one for each
 part visited or note copied, and they hold at most 16,777,216 entries. A
 group counts one for each note. A phrase counts one for each note and,
-if it has no ties, one for each slot. Each stage given a phrase or a
-scale counts it again. A group that only renames a declared motif or
+if it has no ties, one for each slot. Each stage given a scale, or a
+phrase as one, counts its pitches again, and each `gen::phrase` stage
+counts every slot and every note of its phrase, tied or not. A group that only renames a declared motif or
 rhythm, such as `motif refrain (verse);`, shares it and counts nothing.
 
 Generate a named rhythm with `rhythm tresillo euclid 3 of 8;`. The first

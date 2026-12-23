@@ -1,7 +1,7 @@
 toolchain: GNU 13.3.0 x86_64 RelWithDebInfo [-O2 -g -DNDEBUG]
-0809cd1503320685  amb01.dsp
+d96fa3dae0219bbd  amb01.dsp
 8504aba6912de725  analog.dsp
-1e67f071e818ea0d  anasync.dsp
+8ab3a8bfcad38f8d  anasync.dsp
 44ac9a90fd4d5d95  aspect2.dsp
 06fd7b665f55b69d  bambooflute.dsp
 b32504b1b640679d  bass.dsp
@@ -67,7 +67,7 @@ e1edbd2bb5f8a5c9  fx/granular.dsp
 769bcb88b3f9649d  fx/hall.dsp
 c4ed38ef5cd6d115  fx/limiter.dsp
 7a34c307b12385d5  fx/morph.dsp
-834c1b25c4e19025  fx/phaser.dsp
+b9f75279e5d9691d  fx/phaser.dsp
 6f2c08fe4c078a55  fx/plate.dsp
 d733bc1dfbc1bc9d  fx/resynth.dsp
 bac03487cddb15f1  fx/reverse.dsp
@@ -76,7 +76,7 @@ e3be667d779bcc51  fx/shift.dsp
 c145615318854d8d  fx/shimmer.dsp
 e5d65e95739f0219  fx/sieve.dsp
 a09f71327d2e4571  fx/space.dsp
-6c9a88f4dfb10a3d  fx/spring.dsp
+7356cbce50d31f1d  fx/spring.dsp
 c4ed38ef5cd6d115  fx/stutter.dsp
 c3829f0e4d4c4f61  fx/sweep.dsp
 c0d8223bf89e06dd  fx/sympathetic.dsp
@@ -107,10 +107,10 @@ e065d7e0db181675  kit_kick.dsp
 7d7fd984ae2369ad  kit_ride.dsp
 fd31b9ee6042a00d  kit_snare.dsp
 f04a5cb23e5ea425  kit_tom.dsp
-bfda4624516bd0ed  ladder.dsp
+fa3051c62d0c8b2d  ladder.dsp
 bd167d2a7ddfbb55  linn.dsp
 a77d50f066212421  lowstrings.dsp
-6753174854e452ad  mfm01.dsp
+4e35063773afcf0d  mfm01.dsp
 5a1209c3c1b90c05  orchestron.dsp
 a6d462306af6841d  orchhit.dsp
 72622e8176faa9c5  organ0.dsp
