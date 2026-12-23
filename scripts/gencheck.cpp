@@ -17201,6 +17201,58 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         }
     }
 
+    /* In a plain scale a phrase counts that scale's notes in every octave,
+       however it is written: the keys the same degrees give in twelve equal
+       steps. */
+    {
+        const struct { const char *plain, *degrees; } scales[] = {
+            { "C3 D3 E3 F3 G3 A3 B3", "0 2 4 5 7 9 11" },
+            { "A4 C3 . G2 D5 E4 C5", "0 2 4 7 9" },
+            { "F#4 C4", "0 6" },
+        };
+        const char *const phrases[] = {
+            "\"0 1 _ . -1 7\"", "a then shift 2 a", "invert a", "retrograde a with r",
+            "(a stretch 2 then shift -1 \"2\" repeat 2) repeat 2",
+        };
+        const auto spansOf = [&](const std::string &scale, const std::string &phrase)
+        {
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+            std::vector<std::vector<size_t> > spans;
+            if (!loader.loadText(scale + " motif a \"0 1 3\"; rhythm r \"x . X _ x\";"
+                                 " phrase p in s from C5 " + phrase + ";", "plain.gen", &sched))
+            {
+                fail("phrase in a plain scale: " + loader.errors().front());
+                return spans;
+            }
+            const auto *got = loader.resolvedPhrase("p");
+            spans.push_back({got->slots});
+            for (const auto &note : got->notes)
+                spans.push_back({(size_t)note.key, note.start, note.length, note.accented});
+            return spans;
+        };
+        for (const auto &scale : scales)
+            for (const char *phrase : phrases)
+            {
+                const auto plain = spansOf(std::string("scale s \"") + scale.plain + "\";", phrase);
+                if (plain.size() < 2 ||
+                    plain != spansOf(std::string("tuning t { edo = 12; }; scale s degrees t \"") +
+                                     scale.degrees + "\";", phrase))
+                    fail(std::string("phrase in \"") + scale.plain + "\": " + phrase);
+            }
+
+        for (const char *instrument : { "", " tuning = t;" })
+            if (playBody(plugins, synth, "plain phrase",
+                         std::string("tuning t { edo = 19; }; scale s \"C4 D4 E4\";"
+                         " instrument keys { dsp \"pluck.dsp\";") + instrument + " };"
+                         " phrase p in s from C4 \"0 1 2\"; phrase q in s from C4 \"0 _\";"
+                         " chain c { stage a gen::euclid { notes = p; }; sink { instrument = keys; }; };"
+                         " chain d { stage a gen::phrase { phrase = q; };"
+                         " sink { instrument = keys; }; };", 0.05).size() < 2)
+                fail(std::string("a plain scale's phrase on an instrument with") +
+                     (*instrument ? " a tuning" : " no tuning"));
+    }
+
     /* gen::phrase: each note as long as its slots times `step' times
        `gate', a rest a slot of silence, at either end of the loop too.
        At 120 BPM a step of 0.5 beats is a 250 ms slot. */
@@ -17789,9 +17841,15 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
         { "phrase-empty", edo + "phrase p in m from C4 \"\";",
           "at least one" },
         { "phrase-no-mode", "phrase p in m from C4 \"0\";" + edo,
-          "declared degree scale" },
-        { "phrase-in-plain-scale", "scale m \"C4 D4\";"
-          " phrase p in m from C4 \"0\";", "declared degree scale" },
+          "a declared scale" },
+        { "phrase-anchor-off-scale", "scale m \"C4 D4\";"
+          " phrase p in m from E4 \"0\";", "an anchor, one note in m" },
+        { "phrase-in-rests", "scale m \". .\"; phrase p in m from C4 \"0\";",
+          "an anchor, one note in m" },
+        { "phrase-in-phrase", "scale m \"C4 D4\"; phrase p in m from C4 \"0 1\";"
+          " phrase q in p from C4 \"0\";", "a declared scale" },
+        { "phrase-in-scale-above", "scale m \"C4\"; phrase p in m from C4 \"6\";",
+          "phrase degree 6 is outside the keyboard" },
         { "phrase-used-first", edo + "chain c { stage s gen::euclid"
           " { notes = p; }; sink { channel = 1; }; };"
           " phrase p in m from C4 \"0\";", "no scale called 'p'" },

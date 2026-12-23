@@ -100,7 +100,7 @@ public:
         bool accented = false;
     };
     struct ResolvedPhrase {
-        std::string tuning;
+        std::string tuning; // Its degree scale's; empty in a plain scale.
         size_t slots = 0;
         std::vector<NoteSpan> notes;
         bool hasTies = false;

@@ -768,6 +768,17 @@ and its name is a scale's: no scale, degree scale or other phrase may
 share it. A chain that plays one is held to its mode's tuning, as a chain
 with a `mode` is.
 
+A phrase can be in a plain `scale` too, and then needs no tuning:
+
+```
+scale cmaj "C3 D3 E3 F3 G3 A3 B3";
+phrase tune in cmaj from C4 "0 2 4 7 . 4 2 -1";
+```
+
+Its members are the scale's notes in every octave, as `xform::quantize`
+reads one, so 7 here is C5. The phrase is keys, as a note list is, and
+plays on any instrument.
+
 Declare a `motif` once to reuse its offsets and rests at several anchors
 or in different modes. A phrase can name any previously declared motif.
 Each use checks the keyboard range against that phrase's anchor and mode.
@@ -866,8 +877,9 @@ machine's memory. Groups nest at most 64 deep. Building all of a file's
 groups and phrases takes at most 67,108,864 steps, one for each term
 visited or note copied, and they hold at most 16,777,216 entries. A
 group counts one for each note. A phrase counts one for each note and,
-if it has no ties, one for each slot. Each stage given a phrase or a
-scale counts it again. A group that only renames a declared motif or
+if it has no ties, one for each slot. Each stage given a scale, or a
+phrase as one, counts its pitches again, and each `gen::phrase` stage
+counts every slot and every note of its phrase, tied or not. A group that only renames a declared motif or
 rhythm, such as `motif refrain (verse);`, shares it and counts nothing.
 
 Generate a named rhythm with `rhythm tresillo euclid 3 of 8;`. The first
