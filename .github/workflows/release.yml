@@ -114,6 +114,9 @@ jobs:
       - name: Name the artifacts for this version
         run: sh .github/name-artifacts.sh build/package
 
+      - name: Move the debug information into its own archive
+        run: sh .github/split-debug.sh build/package/*.tar.gz
+
       - uses: actions/upload-artifact@v4
         with:
           name: thinksynth-linux-x86_64
@@ -335,6 +338,9 @@ jobs:
 
       - name: Name the artifacts for this version
         run: sh .github/name-artifacts.sh build/package
+
+      - name: Move the debug information into its own archive
+        run: sh .github/split-debug.sh build/package/*.zip
 
       - uses: actions/upload-artifact@v4
         with:
