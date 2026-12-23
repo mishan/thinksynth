@@ -5,7 +5,7 @@
 #
 #   * Linux    — .tar.gz against the distribution's own GTK, and a .flatpak
 #                bundle carrying its own C++ stack on the GNOME runtime
-#   * macOS    — .app in a .dmg, per arch (arm64 and Intel), GTK bundled
+#   * macOS    — .app in a .dmg, arm64, GTK bundled
 #   * Windows  — portable .zip (MSYS2 UCRT64), GTK bundled
 #
 # Triggers:
@@ -27,17 +27,8 @@
 # to be self-verifying -- there is no way to get a package out of a tree that
 # fails its own harnesses.
 #
-# macOS is built twice rather than as one universal binary. Two arch-specific
-# packages are what CPack produces without being asked (the file name carries
-# CMAKE_SYSTEM_PROCESSOR), and a universal build would mean lipo-ing not just
-# thinksynth but 62 plugins and the whole bundled GTK closure, for which
-# Homebrew ships no fat libraries anyway.
-#
-# Intel is here and not in ci.yml, deliberately: an Intel-only break shows up
-# when a release is cut rather than on the PR that caused it. That is the
-# trade that was chosen -- macOS runners bill at ten times the Linux rate.
-# GitHub's x86_64 images end in August 2027, at which point this target goes
-# away rather than moving.
+# macOS is arm64 only: Homebrew has no prebuilt GTK libraries for Intel Macs,
+# and building them from source fails.
 
 name: release
 
@@ -55,7 +46,7 @@ on:
         type: boolean
         default: true
       build_macos:
-        description: 'Build the macOS packages (arm64 and Intel)'
+        description: 'Build the macOS package (arm64)'
         type: boolean
         default: true
       build_windows:
@@ -195,25 +186,12 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------------
-  # macOS .app in a .dmg, both arches
+  # macOS .app in a .dmg, arm64
   # ---------------------------------------------------------------------
   macos-package:
-    name: package (${{ matrix.label }})
+    name: package (macos arm64)
     if: github.event_name != 'workflow_dispatch' || inputs.build_macos
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      # One arch failing should not cancel the other: which of the two broke
-      # is the useful information, and Homebrew's two prefixes are different
-      # enough (/opt/homebrew against /usr/local) that one failing says
-      # little about the other.
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            label: macos arm64
-          - os: macos-15-intel
-            label: macos x86_64
+    runs-on: macos-15
 
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -288,9 +266,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          # One name per arch: upload-artifact v4 refuses to merge two
-          # uploads under one name, and the two would collide.
-          name: thinksynth-${{ matrix.os }}
+          name: thinksynth-macos-arm64
           path: build/package/thinksynth-*
           if-no-files-found: error
 
