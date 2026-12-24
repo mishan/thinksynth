@@ -8579,8 +8579,10 @@ try
 
             await choose(from, '#mode', 'piece');
             await choose(from, '#piece', 'ebb.gen');
-            await setText(from, (await genOf(from)).replace(
-                /\n/, '\n# changed here\n') + '# and here\n');
+            const [first, ...rest] = (await genOf(from)).split('\n');
+
+            await setText(from, [first, '# changed here', ...rest,
+                                 '# and here\n'].join('\n'));
 
             const link = await share(from);
             const to = await visit(link);
