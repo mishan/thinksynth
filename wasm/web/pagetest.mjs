@@ -8624,6 +8624,66 @@ try
             await pg.context().close();
         }
 
+        /* Nor a first link's piece, on the way to a second. */
+        {
+            const pg = await visit(await linkTo(theirs),
+                                   { start: false, session: mine });
+
+            await choose(pg, '#mode', 'seq');
+            await begin(pg);
+            await follow(pg, { ...theirs,
+                               text: theirs.text.replace('Theirs', 'Second') });
+            await settle(pg);
+            await pg.waitForTimeout(1500);
+
+            const name = await pieceName(pg);
+            const kept = await pg.evaluate(
+                (key) => JSON.parse(localStorage.getItem(key)).name, stored);
+
+            check(name === 'Second (from a link)' && kept === 'Mine',
+                  'a second link does not save the first one\'s piece: ' +
+                  JSON.stringify({ name, kept }));
+            await pg.context().close();
+        }
+
+        /* A piece chosen while a link waits for something slow. */
+        {
+            const pg = await visit(url, { start: false,
+                                          serviceWorkers: 'block' });
+            const held = '**/dsp/organ0.dsp';
+            let release;
+            const gate = new Promise((go) => { release = go; });
+
+            await choose(pg, '#mode', 'patch');
+            await pg.route(held, async (r) =>
+            {
+                await gate;
+                await r.continue();
+            });
+
+            const asked = pg.waitForRequest(held);
+
+            await pg.selectOption('#patch', 'organ0.dsp');
+            await asked;
+            await follow(pg, theirs);
+            await pg.waitForTimeout(100);
+            await pg.selectOption('#mode', 'piece');
+            await pg.selectOption('#piece', 'ebb.gen');
+            await pg.waitForFunction(
+                () => /name "Ebb"/.test(window.solo.genText()), null,
+                { polling: 100 });
+            release();
+            await settle(pg);
+
+            const chosen = await pg.inputValue('#piece');
+            const ebb = /name "Ebb"/.test(await genOf(pg));
+
+            check(ebb && chosen === 'ebb.gen' && !pg.url().includes('#'),
+                  'a piece chosen while a link waits is kept: ' +
+                  JSON.stringify({ chosen, ebb }));
+            await pg.context().close();
+        }
+
         /* Another piece chosen while the link's is loading. */
         {
             const pg = await visit(url, { start: false,

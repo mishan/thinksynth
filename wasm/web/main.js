@@ -576,6 +576,14 @@ const aimed = new Map();
    the visitor's own -- and what it named that the site has not. */
 let linked = null;
 
+/* While a link changes the mode: what that mode had in the box is loaded
+   on the way, and is nobody's session. */
+let linkOpening = false;
+
+/* Counts the pieces chosen here, for a link that waited to see that one
+   was. */
+let piecesChosen = 0;
+
 /* The link's aiming into `aimed' and the visitor's out, or back. */
 function linkVoices ()
 {
@@ -593,6 +601,8 @@ function linkVoices ()
    one stays in its own mode's text. */
 function leaveLink ()
 {
+    piecesChosen++;
+
     if (linked?.mode !== 'piece')
         return;
 
@@ -1490,7 +1500,7 @@ function setLoaded (text, join = null)
        shipped piece only listened to, or one from a link, is not, or it
        would put the last session's piece out of reach before it could be
        chosen. The same text loaded again is no edit. */
-    if (textMode === 'piece' && (h.text === null
+    if (textMode === 'piece' && !linkOpening && (h.text === null
             ? $('piece').value.startsWith('#') && text !== linked?.text
             : undoing || text !== h.text))
         keepSession(text);
@@ -2008,7 +2018,16 @@ async function openLink (it, which, hash)
     if (mode() !== which)
     {
         $('mode').value = which;
-        await pickMode();
+        linkOpening = true;
+
+        try
+        {
+            await pickMode();
+        }
+        finally
+        {
+            linkOpening = false;
+        }
     }
 
     holdText(which);
@@ -2049,6 +2068,7 @@ function followLink ()
 {
     const { hash } = location;
     const before = picking;
+    const chosen = piecesChosen;
     const run = (async () =>
     {
         await before;
@@ -2058,6 +2078,14 @@ function followLink ()
 
         if (it === null)
             return;
+
+        /* A piece chosen since the link was followed is the later wish. */
+        if (piecesChosen !== chosen)
+        {
+            linkInAddress = hash;
+            dropLink();
+            return;
+        }
 
         const which = it.mode === 'seq' && it.text.includes(SEQ_MARK)
             ? 'seq' : 'piece';
