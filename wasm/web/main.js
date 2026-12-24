@@ -576,8 +576,8 @@ const aimed = new Map();
    the visitor's own -- and what it named that the site has not. */
 let linked = null;
 
-/* While a link changes the mode: what that mode had in the box is loaded
-   on the way, and is nobody's session. */
+/* While a link changes the mode, unless another piece is chosen: what that
+   mode had in the box is loaded on the way, and is nobody's session. */
 let linkOpening = false;
 
 /* Counts the pieces chosen here, for a link that waited to see that one
@@ -602,6 +602,7 @@ function linkVoices ()
 function leaveLink ()
 {
     piecesChosen++;
+    linkOpening = false;
 
     if (linked?.mode !== 'piece')
         return;
@@ -1628,6 +1629,7 @@ async function applyText (text)
     editing = new Promise((resolve) =>
         editsWaiting.set(tie, { text, was, resolve }));
     synth.edit(-1, text, {}, tie);
+    markPlayed();
 
     return editing;
 }
@@ -1879,12 +1881,15 @@ function unshared ()
     const edited = [...(piece.instruments ?? []),
                     ...(piece.sinks ?? []).map((c) => placed.get(c))
                         .filter((p) => p?.patch)]
-        .find(({ dsp }) => dspAsShipped.has(dsp) &&
-                           dspAsShipped.get(dsp) !== dspTexts[dsp]);
+        .map(({ dsp }) => dsp)
+        .find((dsp) => dspEdited(dsp) || playedEdited.has(dsp));
 
     return edited === undefined ? ''
-        : `${edited.dsp} was edited here, and a link cannot carry that. ` +
-          'Save the piece, then reload the page to share.';
+        : dspEdited(edited)
+            ? `${edited} was edited here, and a link cannot carry that. ` +
+              'Save the piece, then reload the page to share.'
+            : `${edited} still plays as it was edited. Load the piece ` +
+              'again to share.';
 }
 
 async function makeLink ()
@@ -2015,19 +2020,27 @@ async function openLink (it, which, hash)
     linked = null;
     composer?.forgetMix();
 
-    if (mode() !== which)
-    {
-        $('mode').value = which;
-        linkOpening = true;
+    linkOpening = true;
 
-        try
+    try
+    {
+        /* Again if the mode was changed back meanwhile. */
+        while (linkOpening && mode() !== which)
         {
+            $('mode').value = which;
             await pickMode();
         }
-        finally
+
+        if (!linkOpening)
         {
-            linkOpening = false;
+            linkInAddress = hash;
+            dropLink();
+            return;
         }
+    }
+    finally
+    {
+        linkOpening = false;
     }
 
     holdText(which);
@@ -2776,6 +2789,10 @@ async function loadPiece ()
             const link = linked;
             const text = $('gen').value;
             const theirs = text === link?.text;
+
+            playedEdited.clear();
+            markPlayed();
+
             const loaded = await synth.loadPiece(
                 text, theirs ? link.seed : undefined);
 
@@ -3710,6 +3727,7 @@ async function aimByHand (channel, name)
            piece that names this channel for the rest of the session. */
         aimed.set(channel, name);
         placed.set(channel, what);
+        markPlayed();
         showShare();
         await readLoaded();
         status(`${what.title} on channel ${channel + 1}. Play.`);
@@ -5249,6 +5267,20 @@ let dspTexts = {};
 
 /* What each one edited here said before. */
 const dspAsShipped = new Map();
+
+const dspEdited = (name) => dspAsShipped.has(name) &&
+                            dspAsShipped.get(name) !== dspTexts[name];
+
+/* The ones the piece may be playing as edited: an edit undone is heard
+   until the next load. */
+const playedEdited = new Set();
+
+function markPlayed ()
+{
+    for (const name of dspAsShipped.keys())
+        if (dspEdited(name))
+            playedEdited.add(name);
+}
 
 /* The same graphs, as the module reads their headers: the groups a menu
    draws, each entry with the title and the description its author wrote

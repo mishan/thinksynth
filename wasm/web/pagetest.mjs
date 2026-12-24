@@ -8646,6 +8646,45 @@ try
             await pg.context().close();
         }
 
+        /* What is chosen while a link is changing the mode: a piece is kept,
+           and the mode is the link's. */
+        for (const [what, from, to, select, value] of [
+            ['a piece', 'seq', 'piece', '#piece', 'ebb.gen'],
+            ['the mode before', 'piece', 'seq', '#mode', 'piece'],
+        ])
+        {
+            const pg = await visit(url);
+            const text = to === 'piece' ? theirs.text
+                                        : await genOf(pg) + '# theirs\n';
+
+            await choose(pg, '#mode', 'piece');
+            await choose(pg, '#mode', from);
+
+            const mine = await genOf(pg);
+
+            await pg.evaluate(() => window.solo.holdAim());
+            await follow(pg, { ...theirs, mode: to, text });
+            await pg.waitForFunction(() => window.solo.aimHeld(), null,
+                                     { polling: 100 });
+            await pg.selectOption(select, value);
+            await pg.evaluate(() => window.solo.releaseAim());
+            await settle(pg);
+
+            const took = await genOf(pg) === text;
+            const now = [await pg.inputValue('#mode'),
+                         await pg.inputValue('#piece')];
+
+            await choose(pg, '#mode', from);
+
+            const intact = await genOf(pg) === mine;
+
+            check(now[0] === to && intact && !pg.url().includes('#') &&
+                  (select === '#piece' ? !took && now[1] === value : took),
+                  `${what} chosen while a link changes the mode: ` +
+                  JSON.stringify({ now, took, intact }));
+            await pg.context().close();
+        }
+
         /* A piece chosen while a link waits for something slow. */
         {
             const pg = await visit(url, { start: false,
@@ -8765,15 +8804,30 @@ try
 
             const undone = await state();
 
+            await editGraph(pg);
+            await pg.click('#loadpiece');
+            await settle(pg);
+            await pg.click('#nodeundo');
+            await settle(pg);
+
+            const heard = await state();
+
+            await pg.click('#loadpiece');
+            await settle(pg);
+
+            const unheard = await state();
+
             check(unstarted[0] && !loaded[0] && typed[0] &&
                   /Load the changes/.test(typed[1]) && !reloaded[0] &&
                   !fresh[0] && unkept[0] &&
                   /organ0\.dsp was edited here.*Save the piece, then reload/.test(unkept[1]) &&
-                  !undone[0],
+                  !undone[0] && heard[0] &&
+                  /organ0\.dsp still plays as it was edited/.test(heard[1]) &&
+                  !unheard[0],
                   'Share is off before a piece, with text not loaded and ' +
                   `with a graph edited and not kept: ${JSON.stringify(
                       { unstarted, loaded, typed, reloaded, fresh, unkept,
-                        undone })}`);
+                        undone, heard, unheard })}`);
             await pg.context().close();
         }
 
