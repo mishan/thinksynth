@@ -411,7 +411,7 @@ set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.j
                 ear.js evolve.js evolveui.js
                 growui.js bandchords.js bandideas.js bandkey.js bandview.js canvasview.js composerview.js
                 seqview.js sessionview.js nodeview.js rollview.js tapediff.js offline.js
-                layouts.js packs.js takes.js history.js manifest.json
+                layouts.js packs.js takes.js history.js share.js manifest.json
                 silent.js horizon.js lookahead.js thinksynth.js uses.js)
 set(SITE_OUTPUTS "")
 
