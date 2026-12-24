@@ -8586,12 +8586,88 @@ try
 
             const edited = await kept();
 
+            await pg.click('#undo');
+            await settle(pg);
+            await pg.waitForTimeout(1500);
+
+            const undone = await kept();
+
             check(held && dropped && after.text === mine.text &&
                   edited.text === theirs.text + '# mine now\n' &&
-                  edited.name === 'Theirs (from a link)',
+                  edited.name === 'Theirs (from a link)' &&
+                  undone.text === theirs.text,
                   'a link leaves the last session alone until its piece is ' +
-                  'changed: ' + JSON.stringify({ held, dropped,
-                      after: after.name, edited: edited.name }));
+                  'changed, and keeps what Undo goes back to: ' +
+                  JSON.stringify({ held, dropped, after: after.name,
+                                   edited: edited.name,
+                                   undone: undone.text === theirs.text }));
+            await pg.context().close();
+        }
+
+        /* And nor does the piece the other mode had, on the way to it. */
+        {
+            const pg = await visit(url, { session: mine });
+
+            await choose(pg, '#mode', 'piece');
+            await choose(pg, '#mode', 'seq');
+            await follow(pg, theirs);
+            await settle(pg);
+            await pg.waitForTimeout(1500);
+
+            const took = await genOf(pg) === theirs.text;
+            const kept = await pg.evaluate(
+                (key) => JSON.parse(localStorage.getItem(key)).name, stored);
+
+            check(took && kept === 'Mine',
+                  'a link followed from the sequence leaves the last ' +
+                  `session alone: ${JSON.stringify({ took, kept })}`);
+            await pg.context().close();
+        }
+
+        /* Another piece chosen while the link's is loading. */
+        {
+            const pg = await visit(url, { start: false,
+                                          serviceWorkers: 'block' });
+            const held = '**/dsp/ladder.dsp';
+            let release;
+            const gate = new Promise((go) => { release = go; });
+
+            await pg.evaluate(() =>
+            {
+                const Real = window.AudioContext;
+
+                window.AudioContext = class extends Real
+                {
+                    constructor (...args)
+                    {
+                        super(...args);
+                        window.audio = this;
+                    }
+                };
+            });
+            await begin(pg);
+            await choose(pg, '#mode', 'piece');
+            await pg.route(held, async (r) =>
+            {
+                await gate;
+                await r.continue();
+            });
+
+            const asked = pg.waitForRequest(held);
+
+            await follow(pg, { ...theirs, voices: { 0: 'ladder.dsp' }, text:
+                theirs.text.replace('instrument = org', 'channel = 1') });
+            await asked;
+            await pg.selectOption('#piece', 'ebb.gen');
+            release();
+            await settle(pg);
+
+            const name = await pieceName(pg);
+            const audio = await pg.evaluate(() => window.audio.state);
+
+            check(name === 'Ebb' && audio === 'running',
+                  'a piece chosen while a link loads plays: ' +
+                  JSON.stringify({ name, audio }));
             await pg.context().close();
         }
 

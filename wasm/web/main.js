@@ -1484,14 +1484,16 @@ function setLoaded (text, join = null)
     loadedText = text;
     showShare();
 
-    /* Kept once it is somebody's: edited, or opened or made here. A
-       shipped piece only listened to is not, or it would put the last
-       session's piece out of reach before it could be chosen. */
-    if (textMode === 'piece' &&
-        (history().text !== null || $('piece').value.startsWith('#')))
-        keepSession(text);
-
     const h = history();
+
+    /* Kept once it is somebody's: edited, or opened or made here. A
+       shipped piece only listened to, or one from a link, is not, or it
+       would put the last session's piece out of reach before it could be
+       chosen. The same text loaded again is no edit. */
+    if (textMode === 'piece' && (h.text === null
+            ? $('piece').value.startsWith('#') && text !== linked?.text
+            : undoing || text !== h.text))
+        keepSession(text);
 
     if (h === null || undoing)
         return;
@@ -1770,10 +1772,6 @@ let sessionTimer = null;
    dragged is a change a tenth of a second -- and when the page goes. */
 function keepSession (text)
 {
-    /* Somebody else's piece, until it is changed. */
-    if (text === linked?.text)
-        return;
-
     sessionText = text;
     sessionName = $('piece').value === '#saved'
         ? lastSession?.name ?? ''
@@ -2746,10 +2744,12 @@ async function loadPiece ()
     {
         it = await quietly(async () =>
         {
+            /* Held here: choosing another piece meanwhile drops it. */
+            const link = linked;
             const text = $('gen').value;
-            const theirs = text === linked?.text;
+            const theirs = text === link?.text;
             const loaded = await synth.loadPiece(
-                text, theirs ? linked.seed : undefined);
+                text, theirs ? link.seed : undefined);
 
             /* MIDI in follows the piece the engine has now, not after the
                aiming: a key played while it is awaited goes to this
@@ -2772,7 +2772,7 @@ async function loadPiece ()
                                      : aimed, placedNames());
 
                 if (theirs)
-                    aiming.failed.push(...linked.unknown.splice(0));
+                    aiming.failed.push(...link.unknown.splice(0));
             }
 
             return loaded;

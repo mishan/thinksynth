@@ -184,6 +184,13 @@ for (const [what, string, want] of [
           'a link past the limit is refused, naming Save',
           `${short.length}; ${long}`);
 
+    /* Small as a link, and more than decode will inflate. */
+    const flat = await refusal(encode(
+        { ...good, text: 'a'.repeat(TEXT_MAX_BYTES) }));
+
+    check(/too long for a link; use Save/.test(flat),
+          'and so is one that would not open', flat);
+
     /* The prefix counts toward the limit. */
     const code = await encode({ ...good, text: 'a' });
     const padded = await refusal(encode({ ...good, text: 'a' },

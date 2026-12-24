@@ -34,6 +34,7 @@ export const TEXT_MAX_BYTES = 1000000;
 const FEED_BYTES = 1024;
 
 const BROKEN = 'This link is broken; it may have been cut short.';
+const TOO_LONG = 'This piece is too long for a link; use Save.';
 const TOO_OLD = 'This browser is too old to open a shared link.';
 
 export function canShare ()
@@ -54,8 +55,13 @@ export function canShare ()
    voices as { channel: name }, seed left out for a piece that pins one. */
 export async function encode (it, prefix = '')
 {
+    const json = new Blob([JSON.stringify(it)]);
+
+    if (json.size > TEXT_MAX_BYTES)
+        throw new Error(TOO_LONG);
+
     const packed = new Uint8Array(await new Response(
-        new Blob([JSON.stringify(it)]).stream()
+        json.stream()
             .pipeThrough(new CompressionStream('deflate-raw')))
         .arrayBuffer());
     let bytes = '';
@@ -67,7 +73,7 @@ export async function encode (it, prefix = '')
         .replaceAll('/', '_').replace(/=+$/, '');
 
     if (link.length > LINK_MAX_CHARS)
-        throw new Error('This piece is too long for a link; use Save.');
+        throw new Error(TOO_LONG);
 
     return link;
 }
