@@ -8463,8 +8463,10 @@ try
             await pg.click('#nodepicklist [data-plugin="osc::simple"]');
             await settle(pg);
         };
+        const shipped = async (name) =>
+            fs.readFileSync(path.join(top, 'gen', name), 'utf8');
         const read = (link) => decodeShare(link.slice(link.indexOf(AT) +
-                                                      AT.length));
+                                                      AT.length), shipped);
         const statusOf = (pg) => pg.textContent('#status');
         const genOf = (pg) => pg.evaluate(() => window.solo.genText());
         const pieceName = (pg) => pg.$eval(
@@ -8539,7 +8541,10 @@ try
             const again = await share(to);
             const label = mode === 'seq' ? null : await pieceName(to);
 
-            check(link?.startsWith(url.split('?')[0] + AT + '1.') &&
+            /* A shipped piece's link names it. */
+            check(link?.startsWith(url.split('?')[0] + AT +
+                                   (mode === 'seq' ? '1.' : '2.')) &&
+                  (mode === 'seq' || link.length < url.length + 120) &&
                   it.mode === mode && Number.isInteger(it.seed) &&
                   JSON.stringify(it.voices) === JSON.stringify(voices) &&
                   /from a link: press Start/.test(before) && same &&
@@ -8566,6 +8571,30 @@ try
             'instrument org { dsp "organ0.dsp"; };\n' +
             'chain a { stage s gen::eno_line { period = 0.1 s; ' +
             'hold = 0.05 s; }; sink { instrument = org; }; };\n' };
+
+        /* A shipped piece changed here: still a short link, naming it, and
+           the same text at the other end. */
+        {
+            const from = await visit(url);
+
+            await choose(from, '#mode', 'piece');
+            await choose(from, '#piece', 'ebb.gen');
+            await setText(from, (await genOf(from)).replace(
+                /\n/, '\n# changed here\n') + '# and here\n');
+
+            const link = await share(from);
+            const to = await visit(link);
+            const same = await genOf(to) === await genOf(from);
+            const again = await share(to);
+
+            check(link?.includes(AT + '2.') && link.length < url.length + 150 &&
+                  same && again === link,
+                  'a shipped piece changed here goes as its changes: ' +
+                  JSON.stringify({ length: link?.length, same,
+                                   alike: again === link }));
+            await from.context().close();
+            await to.context().close();
+        }
 
         /* The last session: kept until the piece is changed. */
         {
@@ -8884,7 +8913,13 @@ try
         for (const [what, data, said] of [
             ['not base64', '1.@@@', /broken/],
             ['cut short', whole.slice(0, -8), /broken/],
-            ['from a later version', '2.abcd', /newer thinksynth; reload/],
+            ['from a later version', '3.abcd', /newer thinksynth; reload/],
+            ['for a piece the site does not have', await encodeShare(
+                theirs, '', { name: 'nowhere.gen', text: theirs.text }),
+             /piece this site does not have/],
+            ['made from another version of a piece', await encodeShare(
+                theirs, '', { name: 'ebb.gen', text: theirs.text }),
+             /another version of ebb\.gen/],
         ])
         {
             const pg = await visit(url + AT + data, { start: false });
@@ -8999,7 +9034,7 @@ try
 
             const told = await statusOf(pg);
             const field = await pg.$eval('#sharelink', (f) =>
-                [f.hidden, f.value.includes('#share=1.'),
+                [f.hidden, f.value.includes('#share=2.'),
                  f.selectionEnd - f.selectionStart === f.value.length]);
 
             let state = 7;
@@ -9046,7 +9081,7 @@ try
             const copied = await share(pg);
             const sheet = await pg.evaluate(() => window.sheet ?? '');
 
-            check(sheet.includes('#share=1.') && copied === null &&
+            check(sheet.includes('#share=2.') && copied === null &&
                   await statusOf(pg) === was,
                   'on a phone Share opens the sheet, and dismissing it says ' +
                   'nothing');
@@ -9102,7 +9137,7 @@ try
         for (const [what, data] of [
             ['is opened', await encodeShare({
                 ...theirs, text: theirs.text.replace('Theirs', 'Second') })],
-            ['that will not open stays in the address', '2.abcd'],
+            ['that will not open stays in the address', '3.abcd'],
         ])
         {
             const pg = await visit(url);
@@ -9119,7 +9154,7 @@ try
             const name = await pieceName(pg);
             const left = new URL(pg.url()).hash;
 
-            check(data === '2.abcd'
+            check(data === '3.abcd'
                       ? name === 'Theirs (from a link)' && left === AT + data
                       : name === 'Second (from a link)' && left === '',
                   `a second link ${what}: ` +

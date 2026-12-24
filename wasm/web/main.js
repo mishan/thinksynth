@@ -571,8 +571,8 @@ const diff = new TapeDiff();
    Load. The engine's numbering, as everything held here is. */
 const aimed = new Map();
 
-/* The piece a link brought, until the visitor leaves it: its mode, text
-   and seed, the aiming that is not in `aimed' just now -- the link's or
+/* The piece a link brought, until the visitor leaves it: its mode, text,
+   seed and the shipped piece it was made from, the aiming that is not in `aimed' just now -- the link's or
    the visitor's own -- and what it named that the site has not. */
 let linked = null;
 
@@ -1866,6 +1866,44 @@ function showShare ()
     sharing = sharing.then(makeLink);
 }
 
+/* The shipped pieces' texts, fetched once each: what a short link is
+   made against and opened against. Null for one that will not fetch. */
+const shippedTexts = new Map();
+
+function shippedText (name)
+{
+    if (!genNames.includes(name))
+        return Promise.resolve(null);
+
+    if (!shippedTexts.has(name))
+        shippedTexts.set(name, fetch(`gen/${name}`)
+            .then((r) => (r.ok ? r.text() : null))
+            .catch(() => null)
+            .then((text) =>
+            {
+                if (text === null)
+                    shippedTexts.delete(name);
+
+                return text;
+            }));
+
+    return shippedTexts.get(name);
+}
+
+/* What the piece in the box was made from: the shipped piece chosen, or
+   the one a link's was. */
+async function shippedBase ()
+{
+    if (textMode !== 'piece')
+        return null;
+
+    const name = genNames.includes($('piece').value) ? $('piece').value
+        : linked?.mode === 'piece' ? linked.base?.name : undefined;
+    const text = name === undefined ? null : await shippedText(name);
+
+    return text === null ? null : { name, text };
+}
+
 /* Why the piece cannot be shared as it sounds, or "". */
 function unshared ()
 {
@@ -1919,7 +1957,8 @@ async function makeLink ()
         try
         {
             link = { url: await share.encode(
-                it, `${location.origin}${location.pathname}${LINK_HASH}`) };
+                it, `${location.origin}${location.pathname}${LINK_HASH}`,
+                await shippedBase()) };
         }
         catch (e)
         {
@@ -2002,7 +2041,7 @@ async function readLink (hash)
 
     try
     {
-        return await share.decode(hash.slice(LINK_HASH.length));
+        return await share.decode(hash.slice(LINK_HASH.length), shippedText);
     }
     catch (e)
     {
@@ -2049,7 +2088,7 @@ async function openLink (it, which, hash)
     const voices = Object.entries(it.voices).map(([c, name]) => [+c, name]);
 
     linked = {
-        mode: which, text: it.text, seed: it.seed,
+        mode: which, text: it.text, seed: it.seed, base: it.base ?? null,
         voices: new Map(voices.filter(([, name]) => names.has(name))),
         unknown: voices.filter(([, name]) => !names.has(name)).map(
             ([c, name]) => `channel ${c + 1}: no instrument called ` +
