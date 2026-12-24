@@ -27,8 +27,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 
-import { LINK_MAX_CHARS, TEXT_MAX_BYTES, canShare, decode, encode }
-    from './share.js';
+import { LINK_MAX_CHARS, TEXT_MAX_BYTES, applyLines, canShare, decode,
+         diffLines, encode, hashText } from './share.js';
 
 let failures = 0;
 
@@ -126,7 +126,7 @@ for (const [what, string, want] of [
     ['a seed that is a string', json({ ...good, seed: '1' }), /broken/],
     ['a negative seed', json({ ...good, seed: -1 }), /broken/],
     ['a seed past 32 bits', json({ ...good, seed: 0x100000000 }), /broken/],
-    ['a later version', '2.abcd', /newer thinksynth; reload/],
+    ['a later version', '3.abcd', /newer thinksynth; reload/],
     ['more than the cap once inflated',
      json({ ...good, text: 'a'.repeat(TEXT_MAX_BYTES) }), /too big/],
 ])
@@ -197,6 +197,118 @@ for (const [what, string, want] of [
         'x'.repeat(LINK_MAX_CHARS - code.length + 1)));
 
     check(/too long/.test(padded), 'and the address counts toward it', padded);
+}
+
+/* A shipped piece, and one changed from it: the piece named and the lines
+   changed, which opens as the same text. */
+{
+    const gen = new URL('../../gen/', import.meta.url);
+    const names = readdirSync(gen).filter((n) => n.endsWith('.gen'));
+    const shipped = async (name) =>
+        names.includes(name) ? readFileSync(new URL(name, gen), 'utf8') : null;
+    let state = 3;
+    const random = (n) =>
+        (state = (state * 1103515245 + 12345) % 2147483648) % n;
+    let longest = 0;
+    const bad = [];
+
+    for (const name of names)
+    {
+        const from = await shipped(name);
+        const lines = from.split('\n');
+
+        /* Unchanged, then two to six lines cut, put or changed. */
+        for (let round = 0; round < 6; round++)
+        {
+            const to = [...lines];
+
+            for (let k = round === 0 ? 0 : 2 + random(5); k > 0; k--)
+            {
+                const at = random(to.length + 1);
+                const what = random(3);
+
+                if (what === 0)
+                    to.splice(at, 1);
+                else
+                    to.splice(at, what === 1 ? 0 : 1, `# edit ${random(1000)}`);
+            }
+
+            const it = { mode: 'piece', text: to.join('\n'),
+                         voices: { 1: 'ladder.dsp' }, seed: 7 };
+            const link = await encode(it, '', { name, text: from });
+            const back = await decode(link, shipped).catch((e) => e.message);
+
+            if (round === 0)
+                longest = Math.max(longest, link.length);
+
+            if (!link.startsWith('2.') || back?.text !== it.text ||
+                back.base?.name !== name || back.seed !== 7)
+                bad.push(`${name} round ${round}: ${link.slice(0, 12)}`);
+        }
+    }
+
+    check(bad.length === 0 && longest < 100,
+          'a shipped piece, as it is or with a few lines changed, goes ' +
+          `into a short link and comes back (longest ${longest})`,
+          bad.slice(0, 5).join(', '));
+
+    /* The edits and the text they make, over random texts. */
+    let wrong = '';
+
+    for (let i = 0; i < 500 && wrong === ''; i++)
+    {
+        const text = () => Array.from({ length: random(12) },
+            () => ['a', 'b', '', 'c c', '\r'][random(5)]).join('\n');
+        const [a, b] = [text(), text()];
+
+        if (applyLines(a, diffLines(a, b)) !== b)
+            wrong = JSON.stringify([a, b]);
+    }
+
+    check(wrong === '', 'the changed lines make the text they came from',
+          wrong);
+
+    /* Rewritten past what its changes save: the whole text. */
+    const from = await shipped('ebb.gen');
+    const other = await shipped('airports.gen');
+    const rewritten = await encode({ ...good, text: other },
+                                   '', { name: 'ebb.gen', text: from });
+
+    check(rewritten.startsWith('1.'),
+          'a piece changed more than its lines save goes as the whole text');
+
+    const two = (it) => `2${packed(JSON.stringify(
+        { b: 'ebb', h: hashText(from), ...it })).slice(1)}`;
+    let asked = [];
+    const watched = async (name) =>
+    {
+        asked.push(name);
+        return shipped(name);
+    };
+
+    for (const [what, string, want] of [
+        ['a piece the site does not have', two({ b: 'nowhere' }),
+         /site does not have/],
+        ['a name that is a path', two({ b: '../ebb' }),
+         /site does not have/],
+        ['another version of the piece', two({ h: hashText(from + ' ') }),
+         /another version of ebb.gen/],
+        ['edits that are not a list', two({ e: {} }), /broken/],
+        ['edits out of order', two({ e: [[5, 1], [2, 1]] }), /broken/],
+        ['edits that overlap', two({ e: [[2, 3], [4, 1]] }), /broken/],
+        ['an edit past the end', two({ e: [[1e6, 1]] }), /broken/],
+        ['an edit that does nothing', two({ e: [[2, 0]] }), /broken/],
+        ['an edit putting a number', two({ e: [[2, 0, 3]] }), /broken/],
+        ['a negative cut', two({ e: [[2, -1, 'x']] }), /broken/],
+    ])
+    {
+        asked = [];
+
+        const got = await refusal(decode(string, watched));
+
+        check(want.test(got) && !asked.some((n) => n.includes('/')),
+              `refused: ${what}`, `${got}; asked for ${asked}`);
+    }
 }
 
 /* A browser without the stream. */
