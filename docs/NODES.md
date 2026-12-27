@@ -1598,7 +1598,7 @@ Speech (formant synthesizer, ARPAbet)
 | `freq` | in | The pitch of the voice |  |  | Hz |  |
 | `say` | in | What to say: phoneme codes ending in 0, as `ionode->say' carries them. None sings AA |  |  |  |  |
 | `trigger` | in | Above 0 the key is down and the vowel is held; at 0 the rest of the syllable is said |  | 0 to 2 |  |  |
-| `rate` | in | How fast the phonemes go by; 1 is a natural pace | 1 | 0.25 to 4 | ratio |  |
+| `rate` | in | How fast the phonemes go by; 1 is a natural pace, and below it stops keep their natural length | 1 | 0.25 to 4 | ratio |  |
 | `shift` | in | Every formant times this: 1 an adult male, 1.15 an adult female, under 0.8 a giant | 1 | 0.5 to 2 | ratio |  |
 | `buzz` | in | The source: 0 a glottal pulse, 1 a raw sawtooth |  | 0 to 1 |  |  |
 | `breath` | in | Aspiration under the voicing, for a whisper |  | 0 to 1 |  |  |
