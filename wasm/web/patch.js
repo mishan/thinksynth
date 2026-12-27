@@ -178,9 +178,13 @@ export async function place (synth, channel, name, keep = false)
     if (!await synth.load(text, channel, keep))
         throw new Error(`${name}: it did not parse`);
 
-    return { patch: '', dsp: name, generation: 0,
-             title: name.split('/').pop().replace(/\.dsp$/, '') };
+    return bare(name);
 }
+
+/* What `place' says of a graph with no patch over it. */
+export const bare = (name) => ({
+    patch: '', dsp: name, generation: 0,
+    title: name.split('/').pop().replace(/\.dsp$/, '') });
 
 /* And the graphs, fetched and kept the same way the patches are. */
 const graphs = new Map();

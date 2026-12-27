@@ -699,6 +699,11 @@ function ms (seconds)
    "Loaded ladder.dsp. Play." is what the screen already says. */
 function status (text, alert = false)
 {
+    /* What changed a borrowed sequence has something to say as well. */
+    if (!alert && borrowedAt !== null &&
+        performance.now() - borrowedAt < BORROWED_MS)
+        return;
+
     $('status').textContent = text;
     $('status').toggleAttribute('data-alert', alert);
 }
@@ -1509,10 +1514,16 @@ function setLoaded (text, join = null)
        shipped piece only listened to, or one from a link, is not, or it
        would put the last session's piece out of reach before it could be
        chosen. The same text loaded again is no edit. */
-    if (textMode === 'piece' && !linkOpening && (h.text === null
-            ? $('piece').value.startsWith('#') && text !== linked?.text
+    if (h !== null && !linkOpening && (h.text === null
+            ? textMode === 'piece' && $('piece').value.startsWith('#') &&
+              text !== linked?.text
             : undoing || text !== h.text))
-        keepSession(text);
+    {
+        if (textMode === 'seq' && borrowed)
+            sayBorrowed();
+        else
+            keepSession(textMode, text);
+    }
 
     if (h === null || undoing)
         return;
@@ -1588,11 +1599,13 @@ async function undo (back)
  *
  * While it plays, as an edit at the next window: what did not change goes
  * on playing where it is (thcGenDiff), so moving a stage or going back a
- * step is not a restart from the top. Stopped, as a load.
+ * step is not a restart from the top. Stopped, as a load, but for a track's
+ * instrument.
  */
 let editTie = 0;
 const editsWaiting = new Map();      /* tie -> { text, was, resolve } */
 let editing = Promise.resolve(true); /* the latest, for settled() */
+let following = Promise.resolve();   /* what an answered one set going */
 
 /* Every edit still waiting, given up: a load replaces the piece it was
    for, and the module drops what it had queued with it (tw_piece_load). */
@@ -1604,12 +1617,14 @@ function dropEdits ()
     editsWaiting.clear();
 }
 
-/* Resolves to whether the text went in. */
-async function applyText (text)
+/* Resolves to whether the text went in. `live' makes it an edit stopped as
+   well, which leaves what it does not change as it was set. */
+async function applyText (text, live = false)
 {
     $('gen').value = text;
 
-    if (lastTape?.running !== true || piece === null || loading > 0)
+    if ((lastTape?.running !== true && !live) || piece === null ||
+        loading > 0)
     {
         const was = loadedText;
 
@@ -1679,14 +1694,21 @@ async function edited (m)
         seeBelow();
     }
 
+    const were = piece;
+
     piece = m;
+    piece.text = loadedText;
     pickSerial++;
+    ownVoices(m);
     followRoutes();
 
-    /* A sink the edit added may name a channel nothing is on yet. */
-    const aiming = await patch.aim(
-        synth, m.sinks, mode() === 'seq'
-            ? new Map([...sequenceVoices(), ...aimed]) : aimed, placedNames());
+    /* A sink the edit added may name a channel nothing is on yet. In a
+       sequence, only what changed: its other tracks go on sounding. */
+    const chosen = aimedFor(m);
+    const had = placedNames();
+    const aiming = await aimPiece(m, had, (c) =>
+        mode() === 'seq' && had.has(c) && had.get(c) === chosen.get(c) &&
+        voiceBlock(were, c) === voiceBlock(m, c));
 
     placed = aiming.placed;
     aiming.failed.forEach(log);
@@ -1722,7 +1744,10 @@ function openPiece ()
 
 async function openFile (file)
 {
-    await openText(file.name, await file.text());
+    const text = await file.text();
+
+    await (text.startsWith(SEQ_MARK) ? putSequence(text)
+                                     : openText(file.name, text));
 }
 
 /* A text as the piece, named `label' in the piece menu until another is
@@ -1777,60 +1802,94 @@ function fromTheTop ()
 
 /* ---- the last session ----
  *
- * The piece's text, kept in the browser as it changes, so that a reload
- * or a closed tab does not lose it: offered back in the piece menu the
- * next time the page opens.
+ * The piece's text and the sequence's, kept in the browser as they change,
+ * so that a reload or a closed tab does not lose them. The next time the
+ * page opens the piece is offered back in the piece menu, and the sequence,
+ * which has no menu, is what its mode opens on.
  */
-const SESSION_KEY = 'thinksynth:piece';
+const SESSION_KEYS = { piece: 'thinksynth:piece',
+                       seq: 'thinksynth:sequence' };
 const SESSION_EVERY_MS = 1000;
 
-let sessionText = null;
-let sessionName = '';
+const sessions = new Map();     /* mode -> { name, text }, to be written */
 let sessionTimer = null;
+
+/* A sequence from a link is not kept over the visitor's own, which nothing
+   else holds; they are told once it is changed. */
+const BORROWED = 'Press Save to keep this sequence: your own is the one ' +
+                 'that opens next time.';
+const BORROWED_MS = 5000;
+let borrowed = false;
+let borrowedAt = null;
+
+function sayBorrowed ()
+{
+    if (borrowedAt !== null)
+        return;
+
+    status(BORROWED, true);
+    borrowedAt = performance.now();
+}
 
 /* Written a second after the last change rather than on each -- a pad
    dragged is a change a tenth of a second -- and when the page goes. */
-function keepSession (text)
+function keepSession (which, text)
 {
-    sessionText = text;
-    sessionName = $('piece').value === '#saved'
-        ? lastSession?.name ?? ''
+    const name = which === 'seq' ? ''
+        : $('piece').value === '#saved' ? lastSession?.name ?? ''
         : $('piece').selectedOptions[0]?.textContent ?? '';
-    sessionTimer ??= setTimeout(writeSession, SESSION_EVERY_MS);
+
+    sessions.set(which, { name, text });
+    sessionTimer ??= setTimeout(writeSessions, SESSION_EVERY_MS);
 }
 
-function writeSession ()
+function writeSessions ()
 {
     clearTimeout(sessionTimer);
     sessionTimer = null;
 
-    if (sessionText === null)
-        return;
-
-    try
-    {
-        localStorage.setItem(SESSION_KEY, JSON.stringify({
-            name: sessionName, text: sessionText }));
-    }
-    catch
-    {
-        /* Too big, or no storage: rather nothing offered next time than
-           an older piece offered as the last. */
+    for (const [which, session] of sessions)
         try
         {
-            localStorage.removeItem(SESSION_KEY);
+            localStorage.setItem(SESSION_KEYS[which],
+                                 JSON.stringify(session));
         }
         catch
         {
+            /* Too big, or no storage: rather nothing offered next time than
+               an older piece offered as the last. */
+            try
+            {
+                localStorage.removeItem(SESSION_KEYS[which]);
+            }
+            catch
+            {
+            }
         }
+
+    sessions.clear();
+}
+
+/* What the last visit left of `which', or null. */
+function readSession (which)
+{
+    try
+    {
+        const it = JSON.parse(localStorage.getItem(SESSION_KEYS[which]));
+
+        return typeof it?.text === 'string' && it.text !== '' ? it : null;
+    }
+    catch
+    {
+        return null;
     }
 }
 
-addEventListener('pagehide', writeSession);
+addEventListener('pagehide', writeSessions);
 addEventListener('visibilitychange', () =>
 {
     if (document.visibilityState === 'hidden')
-        writeSession();
+        writeSessions();
 });
 
 /* The last session's piece, read once at start: what is kept from here on
@@ -1839,16 +1898,9 @@ let lastSession = null;
 
 function offerLastSession ()
 {
-    try
-    {
-        lastSession = JSON.parse(localStorage.getItem(SESSION_KEY));
-    }
-    catch
-    {
-        lastSession = null;
-    }
+    lastSession = readSession('piece');
 
-    if (typeof lastSession?.text !== 'string' || lastSession.text === '')
+    if (lastSession === null)
         return;
 
     const o = new Option(`Last session: ${lastSession.name || 'a piece'}`,
@@ -1924,7 +1976,7 @@ function unshared ()
     /* A .dsp a menu put on a channel is the site's file, whatever was
        edited here (patch.js, place); a .patch's graph and an instrument
        of the piece's are the edited one. */
-    const edited = [...(piece.instruments ?? []),
+    const edited = [...(piece.instruments ?? []), ...(piece.voices ?? []),
                     ...(piece.sinks ?? []).map((c) => placed.get(c))
                         .filter((p) => p?.patch)]
         .map(({ dsp }) => dsp)
@@ -2109,6 +2161,8 @@ async function openLink (it, which, hash)
         await openText('A piece from a link', it.text);
     else
     {
+        borrowed ||= sessions.has('seq') || readSession('seq') !== null;
+        borrowedAt = null;
         forgetHistory();
         $('gen').value = it.text;
         await loadPiece();
@@ -2840,6 +2894,8 @@ async function loadPiece ()
             playedEdited.clear();
             markPlayed();
 
+            const had = placedNames();
+            const tuned = await voiceTunings();
             const loaded = await synth.loadPiece(
                 text, theirs ? link.seed : undefined);
 
@@ -2858,10 +2914,9 @@ async function loadPiece ()
 
             if (loaded.errors.length === 0)
             {
-                aiming = await patch.aim(
-                    synth, loaded.sinks,
-                    mode() === 'seq' ? new Map([...sequenceVoices(), ...aimed])
-                                     : aimed, placedNames());
+                ownVoices(loaded);
+                aiming = await aimPiece(loaded, had);
+                await retune(tuned, had, aiming.placed);
 
                 if (theirs)
                     aiming.failed.push(...link.unknown.splice(0));
@@ -2876,6 +2931,10 @@ async function loadPiece ()
     }
 
     piece = it.errors.length === 0 ? it : null;
+
+    if (piece !== null)
+        piece.text = loadedText;
+
     pickSerial++;
     followRoutes();
     placed = aiming.placed;
@@ -3072,11 +3131,10 @@ async function sessionEdit (edit, then)
  * the same loader every shipped piece loads through, and it can be saved
  * and opened in the Composer like any other.
  *
- * No `instrument' blocks, deliberately. A channel a piece fills is the
- * piece's, and the page will not offer to replace it; a channel a piece
- * merely names is aimed by the page, from the defaults at first and from
- * the menu on the track after that. That is what puts a menu on every
- * track here and none on a shipped piece's.
+ * Its `instrument' blocks are the person's here, though a channel any
+ * other piece fills is the piece's and the page will not offer to replace
+ * it. The menu on a track writes its instrument, so that Save, a reload
+ * and Undo have it (ownVoices).
  */
 const SEQ_STEPS = 16;
 /* Six: five degrees and the octave above them, which is a range to
@@ -3141,7 +3199,9 @@ function sequenceText ()
     {
         const { rows, cells: grid } = cells(voice);
 
-        return `chain track${n} {
+        return `instrument track${n} { dsp "${voice.dsp}"; };
+
+chain track${n} {
     input midi;
 
     stage seq gen::grid {
@@ -3154,7 +3214,7 @@ function sequenceText ()
         vel    = 96;
         listen = 0;
     };
-    sink { channel = ${n}; };
+    sink { instrument = track${n}; };
 };`;
     };
 
@@ -3184,21 +3244,208 @@ ${SEQ_VOICES.map((v, i) => track(v, i + 1)).join('\n\n')}
 }
 
 /* The sequence's own defaults, as channel -> the .dsp: what the aiming
-   uses on a track nobody has chosen for. */
+   uses on a track nobody has chosen for, in a text whose tracks name
+   channels. */
 function sequenceVoices ()
 {
     return new Map(SEQ_VOICES.map((v, i) => [i, v.dsp]));
 }
 
+/* A sequence's instruments made the person's to choose, in what a load or
+   an edit of it answered: taken out of `instruments', which are the
+   piece's, and their channels given to be aimed as ones a sink names. One
+   that is not a shipped graph the page can place stays the piece's. */
+function ownVoices (it)
+{
+    const mine = mode() !== 'seq' ? [] : it.instruments.filter(
+        (i) => !i.midi && dspNames.includes(i.dsp));
+
+    it.voices = mine;
+    it.instruments = it.instruments.filter((i) => !mine.includes(i));
+    it.sinks = [...new Set([...it.sinks, ...mine.map((i) => i.channel)])]
+        .sort((a, b) => a - b);
+}
+
+/* What the text of `it' says of the instrument on `channel', to the next
+   statement; undefined where the channel is not a track's instrument. */
+function voiceBlock (it, channel)
+{
+    const name = it?.voices?.find((v) => v.channel === channel)?.name;
+
+    return name && new RegExp(`^\\s*instrument\\s+${name}\\b[^]*?` +
+                              '(?=^\\s*(?:instrument|chain)\\b|(?![^]))',
+                              'm').exec(it.text ?? '')?.[0];
+}
+
+/* What goes on the channels of `it', as channel -> name. A sequence's
+   tracks play what its text says, or a patch chosen for that graph. */
+function aimedFor (it)
+{
+    if (mode() !== 'seq')
+        return aimed;
+
+    const all = new Map([...sequenceVoices(), ...aimed]);
+
+    for (const { channel, dsp } of it.voices)
+        if (graphOf(all.get(channel)) !== dsp)
+            all.set(channel, dsp);
+
+    return all;
+}
+
+/* The channels of `it' aimed (patch.js), but for the ones `stays' says are
+   as they should be, and a sequence's tracks that play their instrument as
+   the text has it, which the load has put there. */
+async function aimPiece (it, had, stays = () => false)
+{
+    const chosen = aimedFor(it);
+    const there = new Map([
+        ...it.voices.filter((v) => chosen.get(v.channel) === v.dsp)
+            .map((v) => [v.channel, patch.bare(v.dsp)]),
+        ...[...placed].filter(([c]) => stays(c))]);
+
+    /* A patch that was there is not what Save would write any more. */
+    for (const c of there.keys())
+        if (!stays(c))
+            synth.patchForget(c);
+
+    const aiming = await patch.aim(
+        synth, it.sinks.filter((c) => !there.has(c)), chosen, had);
+
+    return { ...aiming, placed: new Map([...there, ...aiming.placed]) };
+}
+
+/* The tunings the person has put on a sequence's tracks, which a load takes
+   off with the instruments it replaces, and put back where a track plays
+   what it did and what it plays names none of its own. */
+async function voiceTunings ()
+{
+    const all = new Map();
+
+    if (mode() === 'seq')
+        for (const channel of placed.keys())
+        {
+            const { tuning } = await synth.tuningOf(channel);
+
+            if (tuning.scale !== '')
+                all.set(channel, tuning);
+        }
+
+    return all;
+}
+
+async function retune (tunings, had, now)
+{
+    for (const [channel, { name, scale, keymap }] of tunings)
+    {
+        const on = now.get(channel);
+
+        if (on === undefined || had.get(channel) !== (on.patch || on.dsp) ||
+            (await synth.tuningOf(channel)).tuning.scale !== '')
+            continue;
+
+        /* As the files they came from: a value a line, and a scale's
+           description and count before them. */
+        const lines = (values) => values.trim().split(/\s+/);
+        const notes = lines(scale);
+
+        await synth.tune(channel, on.dsp, 1,
+                         ['', notes.length, ...notes, ''].join('\n'), name);
+
+        if (keymap !== '')
+            await synth.tune(channel, on.dsp, 2,
+                             [...lines(keymap), ''].join('\n'));
+    }
+}
+
+/* The graph a name from a menu plays: a .patch's, or itself. */
+const graphOf = (name) =>
+    patchInfo.find((p) => p.name === name)?.dsp ?? name;
+
+/* A track's instrument written into the sequence, if `name' is not already
+   on its graph. Resolves to whether it was; throws why it could not be. */
+async function writeVoice (channel, name)
+{
+    const voice = piece?.voices?.find((v) => v.channel === channel);
+    const dsp = graphOf(name);
+
+    if (voice === undefined || voice.dsp === dsp)
+        return false;
+
+    const was = $('gen').value;
+
+    if (loading > 0)
+        throw new Error('the piece is still loading');
+
+    if (was !== loadedText)
+        throw new Error('the text has changes that are not loaded');
+
+    const { text, why } = await synth.genSetInstrument(was, voice.name, dsp);
+
+    if (text === '')
+        throw new Error(why);
+
+    if ($('gen').value !== was || loading > 0 ||
+        !await applyText(text, true))
+        throw new Error('the piece changed meanwhile');
+
+    await following;
+    return true;
+}
+
+/* Another sequence in the box, and the one before it an Undo away. */
+async function putSequence (text)
+{
+    if (mode() !== 'seq')
+    {
+        $('mode').value = 'seq';
+        await pickMode();
+    }
+
+    if ($('gen').value !== loadedText)
+    {
+        status('The text has changes that are not loaded; load them first.',
+               true);
+        return;
+    }
+
+    /* What was chosen for the tracks of the one before, some of which a
+       load that failed has nothing placed for. */
+    for (const channel of [...placed.keys(), ...sequenceVoices().keys()])
+        aimed.delete(channel);
+
+    placed = new Map();
+
+    /* The visitor's own is kept in place of a link's from here on, and what
+       that writes over is an Undo away as well. */
+    if (borrowed)
+    {
+        writeSessions();
+
+        const own = readSession('seq')?.text;
+
+        if (own !== undefined)
+            history().record(own);
+
+        borrowed = false;
+        borrowedAt = null;
+    }
+
+    $('gen').value = text;
+    await loadPiece();
+    fromTheTop();
+}
+
 /* The mode, entered. The text is written once a session: coming back to
    it keeps whatever the box says, which is what somebody who went to look
-   at a patch and came back expects to find. */
+   at a patch and came back expects to find. The first time, it is the last
+   visit's sequence if there is one. */
 async function loadSequence ()
 {
     const other = holdText('seq');
 
     if (!$('gen').value.includes(SEQ_MARK))
-        $('gen').value = sequenceText();
+        $('gen').value = readSession('seq')?.text ?? sequenceText();
 
     await loadPiece();
 
@@ -3756,23 +4003,48 @@ function presets (channel)
     return patchInfo.filter((p) => p.dsp === here.dsp);
 }
 
-/* Somebody chose. It goes on the channel now, and it stays theirs for the
+/* Somebody chose. It goes on the channel now, and, but for a graph on a
+   sequence's track, which its text keeps, it stays theirs for the
    rest of the session: the next piece that names this channel gets this
    and not the default (patch.js, aim). */
-async function aimByHand (channel, name)
+let aimingByHand = Promise.resolve();
+
+/* One at a time: a second pick is made of what the first one left. */
+function aimByHand (channel, name)
+{
+    const asked = mode();
+
+    return aimingByHand = aimingByHand.catch(() => {}).then(
+        () => (mode() === asked ? aimNow(channel, name) : undefined));
+}
+
+async function aimNow (channel, name)
 {
     if (name === '')
         return;
 
     try
     {
-        const what = await quietly(
-            () => patch.place(synth, channel, name));
+        const asked = mode();
+        const wrote = await writeVoice(channel, name);
+
+        if (mode() !== asked)
+            return;
+
+        const what = wrote && name.endsWith('.dsp')
+            ? patch.bare(name)
+            : await quietly(() => patch.place(synth, channel, name));
 
         /* Remembered once it is actually on the channel. A choice that
            did not load is not a choice to repeat at every load of every
-           piece that names this channel for the rest of the session. */
-        aimed.set(channel, name);
+           piece that names this channel for the rest of the session. A
+           graph on a sequence's track is in its text instead. */
+        if (name.endsWith('.dsp') &&
+            piece?.voices?.some((v) => v.channel === channel))
+            aimed.delete(channel);
+        else
+            aimed.set(channel, name);
+
         placed.set(channel, what);
         markPlayed();
         showShare();
@@ -4147,7 +4419,10 @@ async function start ()
                                                  playing();
                                          },
                                          onParamEdits: paramsEdited,
-                                         onEdited: edited,
+                                         onEdited: (m) =>
+                                         {
+                                             following = edited(m);
+                                         },
                                          onChannels: (m) =>
                                          {
                                              ({ names: loaded,
@@ -4353,6 +4628,7 @@ async function start ()
     delete document.body.dataset.unstarted;
     $('load').disabled = false;
     $('loadpiece').disabled = false;
+    $('newsequence').disabled = false;
     $('openpiece').disabled = false;
     showUndo();
     $('exportmidi').disabled = false;
@@ -5110,9 +5386,10 @@ window.solo = {
     settled: async () =>
     {
         for (let was = null, drew = null, chose = null, ed = null, pd = null,
-                 sd = null, se = null, sh = null;
+                 sd = null, se = null, sh = null, ah = null;
              was !== quiet || drew !== drawn || chose !== picking ||
-             ed !== editing || pd !== paramsDrawn || sd !== sessionDrawn ||
+             ed !== editing || ah !== aimingByHand || pd !== paramsDrawn ||
+             sd !== sessionDrawn ||
              se !== sessionEditing || sh !== sharing; )
         {
             se = sessionEditing;
@@ -5121,6 +5398,7 @@ window.solo = {
             drew = drawn;
             chose = picking;
             ed = editing;
+            ah = aimingByHand;
             pd = paramsDrawn;
             sd = sessionDrawn;
             sh = sharing;
@@ -5130,6 +5408,8 @@ window.solo = {
             await picking;
             await quiet;
             await editing;
+            await following.catch(() => {});
+            await aimingByHand.catch(() => {});
             await drawn.catch(() => {});
             await paramsDrawn.catch(() => {});
             await new Promise((go) => requestAnimationFrame(go));
@@ -5255,6 +5535,7 @@ async function pickMode ()
     $('piecemode').hidden = !playsPiece();
     $('transport').hidden = playsPatch();
     $('document').hidden = playsPatch();
+    $('newsequence').hidden = which !== 'seq';
     showAbout();
 
     panesFor(which);
@@ -5661,6 +5942,10 @@ async function init ()
     $('patch').addEventListener('change', pickPatch);
 
     $('loadpiece').addEventListener('click', loadPiece);
+    $('newsequence').addEventListener('click', () =>
+    {
+        picking = putSequence(sequenceText()).catch(() => {});
+    });
     $('undo').addEventListener('click', () => undo(true));
     $('redo').addEventListener('click', () => undo(false));
     $('savepiece').addEventListener('click', savePiece);

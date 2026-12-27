@@ -143,7 +143,10 @@ when there is one.
 - **The piece's tuning is the piece's.** On a channel a piece filled, the
   control is disabled (the desktop greys out the tuning's name, the browser
   page says "set by the piece") and you change it in the `.gen`. A sequence's
-  instruments are the person's, so their channels can be tuned.
+  instruments are the person's, so their channels can be tuned. On the
+  browser page a track's menu writes its instrument into the sequence's text,
+  so Save, a reload and Undo carry it; a `.patch` chosen for it, a tuning and
+  moved controls are not in the text yet.
 - **A tuning stays with its patch.** Reloading the same patch keeps the
   tuning: Revert, Load of the patch in view, the graph editor writing it, grow
   keeping a candidate. So does a sequence rebuilt over the same `.dsp`, for

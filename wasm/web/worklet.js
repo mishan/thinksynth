@@ -738,6 +738,12 @@ class ThinkProcessor extends AudioWorkletProcessor
             return;
         }
 
+        if (m.type === 'patchforget')
+        {
+            this.M._tw_patch_forget(m.channel);
+            return;
+        }
+
         if (m.type === 'patchsaved')
         {
             this.M.ccall('tw_patch_saved', 'number', ['number', 'string'],
