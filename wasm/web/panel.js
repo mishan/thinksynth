@@ -173,6 +173,11 @@ export function numberIn (text)
     return Number.isFinite(v) ? v : null;
 }
 
+/* A spelling as it is shown: 0.35 for 0.3500. What is sent keeps every
+   place. */
+export const brief = (text) =>
+    text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+
 /* What a row will accept, spelled: held inside its travel and rounded to its
  * resolution, or null for a text that is not a number at all.
  *
@@ -270,7 +275,7 @@ function makeSlider (row, emit, bound)
     shown.className = 'value';
     limit(shown, row);
     shown.step = row.step > 0 ? row.step : 'any';
-    shown.value = spell(row.value, row.decimals);
+    shown.value = brief(spell(row.value, row.decimals));
     shown.disabled = !row.editable;
     shown.style.width = `${row.valueChars + 2}ch`;
 
@@ -280,7 +285,7 @@ function makeSlider (row, emit, bound)
        value anybody meant. */
     input.addEventListener('input', () =>
     {
-        shown.value = spell(input.value, row.decimals);
+        shown.value = brief(spell(input.value, row.decimals));
         emit(spell(input.value, row.decimals));
     });
 
@@ -296,12 +301,12 @@ function makeSlider (row, emit, bound)
            saying it, since what is on the panel is what the module has. */
         if (taken === null)
         {
-            shown.value = spell(input.value, row.decimals);
+            shown.value = brief(spell(input.value, row.decimals));
             return;
         }
 
         widen(input, row, Number(taken));
-        shown.value = taken;
+        shown.value = brief(taken);
         input.value = taken;
 
         emit(taken);
@@ -322,7 +327,7 @@ function makeSlider (row, emit, bound)
 
         widen(input, row, value);
         input.value = value;
-        shown.value = spell(value, row.decimals);
+        shown.value = brief(spell(value, row.decimals));
     });
 
     return box;
@@ -336,7 +341,7 @@ function makeNumber (row, emit, bound)
     input.className = 'value';
     limit(input, row);
     input.step = row.step > 0 ? row.step : 'any';
-    input.value = spell(row.value, row.decimals);
+    input.value = brief(spell(row.value, row.decimals));
     input.disabled = !row.editable;
     input.style.width = `${row.valueChars + 2}ch`;
 
@@ -346,11 +351,11 @@ function makeNumber (row, emit, bound)
 
         if (taken === null)
         {
-            input.value = spell(row.value, row.decimals);
+            input.value = brief(spell(row.value, row.decimals));
             return;
         }
 
-        input.value = taken;
+        input.value = brief(taken);
 
         emit(taken);
     });
@@ -358,7 +363,7 @@ function makeNumber (row, emit, bound)
     bound.set(row.id, (value) =>
     {
         if (!held(input))
-            input.value = spell(value, row.decimals);
+            input.value = brief(spell(value, row.decimals));
     });
 
     return input;
@@ -445,14 +450,14 @@ function makeReadonly (row, emit, bound)
     const words = row.text !== spell(row.value, row.decimals);
 
     span.className = 'paramwhat';
-    span.textContent = row.text;
+    span.textContent = words ? row.text : brief(row.text);
 
     bound.set(row.id, (value, text) =>
     {
         if (text !== undefined)
             span.textContent = text;
         else if (!words)
-            span.textContent = spell(value, row.decimals);
+            span.textContent = brief(spell(value, row.decimals));
     });
 
     return span;

@@ -9,13 +9,13 @@ still differ, it says whether that is on purpose or not done yet.
 
 ## 1. Modes
 
-| Desktop | Browser ("Play") | What drives the channels |
+| Desktop | Browser ("Mode") | What drives the channels |
 |---|---|---|
-| Patch | a patch | the keys, on one patch |
-| | a patch, growing | the keys, on a patch the grower is changing |
-| Sequence | a sequence | tracks the person draws |
-| Piece | a piece | a `.gen` piece |
-| | a band | a piece, shown as its players |
+| Patch | Patch | the keys, on one patch |
+| | Grow | the keys, on a patch the grower is changing |
+| Sequence | Sequence | tracks the person draws |
+| Piece | Piece | a `.gen` piece |
+| | Band | a piece, shown as its players |
 
 Growing and the band exist only on the browser page, on purpose for now. Both
 front ends save a layout for each mode and put it back when you return to that
@@ -70,10 +70,9 @@ Default layouts are data: `PATCH_LAYOUT`, `SEQ_LAYOUT` and `PIECE_LAYOUT` in
 `wasm/web/main.js`. The sequence layouts are the same tree, except that the
 browser page puts the piece source as a tab behind Channels. The patch layouts
 differ: the browser page has no Channels there, and adds the patch source and
-Debug. So do the piece layouts: the desktop opens on the canvas with Piece
-settings and Selection beside it and Keys behind the roll, the browser page on
-the sequencer with a column of the piece's knobs, Channels, the piece source
-and Keys.
+Debug. So do the piece layouts, though both open on the canvas: the desktop has
+Piece settings and Selection beside it and Keys behind the roll, the browser
+page a column of the piece's knobs, Channels, the piece source and Keys.
 
 ## 3. The current channel
 

@@ -248,11 +248,9 @@ const BAND_LAYOUT = {
 const PIECE_LAYOUT = {
     dir: 'row', size: [0.6, 0.4], kids: [
         { dir: 'col', size: [0.62, 0.38], kids: [
-            /* The sequencer in front of the piece's picture, and the two
-               a tab apart: what somebody opens a piece to do is play
-               with it, and the canvas is what they look at once they
-               want to know how it is put together. */
-            { tabs: ['seqview', 'composerview', 'sessionview'] },
+            /* The piece's picture in front: every piece has one, and
+               most have no tracks for the sequencer to show. */
+            { tabs: ['composerview', 'seqview', 'sessionview'] },
             { tabs: ['roll'] }] },
         { dir: 'col', size: [0.26, 0.24, 0.26, 0.24], kids: [
             { tabs: ['knobs'] },
@@ -703,6 +701,16 @@ function status (text, alert = false)
 {
     $('status').textContent = text;
     $('status').toggleAttribute('data-alert', alert);
+}
+
+/* "Press Play." taken off the status line once it is playing. */
+function playing ()
+{
+    const line = $('status');
+    const said = line.textContent.replace(/ Press Play\.$/, '');
+
+    if (said !== line.textContent)
+        line.textContent = said;
 }
 
 /* What a finger does to a control, in what the page says. */
@@ -3199,7 +3207,7 @@ async function loadSequence ()
 
     /* What the load had to say for itself stays up. */
     if (piece !== null && !$('status').hasAttribute('data-alert'))
-        status(`${TAP} cells to draw a pattern, then press Play.`);
+        status(`${TAP} cells to draw a pattern. Press Play.`);
 }
 
 /* The .gen box is one box and two modes write in it: the sequence and the
@@ -3523,7 +3531,7 @@ function showChannels ({ tracks = true } = {})
             const own = document.createElement('span');
 
             own.className = 'own';
-            own.textContent = `${holding[channel] || inst.name}, the piece's`;
+            own.textContent = holding[channel] || inst.name;
             line.append(own);
 
             if (inst.midi)
@@ -3858,7 +3866,7 @@ function showPresets ()
 
     /* The graph's own values, which is where a channel starts before any
        patch is over it and what there has to be a way back to. */
-    sel.add(new Option('as the graph says', '', bare, bare));
+    sel.add(new Option('Default', '', bare, bare));
 
     for (const p of mine)
     {
@@ -4134,6 +4142,9 @@ async function start ()
                                              band.heard(m.events, m.now);
                                              $('play').classList.toggle(
                                                  'lead', !m.running);
+
+                                             if (m.running)
+                                                 playing();
                                          },
                                          onParamEdits: paramsEdited,
                                          onEdited: edited,

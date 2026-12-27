@@ -868,6 +868,8 @@ try
         return gaps[Math.floor(gaps.length / 2)];
     };
 
+    const asked = await page.textContent('#status');
+
     await page.click('#play');
 
     const fast = await beat();
@@ -875,6 +877,11 @@ try
     check(Math.abs(fast - 60 / 112) < 0.02,
           `and a beat is that long: ${fast.toFixed(3)}s, 60/112 is ` +
           `${(60 / 112).toFixed(3)}`);
+    check(asked.endsWith(' Press Play.') &&
+          await page.textContent('#status') ===
+              asked.replace(' Press Play.', ''),
+          'and the status line stops asking for Play once it plays: ' +
+          `"${asked}", then "${await page.textContent('#status')}"`);
 
     await page.click('#stop');
     await page.click('#rewind');
@@ -4026,7 +4033,7 @@ try
         await page.click('#stop');
         await settled();
 
-        check(before === 'voice, the piece\'s' && swapped,
+        check(before === 'voice' && swapped,
               'a swap while the piece plays is named on its channel\'s row: ' +
               `${before}, then ${await own()}`);
         check(graphBefore === 'amb01.dsp' && graphAfter === 'organ0.dsp' &&

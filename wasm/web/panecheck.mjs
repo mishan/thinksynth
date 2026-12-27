@@ -323,23 +323,27 @@ try
 
     await page.selectOption('#mode', 'piece');
 
-    /* Piece mode opens on the sequencer, with the piece's picture the
-       tab behind it, so it is the tracks that start asking for frames --
+    /* Piece mode opens on the piece's picture, with the sequencer the tab
+       behind it, so it is the picture that starts asking for frames --
        and the two of them share a leaf, which is the whole point: one
        picture is drawn and not two. */
-    await page.waitForFunction(() => window.solo.drawing().seq,
-                               null, { timeout: 60000 });
-
-    check(!await page.evaluate(() => window.solo.drawing().composer),
-          'the tracks ask for frames when their pane is in front, and the ' +
-          'picture behind them does not');
-
-    await page.click('#panetab-composerview');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
     check(!await page.evaluate(() => window.solo.drawing().seq),
-          'and raising the picture turns the tracks off');
+          'the piece\'s picture asks for frames when its pane is in front, ' +
+          'and the tracks behind it do not');
+
+    await page.click('#panetab-seqview');
+    await page.waitForFunction(() => window.solo.drawing().seq,
+                               null, { timeout: 60000 });
+
+    check(!await page.evaluate(() => window.solo.drawing().composer),
+          'and raising the tracks turns the picture off');
+
+    await page.click('#panetab-composerview');
+    await page.waitForFunction(() => window.solo.drawing().composer,
+                               null, { timeout: 60000 });
 
     /* ---- two canvases, one leaf ---- */
 
@@ -897,6 +901,20 @@ try
           JSON.stringify(['paramview+nodeview', 'keyboard']),
           'and Reset layout, in the menu, puts the mode\'s own layout ' +
           `back: ${Object.keys(reset).join(', ')}`);
+
+    /* A phone narrower than the graph's own minimum. */
+    await phone.setViewportSize({ width: 360, height: 780 });
+    await phone.waitForTimeout(200);
+
+    const across = await phone.evaluate(() =>
+        [...document.querySelectorAll('.paneleaf')].map((leaf) =>
+            Math.round(leaf.getBoundingClientRect().right)));
+
+    check(across.length === 2 && across.every((right) => right <= 360),
+          `every pane ends on a 360 pixel screen: ${across.join(', ')}`);
+
+    await phone.setViewportSize({ width: 412, height: 915 });
+    await phone.waitForTimeout(200);
 
     /* And the panes put away are in the menu, not a row over the
        layout: one tap brings one back and closes the menu over it. */

@@ -291,7 +291,7 @@ const edit = (row, text, b = INSTRUMENT) =>
  * page -- and a slider put back where it started would then read as an edit,
  * for ever, since the comparison it loses is the catching-up guard. */
 {
-    const { spell, numberIn, hold } =
+    const { spell, brief, numberIn, hold } =
         await import(pathToFileURL(path.join(here, 'panel.js')));
 
     const table = JSON.parse(
@@ -348,6 +348,12 @@ const edit = (row, text, b = INSTRUMENT) =>
           'and one that is not bounded is only rounded',
           [hold(free, '12'), hold(free, '-3'), hold(free, '0.3333'),
            hold(free, 'x')].join(' '));
+
+    const shown = ['0.3500', '30.0', '100', '1200.50', '0.0000', '-2.10']
+        .map(brief).join(' ');
+
+    check(shown === '0.35 30 100 1200.5 0 -2.1',
+          'a value is shown without the zeros its spelling ends in', shown);
 }
 
 /* ---- a piece's knobs --------------------------------------------------- */

@@ -65,7 +65,7 @@ Getting started
 
 **In a browser:** open <https://thinksynth.org/>, press
 **Start**, and play the keys on screen or the computer keyboard (`Z` to `/`
-and `Q` to `P`). Switch **Play** to *a piece*, pick one, **Load** and
+and `Q` to `P`). Switch **Mode** to *Piece*, pick one, **Load** and
 **Play**.
 
 **On the desktop**, build it. On Debian or Ubuntu:
