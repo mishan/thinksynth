@@ -76,7 +76,7 @@
 #include "libthink/thTuning.h"
 #include "GenCatalog.h"
 
-#include "../plugins/composer/english.h"
+#include "../plugins/composer/words.h"
 
 static int failures = 0;
 
@@ -10049,10 +10049,41 @@ checkSay (const std::map<std::string, thcPlugin *> &plugins, thSynth *synth)
             fail(std::string("say: the rules spell ") + w[0] + " as " +
                  englishToPhonemes(w[0]) + ", not " + w[1]);
 
+    /* What a stage that times its own syllables reads: ' for a stressed one,
+       ~ for a function word's, and | where a word ends. */
+    static const char *const read[][2] = {
+        { "computer", "K.AH.M 'P.Y.UW T.ER|" },
+        { "the canoe", "~'DH.AH| K.AH 'N.UW|" },
+        { "It's of", "~'IH.T.S| ~'AH.V|" },
+        { "stop, two", "'S.T.AA.P| '_| 'T.UW|" },
+        { "[R OW - B AA0 T] [k ae1 t]", "'R.OW B.AA.T| 'K.AE.T|" },
+        { "la ~ ~ so", "'L.AH 'AH 'AH| 'S.OW|" },
+        { "la, ~", "'L.AH| '_| 'AH|" },
+        { "robot", "'R.OW 'B.AA.T|" },
+    };
+
+    for (const auto &w : read)
+    {
+        std::vector<Syllable> syllables;
+        std::string got;
+
+        readWords(w[0], syllables);
+        for (const Syllable &s : syllables)
+        {
+            char name[64];
+
+            thPhonemeSpell(s.codes.data(), (int)s.codes.size(), name, sizeof(name));
+            got += std::string(got.empty() ? "" : " ") + (s.function ? "~" : "") +
+                   (s.stressed ? "'" : "") + name + (s.ends ? "|" : "");
+        }
+        if (got != w[1])
+            fail(std::string("say: ") + w[0] + " reads as " + got + ", not " + w[1]);
+    }
+
     /* Words the rules get wrong: an irregular vowel, a silent T. */
     static const char *const listed[][2] = {
-        { "says", "S EH Z" },       { "listen", "L IH S AH N" },
-        { "listening", "L IH S AH N IH NG" },
+        { "says", "S EH Z" },       { "listen", "L IH1 S AH0 N" },
+        { "listening", "L IH1 S AH0 N IH0 NG" },
     };
 
     for (const auto &w : listed)
