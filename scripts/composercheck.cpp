@@ -53,8 +53,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 
 #include <gtkmm.h>
@@ -108,6 +110,7 @@ public:
         box->append(rollView());
         box->append(settingsView());
         box->append(selectionView());
+        box->append(sessionView());
 
         host_ = new Gtk::Window;
         host_->set_default_size(1060, 640);
@@ -138,6 +141,21 @@ public:
 
     Gtk::Window *host_;
 
+    /* What an edit's warning asked, and the answer it gets. */
+    std::string editAsked_;
+    bool editAnswer_ = false;
+    sigc::slot<void ()> editHeld_;
+
+    void askEdit (const std::string &what, sigc::slot<void ()> edit) override
+    {
+        editAsked_ = what;
+
+        editHeld_ = edit;
+
+        if (editAnswer_)
+            edit();
+    }
+
     /* How many times the Selection pane has been asked for. */
     int selectionShown_ = 0;
 
@@ -146,6 +164,7 @@ public:
     using Composer::doc_;
     using Composer::paramPop_;
     using Composer::structuralReload;
+    using Composer::scheduleReload;
     using Composer::workPath_;
     using Composer::status_;
     using Composer::acts_;
@@ -3060,6 +3079,492 @@ runDocuments (const std::string &pluginPath)
     return failures;
 }
 
+/* The session: the piece's sections as a grid, driven through its cells,
+ * its keys and its form. What each act writes is read back from the file,
+ * and a refused one leaves it as it was.
+ */
+static const char *const SESSION_CHAINS =
+    "instrument a { dsp \"organ0.dsp\"; };\n"
+    "chain lead {\n"
+    "    input midi;\n"
+    "    stage seq gen::grid { notes = \"C3 E3\"; period = 1 beats; "
+    "steps = 8; rows = 1; cells = \"........\"; listen = 1; };\n"
+    "    sink { instrument = a; };\n"
+    "};\n"
+    "chain hand {\n"
+    "    stage src gen::euclid { steps = 4; fills = 1; rotate = 0; "
+    "notes = \"C2\"; period = 1 beats; hold = 0.2 beats; vel = 100; };\n"
+    "    sink { knob = @act; };\n"
+    "};\n";
+
+static int
+runSession (const std::string &pluginPath)
+{
+    const std::string head = "name \"s\";\ntempo 120;\n@act = 1;\n";
+    const std::string form =
+        "section intro 2 bars { lead = 0.75; };\n"
+        "section verse 2 bars { @act = 2; };\n"
+        "section out 1 bars { };\n";
+    const std::string tmp = stagePiece(head + form + SESSION_CHAINS);
+
+    if (tmp.empty())
+    {
+        fail("could not make a scratch piece");
+        return failures;
+    }
+
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    TestComposer *win = new TestComposer(&synth);
+    SessionView &view = win->sessionView();
+    std::vector<int> picked;
+
+    win->signal_channel_picked().connect(
+        [&picked] (int c) { picked.push_back(c); });
+    win->setSessionShown(true);
+    win->set_visible(true);
+    pump(10);
+
+    auto text = [win] { return readAll(win->workPath_); };
+    auto has = [&text] (const char *what)
+    { return text().find(what) != std::string::npos; };
+
+    /* The sections in order, as the grid shows them. */
+    auto names = [&view]
+    {
+        std::string out;
+
+        for (int c = 1; c <= view.columns(); c++)
+        {
+            const std::string said = view.spoken(0, c);
+
+            out += (c > 1 ? " " : "") + said.substr(0, said.find(','));
+        }
+
+        return out;
+    };
+
+    /* The grid's sections the scheduler's, and one Tab stop. */
+    auto sound = [win, &view, &names]
+    {
+        std::string live;
+        int stops = 0;
+
+        for (const thcSection &s : win->sched_->sections())
+            live += (live.empty() ? "" : " ") + s.name;
+
+        for (int r = 0; r <= view.rows(); r++)
+            for (int c = 0; c <= view.columns(); c++)
+                if (view.cell(r, c) != NULL && view.cell(r, c)->get_focusable())
+                    stops++;
+
+        if (live != names() || stops != 1)
+            printf("      grid \"%s\", playing \"%s\", %d Tab stops\n",
+                   names().c_str(), live.c_str(), stops);
+
+        return live == names() && stops == 1;
+    };
+    auto button = [&view] (const char *label) -> Gtk::Button *
+    {
+        std::vector<Gtk::Button *> all;
+
+        collect(static_cast<Gtk::Widget *>(&view), all);
+
+        for (Gtk::Button *b : all)
+            if (b->get_label() == label)
+                return b;
+
+        return NULL;
+    };
+    auto click = [&button] (const char *label)
+    {
+        Gtk::Button *b = button(label);
+
+        if (b == NULL || !b->is_sensitive())
+        {
+            printf("      no button %s to press\n", label);
+            return;
+        }
+
+        g_signal_emit_by_name(b->gobj(), "clicked");
+        pump(6);
+    };
+    std::vector<Gtk::Entry *> fields;
+
+    collect(static_cast<Gtk::Widget *>(&view), fields);
+
+    auto enter = [] (Gtk::Entry *e, const char *what)
+    {
+        e->set_text(what);
+        g_signal_emit_by_name(e->gobj(), "activate");
+        pump(6);
+    };
+    auto key = [&view] (guint k, Gdk::ModifierType m = Gdk::ModifierType())
+    {
+        const bool took = view.key(k, m);
+
+        pump(3);
+        return took;
+    };
+    /* The composer's own draw timer, gone round. */
+    auto drawn = []
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            g_usleep(10000);
+            pump(1);
+        }
+    };
+
+    /* A value typed in the cell the keyboard is on. */
+    auto type = [&] (const char *what)
+    {
+        key(GDK_KEY_Return);
+
+        std::vector<Gtk::Entry *> now;
+
+        collect(static_cast<Gtk::Widget *>(&view), now);
+
+        for (Gtk::Entry *e : now)
+            if (std::find(fields.begin(), fields.end(), e) == fields.end())
+            {
+                if (what != NULL)
+                    e->set_text(what);
+
+                g_signal_emit_by_name(e->gobj(), "activate");
+                pump(6);
+                return;
+            }
+
+        printf("      no entry to type %s into\n", what);
+    };
+
+    check(view.rows() == 3 && view.columns() == 3 && sound() &&
+          view.spoken(1, 1) == "lead in intro: 0.75" &&
+          view.spoken(1, 2) == "lead in verse: 1, not written" &&
+          view.spoken(3, 1) == "@act in intro: not set" &&
+          view.spoken(3, 2) == "@act in verse: 2",
+          "the session has a column per section and a row per chain and "
+          "knob, each cell saying what is written there");
+
+    /* Levels and values, with the piece playing on. */
+    win->sched_->start();
+    win->sched_->stepTransport(0.5);
+
+    const double before = win->sched_->now();
+
+    view.press(1, 1, false);
+    pump(6);
+    check(has("lead = 0;") && win->sched_->sectionLevelOf(0, "lead") == 0 &&
+          view.spoken(1, 1) == "lead in intro: 0, off" && win->dirty_,
+          "a click turns a chain off in a section, in the file and live, "
+          "and the piece has something to save");
+    view.press(1, 1, false);
+    pump(6);
+    check(has("lead = 0.75;") && win->sched_->sectionLevelOf(0, "lead") == 0.75,
+          "...and the next puts back the level it had");
+    type("1.2");
+    check(has("lead = 1.2;") && win->sched_->sectionLevelOf(0, "lead") == 1.2 &&
+          view.cell(1, 1)->is_focus(),
+          "Enter types a level, which may pass 1, and the keyboard stays");
+
+    {
+        const std::string was = text();
+
+        type("loud");
+        check(text() == was && view.said() == "loud is not a number",
+              "what is not a number is refused, and says so");
+        type("-1");
+        check(text() == was && view.said() == "a level is 0 or more",
+              "...and so is a level below 0");
+        key(GDK_KEY_Return);
+        key(GDK_KEY_Escape);
+        check(text() == was && view.cell(1, 1)->get_visible() && sound(),
+              "Escape leaves the cell as it was");
+        key(GDK_KEY_Return);
+        button("_Add")->grab_focus();
+        pump(6);
+        check(text() == was && view.cell(1, 1)->get_visible() &&
+              button("_Add")->is_focus() && sound(),
+              "...and so does going elsewhere, which keeps the focus");
+        view.press(1, 0, false);
+        key(GDK_KEY_Right);
+        key(GDK_KEY_Return);
+        view.press(3, 1, false);
+        pump(6);
+        check(view.cell(1, 1)->get_visible() &&
+              !view.cell(3, 1)->get_visible(),
+              "a click on a knob's cell while typing in another types there");
+        key(GDK_KEY_Escape);
+        check(text() == was && view.cell(3, 1)->is_focus() && sound(),
+              "...and leaves both as they were");
+        picked.clear();
+    }
+
+    key(GDK_KEY_End, Gdk::ModifierType::CONTROL_MASK);
+    key(GDK_KEY_Left);
+    check(view.cell(3, 2)->is_focus() && sound(),
+          "the arrows, Home and End move the keyboard in the grid");
+    type("-3");
+    check(has("@act = -3;") && win->sched_->sections()[1].knobs.size() == 1 &&
+          win->sched_->sections()[1].knobs[0].second == -3,
+          "a knob's value is typed, in the file and live");
+    type("0.12345");
+    win->dirty_ = false;
+    {
+        const std::string was = text();
+
+        type(NULL);
+        check(has("@act = 0.12345;") && text() == was && !win->dirty_,
+              "Enter on a value not typed over keeps every digit, and is no "
+              "edit");
+    }
+    win->dirty_ = true;
+    view.press(3, 1, false);
+    type("0.5");
+    win->sched_->stepTransport(0.01);
+    check((*win->sched_->knob("act"))[0] == 0.5f,
+          "a knob's value in the section playing is heard at once");
+    view.press(3, 1, false);
+    key(GDK_KEY_Escape);
+    key(GDK_KEY_Delete);
+    key(GDK_KEY_Right);
+    key(GDK_KEY_Delete);
+    check(!has("@act = 0.12345;") && win->sched_->sections()[1].knobs.empty() &&
+          view.spoken(3, 2) == "@act in verse: not set",
+          "...and Delete takes it out of the section");
+    check(win->sched_->running() && win->sched_->now() >= before,
+          "none of which stopped or rewound the piece");
+
+    /* Cues. */
+    view.press(0, 3, false);
+    check(win->sched_->cuedSection() == 2 &&
+          view.said() == "out cued for the end of this section",
+          "a heading cues its section for the end of the one playing");
+    view.press(0, 2, true);
+    check(win->sched_->cuedSection() == 1 &&
+          view.said() == "verse cued for the next bar",
+          "...and with Shift for the next bar, in place of the last cue");
+    drawn();
+    check(view.spoken(0, 2).find(", cued") != std::string::npos,
+          "...and is marked");
+    win->sched_->stepTransport(2);
+    drawn();
+    check(win->sched_->sectionAt(win->sched_->now()) == 1 &&
+          view.said() == "verse starts" &&
+          view.spoken(0, 2) == "verse, 2 bars, playing",
+          "a cued section is said as it starts");
+    win->sched_->halt();
+    view.press(0, 3, false);
+    check(win->sched_->sectionAt(win->sched_->now()) == 2 &&
+          win->sched_->cuedSection() == -1,
+          "stopped, a heading goes to its section");
+
+    /* A row's name. */
+    view.press(1, 0, false);
+
+    const int lead = win->sched_->instruments().at(0).channel;
+
+    view.press(2, 0, false);
+    check(picked == std::vector<int>({ lead }) &&
+          view.said() == "hand plays no channel",
+          "a chain's name picks its channel, and one with none says so");
+    view.setCurrentChannel(lead);
+    check(view.cell(1, 0)->get_text() == "\xe2\x96\xb8 lead" &&
+          view.cell(2, 0)->get_text() == "hand",
+          "the chain on the current channel is marked");
+
+    /* The form, each made to the section the keyboard is in, which it
+       stays with. Every one rewinds. */
+    view.press(1, 2, false);
+
+    struct Act
+    {
+        const char *what;
+        std::function<void ()> act;
+        const char *names, *chosen, *line;
+    };
+    std::vector<Gtk::CheckButton *> holds;
+    std::vector<Gtk::DropDown *> ends;
+
+    collect(static_cast<Gtk::Widget *>(&view), holds);
+    collect(static_cast<Gtk::Widget *>(&view), ends);
+
+    const Act acts[] = {
+        { "Add", [&] { click("_Add"); }, "intro verse part out", "part",
+          "section part 1 bars" },
+        { "a new name", [&] { enter(fields[0], "bridge"); },
+          "intro verse bridge out", "bridge", "section bridge 1 bars" },
+        { "a new length", [&] { enter(fields[1], "8 beats"); },
+          "intro verse bridge out", "bridge", "section bridge 8 beats" },
+        { "Hold", [&] { holds.at(0)->set_active(true); pump(6); },
+          "intro verse bridge out", "bridge", "section bridge 8 beats hold" },
+        { "Duplicate", [&] { click("_Duplicate"); },
+          "intro verse bridge bridge2 out", "bridge2",
+          "section bridge2 8 beats hold" },
+        { "Earlier", [&] { click("_Earlier"); },
+          "intro verse bridge2 bridge out", "bridge2", "section bridge2" },
+        { "Later", [&] { click("_Later"); },
+          "intro verse bridge bridge2 out", "bridge2", "section bridge2" },
+        { "an ending", [&] { ends.at(0)->set_selected(1); pump(6); },
+          "intro verse bridge bridge2 out", "bridge2", "section end;" },
+        { "a loop", [&] { ends.at(0)->set_selected(3); pump(6); },
+          "intro verse bridge bridge2 out", "bridge2",
+          "section loop verse;" },
+        { "Remove", [&] { click("Re_move"); }, "intro verse bridge out",
+          "out", "section loop verse;" },
+    };
+
+    for (const Act &a : acts)
+    {
+        win->sched_->start();
+        win->sched_->stepTransport(3);
+        win->sched_->halt();
+
+        const std::string was = text();
+
+        a.act();
+
+        const bool made = text() != was && names() == a.names && sound() &&
+                          has(a.line) && fields[0]->get_text() == a.chosen;
+
+        if (!made)
+            printf("      sections \"%s\", chosen \"%s\", said \"%s\"\n%s",
+                   names().c_str(), fields[0]->get_text().c_str(),
+                   view.said().c_str(), text().c_str());
+
+        check(made && win->sched_->now() == 0,
+              (std::string("the session's form: ") + a.what +
+               " is written, played from the top, and keeps the section "
+               "it was made to").c_str());
+    }
+
+    /* Another piece while a field is being typed in, and one read while the
+       pane is hidden. */
+    {
+        const std::string was = text();
+        const std::string other =
+            head + "section solo 3 bars { };\n" + SESSION_CHAINS;
+
+        for (const bool hidden : { false, true })
+        {
+            if (hidden)
+                win->setSessionShown(false);
+
+            fields[0]->grab_focus();
+            fields[0]->set_text("half");
+            std::ofstream(win->workPath_.c_str(), std::ios::trunc) << other;
+            win->structuralReload();
+            pump(8);
+
+            if (hidden)
+            {
+                check(names() != "solo", "a hidden session is not read");
+                win->setSessionShown(true);
+            }
+
+            check(names() == "solo" && fields[0]->get_text() == "solo" &&
+                  fields[1]->get_text() == "3 bars" && sound(),
+                  hidden ? "...and is as it comes up"
+                         : "another piece's section replaces what was being "
+                           "typed about the last one's");
+            std::ofstream(win->workPath_.c_str(), std::ios::trunc) << was;
+            win->structuralReload();
+            pump(8);
+        }
+    }
+
+    /* An edit made before a waiting reload has run. */
+    win->scheduleReload(false);
+    view.press(1, 1, false);
+    pump(8);
+    check(win->dirty_, "an edit made while a reload waits is still unsaved");
+    view.press(0, view.columns(), false);
+    win->sched_->reset();
+
+    /* What a grid recorded is written down before the reload that would
+       lose it. */
+    win->sched_->start();
+    win->sched_->stepTransport(0.1);
+    win->keyOn(lead, 48, 90);
+    win->sched_->halt();
+
+    const bool empty = has("cells = \"........\"");
+
+    click("_Duplicate");
+    check(empty && !has("cells = \"........\"") &&
+          names().find("out2") != std::string::npos,
+          "a new section keeps what a grid recorded");
+
+    /* A cue knob names sections by number: nothing is reordered. */
+    std::ofstream(win->workPath_.c_str(), std::ios::trunc)
+        << head + form + SESSION_CHAINS + "cue @act 1 bars;\n";
+    win->structuralReload();
+    pump(8);
+    view.press(0, 2, false);
+    win->sched_->reset();
+    win->dirty_ = false;
+
+    const std::string was = text();
+
+    for (const char *b : { "_Add", "_Duplicate", "Re_move", "_Earlier",
+                           "_Later" })
+    {
+        view.say("");
+        click(b);
+        check(text() == was && !win->dirty_ && sound() &&
+              view.said().find("@act picks this piece's sections by number")
+                  == 0,
+              (std::string("under a cue knob ") + (b[0] == '_' ? b + 1 : b) +
+               " is refused, changes nothing and says why").c_str());
+    }
+
+    view.press(2, 1, false);
+    pump(6);
+    check(text() == was && !win->dirty_ &&
+          win->editAsked_.find("muting hand in intro") == 0,
+          "muting the chain that drives the cue asks first, and No changes "
+          "nothing");
+    {
+        std::ofstream(win->workPath_.c_str(), std::ios::app) << "@late = 1;\n";
+
+        const std::string changed = text();
+
+        win->editHeld_();
+        pump(6);
+        check(text() == changed && !win->dirty_,
+              "...and Yes to a piece that has changed since changes nothing");
+        std::ofstream(win->workPath_.c_str(), std::ios::trunc) << was;
+    }
+    win->editAnswer_ = true;
+    view.press(2, 1, false);
+    pump(6);
+    check(has("hand = 0;"), "...and Yes mutes it");
+
+    /* None, then the first. */
+    std::ofstream(win->workPath_.c_str(), std::ios::trunc)
+        << head + SESSION_CHAINS;
+    win->structuralReload();
+    pump(8);
+
+    const bool bare = view.columns() == 0 && view.cell(0, 1) == NULL;
+
+    click("_Add");
+    check(bare && names() == "part" && sound(),
+          "Add makes the first section of a piece with none");
+    click("Re_move");
+    check(view.columns() == 0 && !has("section "),
+          "...and Remove takes the last out");
+
+    win->set_visible(false);
+    delete win;
+
+    std::error_code ec;
+
+    std::filesystem::remove_all(tmp, ec);
+
+    return failures;
+}
+
 int
 main (int argc, char **argv)
 {
@@ -3119,6 +3624,9 @@ main (int argc, char **argv)
 
             if (rc == 0)
                 rc = runDocuments(pluginPath);
+
+            if (rc == 0)
+                rc = runSession(pluginPath);
 
             if (rc == 0)
                 rc = runExportMidi(pluginPath);
