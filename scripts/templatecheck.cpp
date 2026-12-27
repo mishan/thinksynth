@@ -1234,10 +1234,14 @@ renamed (const Tokens &t)
     return dspSpell(out, false);
 }
 
+static string librariesPasted (const string &text);
+
 /* `pick' pulled out of `t' into a template, used once as `xt'; empty if
    the pieces cannot go into one. With `knobs', each control the pieces
    read goes into the template with them, its declaration the knob's, and
-   the use leaves it unbound; else each is bound to the patch's. */
+   the use leaves it unbound; else each is bound to the patch's. One that
+   another template declares too stays: the patch's line is what settles
+   which of them holds. */
 static string
 extracted (const Tokens &t, const std::set<string> &pick, bool knobs, string &use)
 {
@@ -1384,14 +1388,27 @@ extracted (const Tokens &t, const std::set<string> &pick, bool knobs, string &us
             declared[t[st.first + 1].text].push_back(
                 Tokens(t.begin() + st.first, t.begin() + st.second));
 
-    std::set<string> moved;
+    std::set<string> moved, templates;
 
     if (knobs)
+    {
+        Tokens all;
+        int depth = 0;
+
+        thLexString(librariesPasted(dspSpell(t, false)), all);
+        for (size_t k = 0; k + 2 < all.size(); k++)
+        {
+            depth += punct(all[k], "{") - punct(all[k], "}");
+            if (depth > 0 && punct(all[k], "@") && punct(all[k + 2], "="))
+                templates.insert(all[k + 1].text);
+        }
+
         for (const auto &b : binds)
             if (b.second.size() == 2 && punct(b.second[0], "@") &&
                 b.second[1].text == b.first && declared.count(b.first) &&
-                punct(declared[b.first][0][2], "="))
+                !templates.count(b.first) && punct(declared[b.first][0][2], "="))
                 moved.insert(b.first);
+    }
 
     string tpl = "template xt_t {\n";
 
@@ -1648,7 +1665,9 @@ corpus (const string &plugins, int argc, char **argv, int first)
         if (nodes.empty())
             continue;
 
-        std::mt19937 dice((uint32_t)std::hash<string>()(argv[i]));
+        /* The same picks wherever the tree is. */
+        const string path = argv[i];
+        std::mt19937 dice((uint32_t)std::hash<string>()(path.substr(path.rfind('/') + 1)));
 
         for (int n = 0; n < 4; n++)
         {
