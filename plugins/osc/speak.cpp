@@ -246,6 +246,14 @@ struct Segment
     bool  sib = false;      /* the hiss of S, Z, SH, ZH, CH or JH */
     bool  fade = false;     /* S, Z, SH, ZH: turned down, it comes in slowly;
                                CH and JH keep their sharp rise or are SH */
+    bool  stop = false;     /* a closure, or a stop's burst or breath */
+
+    /* How many samples it lasts at `pace'. A slow pace leaves a stop at its
+       natural length: a longer closure is heard as a gap in the word. */
+    float samples (float pace, float perMs) const
+    {
+        return dur * (perMs / (stop ? fmaxf(pace, 1) : pace));
+    }
 };
 
 #define MAX_SEGMENTS (3 * TH_NOTE_SAY + 1)
@@ -483,6 +491,7 @@ static int segments (const int *codes, int n, Segment *out)
                 s->target[P_F1] = p.voiced ? 200 : p.f1;
                 s->dur = p.dur;
                 s->hold = false;
+                s->stop = true;
                 count++;
 
                 /* The burst, or an affricate's fricative: half as long as
@@ -502,6 +511,7 @@ static int segments (const int *codes, int n, Segment *out)
                     fromRow(p, b->target);
                     b->target[P_AV] = ends ? FINAL_BURST_AV : p.voiced ? 0.3f : 0;
                     b->dur = (p.place == VELAR ? 25 : 10);
+                    b->stop = true;
 
                     float f2, f3;
 
@@ -534,6 +544,7 @@ static int segments (const int *codes, int n, Segment *out)
                     a->target[P_AH] = 0.4f;
                     a->dur = 50;
                     a->hold = false;
+                    a->stop = true;
                     count++;
                 }
                 break;
@@ -707,7 +718,8 @@ int module_init (thPlugin *plugin)
     plugin->setArgRange(args[IN_TRIGGER], 0, 2);
     args[IN_RATE] = plugin->regArg("rate", thPlugin::ARG_IN);
     plugin->setArgDesc(args[IN_RATE],
-                       "How fast the phonemes go by; 1 is a natural pace");
+                       "How fast the phonemes go by; 1 is a natural pace, "
+                       "and below it stops keep their natural length");
     plugin->setArgRange(args[IN_RATE], 0.25f, 4);
     plugin->setArgDefault(args[IN_RATE], 1);
     plugin->setArgUnits(args[IN_RATE], "ratio");
@@ -956,9 +968,11 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
     if (begun)
         settle(st + S_GLIDE, segs[0]);
 
+    const float perMs = rate / 1000;
+
     for (unsigned int i = 0; i < windowlen; i++)
     {
-        const float perMs = rate / 1000 / thClampArg((*in_rate)[i], 0.25f, 4);
+        const float pace = thClampArg((*in_rate)[i], 0.25f, 4);
 
         int seg = (int)st[S_SEGMENT];
         float target[P_COUNT];
@@ -967,7 +981,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
            the nucleus too, and then the new words from their first. */
         if (st[S_LEAVING] != 0)
         {
-            if (seg < leftCount && st[S_INTO] >= left[seg].dur * perMs)
+            if (seg < leftCount && st[S_INTO] >= left[seg].samples(pace, perMs))
             {
                 seg++;
                 st[S_INTO] = 0;
@@ -993,7 +1007,7 @@ int module_callback (thNode *node, thSynthTree *mod, unsigned int windowlen,
         {
             const Segment &s = segs[seg];
 
-            if (st[S_INTO] >= s.dur * perMs && !(s.hold && held))
+            if (st[S_INTO] >= s.samples(pace, perMs) && !(s.hold && held))
             {
                 seg++;
                 st[S_SEGMENT] = (float)seg;

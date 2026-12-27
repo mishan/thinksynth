@@ -786,6 +786,75 @@ int main (int argc, char **argv)
             high /= top > 0 ? top : 1;
         };
 
+        /* The unvoiced stretch between two AAs is all consonant, so its
+           length is the consonant's: at a slow pace an S's grows and a P's,
+           which is closure, burst and breath, does not. */
+        {
+            static const struct { const char *name; double pace, ms; } cases[] = {
+                { "P", 0.5, 130 }, { "P", 1, 130 }, { "P", 2, 65 },
+                { "S", 0.5, 240 }, { "S", 1, 120 },
+            };
+
+            for (const auto &c : cases)
+            {
+                string paced = speakGraph("");
+                const string key = "    trigger = ionode->trigger;\n";
+                const unsigned char say[] = {
+                    1, (unsigned char)thPhonemeCode(c.name), 1, 0 };
+
+                paced.insert(paced.find(key),
+                             "    rate = " + to_string(c.pace) + ";\n");
+                if (!writeFile(file, paced))
+                    break;
+
+                thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH,
+                              TH_DEFAULT_SAMPLES);
+                vector<float> got;
+
+                if (synth.loadTree(file, 0, 100) == NULL)
+                {
+                    fail("a graph on osc::speak loads", "");
+                    break;
+                }
+
+                synth.addNote(0, 45, 100, 1, NULL, say);
+                listen(synth, 1, got);
+                synth.delNote(0, 45);
+                listen(synth, windows * 3 / 2, got);
+
+                /* The vowels' harmonics, over two cycles. */
+                const size_t n = (size_t)(2 * TH_DEFAULT_SAMPLES / f0);
+                const size_t hop = TH_DEFAULT_SAMPLES / 1000;
+                vector<double> voiced;
+
+                for (size_t at = 0; at + n < got.size(); at += hop)
+                    voiced.push_back(harmonic(got, at, n, f0) +
+                                     harmonic(got, at, n, 6 * f0));
+
+                const double top = voiced.empty() ? 0 :
+                    *max_element(voiced.begin(), voiced.end());
+                size_t first = 0, last = voiced.size();
+
+                while (first < last && voiced[first] < top / 4)
+                    first++;
+                while (last > first && voiced[last - 1] < top / 4)
+                    last--;
+
+                double ms = 0, run = 0;
+
+                for (size_t k = first; k < last; k++)
+                {
+                    run = voiced[k] < top / 4 ? run + 1 : 0;
+                    ms = fmax(ms, run);
+                }
+
+                okOrFail(top > 0 && fabs(ms - c.ms) <= 25,
+                         string("osc::speak: ") + c.name + " at pace " +
+                         num(c.pace) + " lasts " + num(c.ms) + " ms",
+                         num(ms) + " ms");
+            }
+        }
+
         if (writeFile(file, speakGraph("")))
         {
             const struct { const char *name; unsigned char code; double f1; }
