@@ -8919,6 +8919,103 @@ try
             'chain a { stage s gen::eno_line { period = 0.1 s; ' +
             'hold = 0.05 s; }; sink { instrument = org; }; };\n' };
 
+        /* A file that is no piece leaves the one there was. */
+        {
+            const pg = await visit(url);
+
+            await choose(pg, '#mode', 'piece');
+
+            const was = await genOf(pg);
+            const said = [];
+
+            for (const [name, bytes] of [
+                ['cat.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2])],
+                ['notes.txt', Buffer.from('chain mail, 2 m\n')]])
+            {
+                await pg.setInputFiles('#openfile', {
+                    name, mimeType: 'text/plain', buffer: bytes });
+                await pg.waitForFunction(
+                    (n) => document.getElementById('status').textContent
+                        .startsWith(n), name, { timeout: 5000 })
+                    .catch(() => {});
+                await settle(pg);
+                said.push(await statusOf(pg));
+            }
+
+            check(await genOf(pg) === was &&
+                  said.every((s) => / is not a piece/.test(s)),
+                  `a file that is no piece is not opened: ${said.join(' ')}`);
+            await pg.context().close();
+        }
+
+        /* Start pressed before the page is ready for it. */
+        {
+            const ctx = await browser.newContext({ serviceWorkers: 'block' });
+            const pg = await ctx.newPage();
+
+            pg.on('pageerror', (e) => errors.push(e.message));
+            await pg.route('**/dsp/index.json', async (r) =>
+            {
+                await new Promise((go) => setTimeout(go, 2000));
+                await r.continue();
+            });
+            await pg.goto(url);
+            await pg.click('#start');
+
+            const said = await statusOf(pg);
+            const ready = await pg.$eval('#range', (r) => r.textContent);
+            const started = await pg.waitForFunction(
+                () => !('unstarted' in document.body.dataset), null,
+                { timeout: 30000, polling: 100 })
+                .then(() => true, () => false);
+
+            check(ready === '' && said === 'Starting...' && started,
+                  'Start pressed before the page is ready starts it when it ' +
+                  `is: ${JSON.stringify({ ready, said, started })}`);
+            await ctx.close();
+        }
+
+        /* Start where the browser has no name for the system's accent. */
+        {
+            const ctx = await browser.newContext({ serviceWorkers: 'block' });
+            const pg = await ctx.newPage();
+
+            await pg.route('**/style.css', async (r) =>
+            {
+                const got = await r.fetch();
+
+                await r.fulfill({ response: got, body: (await got.text())
+                    .replaceAll('AccentColor', 'NoSuchColor') });
+            });
+            await pg.goto(url);
+
+            const ratio = await pg.$eval('#start', (b) =>
+            {
+                const cx = new OffscreenCanvas(1, 1).getContext('2d');
+                const light = (color) =>
+                {
+                    cx.fillStyle = color;
+                    cx.fillRect(0, 0, 1, 1);
+
+                    const [r, g, bl] = [...cx.getImageData(0, 0, 1, 1).data]
+                        .map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92
+                            : ((v / 255 + 0.055) / 1.055) ** 2.4));
+
+                    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+                };
+                const css = getComputedStyle(b);
+                const [x, y] = [light(css.color), light(css.backgroundColor)]
+                    .sort((a, c) => c - a);
+
+                return (x + 0.05) / (y + 0.05);
+            });
+
+            check(ratio >= 4.5,
+                  'Start can be read where the system\'s accent has no name: ' +
+                  `${ratio.toFixed(2)}:1`);
+            await ctx.close();
+        }
+
         /* A shipped piece changed here: still a short link, naming it, and
            the same text at the other end. */
         {

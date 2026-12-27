@@ -1398,6 +1398,7 @@ async function loadPatch (keep = false)
 
     /* As it is now: typing while an earlier load finishes is not loaded. */
     const text = $('dsp').value;
+    const logged = $('log').textContent.length;
     const ok = await quietly(() => synth.load(text, PATCH_CHANNEL, keep));
 
     /* Patch mode has taken PATCH_CHANNEL, whatever was aimed there. So the
@@ -1419,8 +1420,13 @@ async function loadPatch (keep = false)
         nodes?.rearm();
     }
 
+    /* The parser's first complaint, which it made before the answer. */
+    const why = /line \d+, col \d+: .*/.exec(
+        $('log').textContent.slice(logged))?.[0];
+
     status(ok ? `Loaded ${$('patch').value}. Play.`
-              : 'That .dsp did not parse; see below.', !ok);
+              : `That .dsp did not parse${why ? `: ${why}` : '; see below.'}`,
+           !ok);
 
     if (ok && mode() === 'grow')
         grow.loaded(text);
@@ -1745,6 +1751,13 @@ function openPiece ()
 async function openFile (file)
 {
     const text = await file.text();
+
+    /* Bytes that are no text, or a text with nothing in it to play. */
+    if (/[\0\ufffd]/.test(text) || !/\bchain\s+\w+\s*\{/.test(text))
+    {
+        status(`${file.name} is not a piece, so it was not opened.`, true);
+        return;
+    }
 
     await (text.includes(SEQ_MARK) ? putSequence(text)
                                    : openText(file.name, text));
@@ -4403,7 +4416,9 @@ async function start ()
 
     try
     {
-        ctx = new AudioContext({ latencyHint: 'interactive' });
+        ctx = $('start').context ??
+              new AudioContext({ latencyHint: 'interactive' });
+        $('start').context = null;
         synth = await createSynth(ctx, { onLog: log,
                                          onLibrary: library,
                                          onTape: (m) =>
@@ -5829,7 +5844,8 @@ async function init ()
     keyboard.fit();
     showRange($('range'), keyboard);
 
-    $('start').addEventListener('click', () => { starting = start(); });
+    /* In place of the page's own, which kept a press made before this. */
+    $('start').onclick = () => { starting = start(); };
     $('mic').addEventListener('click', toggleMic);
     routesTable({ rows: $('midirouterows'), add: $('midirouteadd'),
                   onChange: (routes) => midiRoutes.set('machine', routes) });
@@ -6177,6 +6193,9 @@ async function init ()
        and Start keeps it. */
     addEventListener('hashchange', followLink);
     followLink();
+
+    if ($('start').pressed)
+        starting = start();
 }
 
 offerInstall($('install'));
@@ -6184,9 +6203,14 @@ offerInstall($('install'));
 /* After init, whose fetches are done by then -- see offline.js. A new
    version takes over by itself until the synth has started; after that it
    waits for the button. */
-init().finally(() =>
+init().catch((e) =>
+{
+    status(`The page could not load: ${e.message}. Reload to try again.`,
+           true);
+    throw e;
+}).finally(() =>
     keepOffline({
-        busy: () => synth !== null,
+        busy: () => synth !== null || $('start').disabled,
         offer: (go) =>
         {
             $('update').hidden = false;

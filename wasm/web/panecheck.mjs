@@ -629,6 +629,11 @@ try
           'a .dsp that did not parse raises the box the status line ' +
           'points at, and not over the source it came from');
 
+    const complaint = await page.textContent('#status');
+
+    check(/^That \.dsp did not parse: line 1, col \d+: /.test(complaint),
+          `and the status line says where: ${complaint}`);
+
     check(await page.evaluate(
               () => document.activeElement.closest('#dsp') !== null),
           'and leaves the caret where the reader left it');

@@ -221,12 +221,12 @@ export const pageLook = [
         '&': { color: 'var(--fg)', backgroundColor: 'var(--panel)' },
         '.cm-content': { caretColor: 'var(--fg)' },
         '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--fg)' },
-        [SELECTION]: { backgroundColor: MIX('AccentColor', 30) },
+        [SELECTION]: { backgroundColor: MIX('var(--accent)', 30) },
         '.cm-activeLine, .cm-activeLineGutter':
             { backgroundColor: MIX('var(--fg)', 5) },
-        '.cm-selectionMatch': { backgroundColor: MIX('AccentColor', 15) },
+        '.cm-selectionMatch': { backgroundColor: MIX('var(--accent)', 15) },
         '&.cm-focused .cm-matchingBracket':
-            { backgroundColor: MIX('AccentColor', 25) },
+            { backgroundColor: MIX('var(--accent)', 25) },
         '.cm-gutters': {
             backgroundColor: 'var(--panel)',
             color: 'var(--dim)',
