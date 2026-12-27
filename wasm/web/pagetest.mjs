@@ -682,6 +682,21 @@ try
             .catch(() => {});
         await settle();
 
+        /* A map as well, which leaves the key where it was. */
+        const map = page.waitForEvent('filechooser');
+
+        await page.click('#tuningkbm');
+        await (await map).setFiles({
+            name: 'whole.kbm', mimeType: 'text/plain',
+            buffer: Buffer.from('0\n0\n127\n60\n60\n261.6255653005986\n2\n') });
+        await page.waitForFunction(
+            () => !document.getElementById('tuningnokbm').disabled, null,
+            { timeout: 15000 }).catch(() => {});
+        await settle();
+
+        const of = () => page.evaluate(async () =>
+            JSON.stringify(await window.solo.tuningOf(4)));
+        const wasOf = await of();
         const tuned = await at61();
         const loads = await page.evaluate(() => window.solo.pieces());
 
@@ -700,12 +715,14 @@ try
         await settle();
 
         const after = await at61();
+        const isOf = await of();
         await page.$eval('#tuning12', (b) => b.click());
         await settle();
 
-        check(tuned === 61.5 && after === 61.5,
+        check(tuned === 61.5 && after === 61.5 && isOf === wasOf &&
+              JSON.parse(isOf).keymap !== '',
               'a tuning on a sequence\'s channel stays through a reload that ' +
-              `aims its channels again: ${tuned} ${after}`);
+              `aims its channels again: ${tuned} ${after} ${wasOf} ${isOf}`);
     }
 
     await page.selectOption('#tracks .track:nth-child(4) select.trackpick',
@@ -8573,6 +8590,329 @@ try
             await to.context().close();
         }
 
+        /* What plays a sequence's tracks is in its text: for Undo, for a
+           file, and for the next visit. */
+        {
+            const pg = await visit(url);
+            const TRACK = '#tracks .track:nth-child(4) select.trackpick';
+            const now = async () =>
+            {
+                await settle(pg);
+
+                return { plays: (await holds(pg))[3],
+                         menu: await pg.$eval(TRACK, (m) => m.value),
+                         text: await genOf(pg) };
+            };
+            const TITLES = { 'ebass.dsp': 'Electric Bass',
+                             'organ0.dsp': 'Organ 0', 'juno.dsp': 'Juno' };
+            const on = (it, dsp) => it.plays === TITLES[dsp] &&
+                it.menu === dsp &&
+                it.text.includes(`instrument track4 { dsp "${dsp}"; };`);
+            const said = (it) => `${it.plays} ${it.menu}`;
+
+            const fresh = await now();
+
+            await choose(pg, TRACK, 'organ0.dsp');
+
+            const chosen = await now();
+
+            await pg.click('#undo');
+
+            const undone = await now();
+
+            await pg.click('#redo');
+
+            const redone = await now();
+
+            check(on(fresh, 'ebass.dsp') && on(chosen, 'organ0.dsp') &&
+                  undone.text === fresh.text && on(undone, 'ebass.dsp') &&
+                  redone.text === chosen.text && on(redone, 'organ0.dsp'),
+                  'a track\'s instrument is written into the sequence, and ' +
+                  'Undo and Redo change it: ' +
+                  [fresh, chosen, undone, redone].map(said).join(', '));
+
+            /* While it plays, without a stop. */
+            await pg.click('#play');
+            await pg.waitForFunction(() => window.solo.transport().now > 1,
+                                     null, { timeout: 30000, polling: 100 });
+
+            const before = await pg.evaluate(() => window.solo.transport());
+
+            await choose(pg, TRACK, 'juno.dsp');
+            await pg.waitForFunction(
+                () => window.solo.loaded()[3] === 'Juno',
+                null, { timeout: 15000, polling: 100 }).catch(() => {});
+
+            const live = await now();
+            const running = await pg.waitForFunction(
+                (at) => window.solo.transport().now > at, before.now + 0.5,
+                { timeout: 15000, polling: 100 })
+                .then(() => true, () => false);
+            const after = await pg.evaluate(() => window.solo.transport());
+
+            await pg.click('#stop');
+            check(on(live, 'juno.dsp') && running,
+                  `and one chosen while it plays goes on: ${said(live)}, ` +
+                  `${before.now} s then ${after.now} s`);
+
+            /* The next visit, which begins where this one stopped. */
+            await pg.waitForTimeout(1500);
+            await pg.reload();
+            await begin(pg);
+
+            const again = await now();
+
+            check(again.text === live.text && on(again, 'juno.dsp'),
+                  `a reload keeps the sequence: ${said(again)}`);
+
+            await pg.click('#newsequence');
+
+            const blank = await now();
+
+            await pg.click('#undo');
+
+            const back = await now();
+
+            check(blank.text === fresh.text && on(blank, 'ebass.dsp') &&
+                  back.text === live.text && on(back, 'juno.dsp'),
+                  'New starts a sequence over, and Undo brings the last one ' +
+                  `back: ${said(blank)}, ${said(back)}`);
+
+            /* A saved one is opened as a sequence from any mode. */
+            await pg.click('#newsequence');
+            await settle(pg);
+            await choose(pg, '#mode', 'piece');
+            await pg.setInputFiles('#openfile', {
+                name: 'mine.gen', mimeType: 'text/plain',
+                buffer: Buffer.from(live.text) });
+            await pg.waitForFunction(
+                () => document.getElementById('mode').value === 'seq', null,
+                { timeout: 15000 }).catch(() => {});
+
+            const opened = await now();
+
+            check(opened.text === live.text && on(opened, 'juno.dsp') &&
+                  await pg.$eval('#mode', (m) => m.value) === 'seq',
+                  `a saved sequence opens as one: ${said(opened)}`);
+
+            /* And one with something written above its first line. */
+            const noted = '# mine\n' + live.text;
+
+            await choose(pg, '#mode', 'piece');
+            await pg.setInputFiles('#openfile', {
+                name: 'noted.gen', mimeType: 'text/plain',
+                buffer: Buffer.from(noted) });
+            await pg.waitForFunction(
+                () => window.solo.genText().startsWith('# mine'), null,
+                { timeout: 15000 }).catch(() => {});
+            await settle(pg);
+
+            const notedIn = await pg.$eval('#mode', (m) => m.value);
+
+            check(notedIn === 'seq' && await genOf(pg) === noted,
+                  `and so does one with a note above it: ${notedIn}`);
+
+            /* A pick changes its own track and leaves the rest as set. */
+            const knob = async (channel, value) =>
+            {
+                await choose(pg, '#paramchan', { value: String(channel) });
+
+                if (value !== undefined)
+                {
+                    const box = pg.locator('#params .value').nth(1);
+
+                    await box.fill(value);
+                    await box.dispatchEvent('change');
+                    await settle(pg);
+                }
+
+                await pg.evaluate(() => window.solo.pollChanParams());
+                return pg.locator('#params .value').nth(1).inputValue();
+            };
+            const knobSet = await knob(4, '0.62');
+
+            await pg.$eval(TRACK, (menu) =>
+            {
+                for (const dsp of ['organ0.dsp', 'ebass.dsp'])
+                {
+                    menu.value = dsp;
+                    menu.dispatchEvent(new Event('change'));
+                }
+            });
+
+            const picked = await now();
+            const knobAfter = await knob(4);
+
+            check(knobSet === '0.62' && knobAfter === '0.62' &&
+                  on(picked, 'ebass.dsp'),
+                  'two picks in a row end on the second, and leave another ' +
+                  `track's knob: ${said(picked)}, ${knobAfter}`);
+
+            /* What else an instrument says is heard. */
+            await setText(pg, picked.text.replace('dsp "rhodes.dsp";',
+                                                  'dsp "rhodes.dsp"; ' +
+                                                  'bar = 0.81;'));
+
+            const written = await knob(4);
+
+            check(written === '0.81',
+                  `a value in a track's instrument is played: ${written}`);
+
+            /* Typed and not loaded is not New's to throw away. */
+            await type(pg, '\n# typed');
+
+            const typed = await genOf(pg);
+
+            await pg.click('#newsequence');
+            await settle(pg);
+            check(typed.endsWith('# typed') && await genOf(pg) === typed,
+                  `New leaves text not loaded yet: ${await statusOf(pg)}`);
+
+            /* A text whose tracks name channels, back under a live Undo. */
+            const old = fresh.text.replace(/^instrument .*\n\n?/gm, '')
+                .replace(/instrument = track(\d)/g, 'channel = $1');
+
+            await setText(pg, old);
+
+            const oldOn = (await holds(pg)).slice(0, 5).join();
+
+            await pg.click('#newsequence');
+            await settle(pg);
+            await pg.click('#play');
+            await pg.waitForFunction(() => window.solo.transport().now > 0.5,
+                                     null, { polling: 100 });
+            await pg.click('#undo');
+            await settle(pg);
+            await pg.waitForTimeout(1000);
+
+            const oldBack = (await holds(pg)).slice(0, 5).join();
+
+            await pg.click('#stop');
+            check(!/^instrument/m.test(old) && await genOf(pg) === old && oldOn === oldBack &&
+                  !/^,|,,|,$/.test(oldBack),
+                  'an older sequence is played as it was, and after an ' +
+                  `Undo to it while playing: ${oldOn}; ${oldBack}`);
+
+            /* What was put on the one before is not on a new one. */
+            await pg.click('#newsequence');
+            await choose(pg, '#paramchan', { value: '3' });
+
+            const dressing = async () => ({
+                menu: await pg.$eval('#parampatch', (m) => m.value),
+                scale: (await pg.evaluate(
+                    () => window.solo.tuningOf(3))).scale,
+                file: await pg.evaluate(() => window.solo.patchText(3)) });
+            const preset = await pg.$eval('#parampatch',
+                                          (m) => m.options[1].value);
+
+            await choose(pg, '#parampatch', preset);
+
+            const chooser = pg.waitForEvent('filechooser');
+
+            await pg.click('#tuningscl');
+            await (await chooser).setFiles({
+                name: 'half.scl', mimeType: 'text/plain',
+                buffer: Buffer.from('half\n2\n150.0\n2/1\n') });
+            await pg.waitForFunction(
+                () => /half/.test(
+                    document.getElementById('tuningnow').textContent), null,
+                { timeout: 15000 });
+
+            const dressed = await dressing();
+
+            await pg.click('#newsequence');
+            await settle(pg);
+            await choose(pg, '#paramchan', { value: '3' });
+
+            const bared = await dressing();
+
+            check(dressed.menu === preset && dressed.scale !== '' &&
+                  dressed.file !== '' &&
+                  Object.values(bared).every((v) => v === ''),
+                  'New leaves the last one\'s preset, tuning and patch ' +
+                  `file behind: ${JSON.stringify([dressed.menu, bared])}`);
+            await pg.context().close();
+        }
+
+        /* A link's preset, while the other patches are still on their way. */
+        {
+            const preset = 'bass/ElectricBass.patch';
+            const from = await visit(url);
+            const text = await genOf(from);
+
+            await from.context().close();
+
+            const ctx = await browser.newContext({ serviceWorkers: 'block' });
+            let late = 0;
+
+            await ctx.route('**/*.patch', async (r) =>
+            {
+                if (!r.request().url().endsWith(preset))
+                {
+                    late++;
+                    await new Promise((go) => setTimeout(go, 6000));
+                }
+
+                await r.continue().catch(() => {});
+            });
+
+            const pg = await visit(await linkTo({ mode: 'seq', text,
+                                                  voices: { 3: preset } }),
+                                   { context: ctx });
+            const file = await pg.evaluate(() => window.solo.patchText(3));
+
+            check(late > 0 && /title Electric Bass/.test(file),
+                  'a link\'s preset is played before the other patches are ' +
+                  `read: ${late} late, ${file.length} bytes`);
+            await ctx.close();
+        }
+
+        /* Somebody else's sequence, changed: not in place of one's own. */
+        {
+            const TRACK = '#tracks .track:nth-child(4) select.trackpick';
+            const pg = await visit(url);
+
+            await choose(pg, TRACK, 'organ0.dsp');
+
+            const own = await genOf(pg);
+
+            await pg.waitForTimeout(1500);
+            pg.on('dialog', (d) => d.accept().catch(() => {}));
+            await follow(pg, { mode: 'seq', voices: {}, text:
+                own.replace('organ0.dsp', 'juno.dsp') });
+            await pg.waitForFunction(
+                (menu) => document.querySelector(menu)?.value === 'juno.dsp',
+                TRACK, { timeout: 15000, polling: 100 });
+            await settle(pg);
+            await choose(pg, TRACK, 'rhodes.dsp');
+
+            const said = await statusOf(pg);
+
+            await pg.waitForTimeout(1500);
+
+            const kept = await pg.evaluate(() => JSON.parse(
+                localStorage.getItem('thinksynth:sequence')).text);
+
+            /* And New after it, whose Undo is the visitor's own. */
+            await pg.click('#newsequence');
+            await settle(pg);
+            await pg.click('#undo');
+
+            await settle(pg);
+            const undone = await genOf(pg);
+
+            await pg.waitForTimeout(1500);
+            await pg.reload();
+            await begin(pg);
+
+            check(kept === own && undone === own && /^Press Save to keep this sequence/.test(said) &&
+                  await genOf(pg) === own,
+                  'a sequence from a link, changed, says how to keep it and ' +
+                  `leaves the visitor's own for the next visit: ${said} ` +
+                  `${kept === own} ${undone === own}`);
+            await pg.context().close();
+        }
+
         const theirs = { mode: 'piece', voices: {}, text:
             'name "Theirs";\ntempo 120;\n' +
             'instrument org { dsp "organ0.dsp"; };\n' +
@@ -8750,6 +9090,12 @@ try
                 () => /name "Ebb"/.test(window.solo.genText()), null,
                 { polling: 100 });
             release();
+
+            /* The link lets go once it is read, which settled() is not
+               waiting for: the piece chosen since is. */
+            await pg.waitForFunction(() => location.hash === '', null,
+                                     { timeout: 15000, polling: 100 })
+                .catch(() => {});
             await settle(pg);
 
             const chosen = await pg.inputValue('#piece');

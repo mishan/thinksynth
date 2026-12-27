@@ -5163,6 +5163,13 @@ EMSCRIPTEN_KEEPALIVE int tw_patch_saved (int channel, const char *name)
     return 1;
 }
 
+/* The channel holds no patch: a sequence's instrument is on it, which the
+   piece loader put there and leaves this to the page. */
+EMSCRIPTEN_KEEPALIVE void tw_patch_forget (int channel)
+{
+    patches_.clear(channel);
+}
+
 /* What belongs on a channel nothing has aimed: the first-run configuration,
  * by relative name (src/PatchSet.h). "" for a channel with no answer.
  *

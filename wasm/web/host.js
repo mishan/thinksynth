@@ -680,6 +680,9 @@ export async function createSynth (ctx, { windowlen = 128,
         patchSaved: (channel, name) =>
             post({ type: 'patchsaved', channel, name }),
 
+        /* `channel' holds a sequence's instrument, and no patch. */
+        patchForget: (channel) => post({ type: 'patchforget', channel }),
+
         /* What belongs on a channel nothing has aimed. Resolves to
            `{ name }', empty for a channel with no answer; patchDefaults()
            is the distinct list, for fetching them all before the first
