@@ -8695,6 +8695,23 @@ try
                   await pg.$eval('#mode', (m) => m.value) === 'seq',
                   `a saved sequence opens as one: ${said(opened)}`);
 
+            /* And one with something written above its first line. */
+            const noted = '# mine\n' + live.text;
+
+            await choose(pg, '#mode', 'piece');
+            await pg.setInputFiles('#openfile', {
+                name: 'noted.gen', mimeType: 'text/plain',
+                buffer: Buffer.from(noted) });
+            await pg.waitForFunction(
+                () => window.solo.genText().startsWith('# mine'), null,
+                { timeout: 15000 }).catch(() => {});
+            await settle(pg);
+
+            const notedIn = await pg.$eval('#mode', (m) => m.value);
+
+            check(notedIn === 'seq' && await genOf(pg) === noted,
+                  `and so does one with a note above it: ${notedIn}`);
+
             /* A pick changes its own track and leaves the rest as set. */
             const knob = async (channel, value) =>
             {
@@ -8815,6 +8832,39 @@ try
                   'New leaves the last one\'s preset, tuning and patch ' +
                   `file behind: ${JSON.stringify([dressed.menu, bared])}`);
             await pg.context().close();
+        }
+
+        /* A link's preset, while the other patches are still on their way. */
+        {
+            const preset = 'bass/ElectricBass.patch';
+            const from = await visit(url);
+            const text = await genOf(from);
+
+            await from.context().close();
+
+            const ctx = await browser.newContext({ serviceWorkers: 'block' });
+            let late = 0;
+
+            await ctx.route('**/*.patch', async (r) =>
+            {
+                if (!r.request().url().endsWith(preset))
+                {
+                    late++;
+                    await new Promise((go) => setTimeout(go, 6000));
+                }
+
+                await r.continue().catch(() => {});
+            });
+
+            const pg = await visit(await linkTo({ mode: 'seq', text,
+                                                  voices: { 3: preset } }),
+                                   { context: ctx });
+            const file = await pg.evaluate(() => window.solo.patchText(3));
+
+            check(late > 0 && /title Electric Bass/.test(file),
+                  'a link\'s preset is played before the other patches are ' +
+                  `read: ${late} late, ${file.length} bytes`);
+            await ctx.close();
         }
 
         /* Somebody else's sequence, changed: not in place of one's own. */

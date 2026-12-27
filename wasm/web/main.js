@@ -1746,8 +1746,8 @@ async function openFile (file)
 {
     const text = await file.text();
 
-    await (text.startsWith(SEQ_MARK) ? putSequence(text)
-                                     : openText(file.name, text));
+    await (text.includes(SEQ_MARK) ? putSequence(text)
+                                   : openText(file.name, text));
 }
 
 /* A text as the piece, named `label' in the piece menu until another is
@@ -2915,6 +2915,7 @@ async function loadPiece ()
             if (loaded.errors.length === 0)
             {
                 ownVoices(loaded);
+                await readAimed();
                 aiming = await aimPiece(loaded, had);
                 await retune(tuned, had, aiming.placed);
 
@@ -3275,6 +3276,22 @@ function voiceBlock (it, channel)
     return name && new RegExp(`^\\s*instrument\\s+${name}\\b[^]*?` +
                               '(?=^\\s*(?:instrument|chain)\\b|(?![^]))',
                               'm').exec(it.text ?? '')?.[0];
+}
+
+/* The patches a sequence's tracks were given, read if the rest have not
+   been yet: aimedFor asks which graph each is over. */
+async function readAimed ()
+{
+    const need = mode() !== 'seq' ? [] : [...new Set(aimed.values())].filter(
+        (n) => n.endsWith('.patch') && !patchInfo.some((p) => p.name === n));
+
+    if (need.length === 0)
+        return;
+
+    const read = new Promise((done) => patchReads.push(done));
+
+    await readPatches(need);
+    await read;
 }
 
 /* What goes on the channels of `it', as channel -> name. A sequence's
@@ -4707,7 +4724,9 @@ function fromMirror (m)
 
     if (m.type === 'patchinfo')
     {
-        patchInfo = m.items;
+        patchInfo = [...patchInfo.filter(
+            (p) => !m.items.some((i) => i.name === p.name)), ...m.items];
+        patchReads.splice(0).forEach((done) => done());
 
         /* The panel was drawn before there was a list; the row that shows
            it is empty until this lands, so it is drawn again now. */
@@ -5683,17 +5702,18 @@ let patchNames = [];
  * back this is empty, and a panel drawn before then offers no presets,
  * which is right: it does not know of any yet. */
 let patchInfo = [];
+const patchReads = [];           /* what waits for the next answer */
 
 /* Every shipped patch, fetched and read. Started after Start and never
  * awaited by anything somebody is waiting on: the panel that wants it is
  * behind at least one click, and a menu that fills in a moment later is
  * better than a page that opens a moment later.
  */
-async function readPatches ()
+async function readPatches (names = patchNames)
 {
     const items = [];
 
-    await Promise.all(patchNames.map(async (name) =>
+    await Promise.all(names.map(async (name) =>
     {
         try
         {
