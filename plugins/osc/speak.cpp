@@ -102,6 +102,7 @@
 
 #include "think.h"
 #include "thPhoneme.h"
+#include "thPhonemeTime.h"
 
 #include "thArg.h"
 #include "thPlugin.h"
@@ -132,7 +133,6 @@ struct Phoneme
 {
     const char *name;
     Kind  kind;
-    float dur;              /* ms */
     float f1, f2, f3;       /* Hz; a stop's locus */
     float b1, b2, b3;       /* Hz */
     float av;               /* voicing, 0 to 1 */
@@ -150,75 +150,75 @@ struct Phoneme
    Klatt's 1980 table, the consonants Klatt's and Holmes's; the gains are
    this synthesizer's, set by ear and by statecheck's spectra. */
 static const Phoneme table[] = {
-    /* name kind      dur   f1   f2    f3   b1  b2   b3  av  af */
-    { "AA", VOWEL,     170, 700, 1220, 2600, 130, 70, 160, 1, 0 },
-    { "AE", VOWEL,     180, 620, 1660, 2430, 70, 130, 300, 1, 0 },
-    { "AH", VOWEL,     110, 620, 1220, 2550, 80, 50, 140, 1, 0 },
-    { "AO", VOWEL,     170, 600, 990, 2570, 90, 100, 80, 1, 0 },
-    { "AW", DIPHTHONG, 230, 640, 1230, 2550, 80, 70, 140, 1, 0,
+    /* name kind       f1   f2    f3   b1  b2   b3  av  af */
+    { "AA", VOWEL,     700, 1220, 2600, 130, 70, 160, 1, 0 },
+    { "AE", VOWEL,     620, 1660, 2430, 70, 130, 300, 1, 0 },
+    { "AH", VOWEL,     620, 1220, 2550, 80, 50, 140, 1, 0 },
+    { "AO", VOWEL,     600, 990, 2570, 90, 100, 80, 1, 0 },
+    { "AW", DIPHTHONG, 640, 1230, 2550, 80, 70, 140, 1, 0,
       0, 0, 0, 0, 0, 0, 420, 940, 2350 },
-    { "AY", DIPHTHONG, 230, 660, 1200, 2550, 100, 70, 200, 1, 0,
+    { "AY", DIPHTHONG, 660, 1200, 2550, 100, 70, 200, 1, 0,
       0, 0, 0, 0, 0, 0, 400, 1880, 2500 },
-    { "EH", VOWEL,     120, 530, 1680, 2500, 60, 90, 200, 1, 0 },
-    { "ER", VOWEL,     160, 470, 1270, 1540, 100, 60, 110, 1, 0 },
-    { "EY", DIPHTHONG, 190, 480, 1720, 2520, 70, 100, 200, 1, 0,
+    { "EH", VOWEL,     530, 1680, 2500, 60, 90, 200, 1, 0 },
+    { "ER", VOWEL,     470, 1270, 1540, 100, 60, 110, 1, 0 },
+    { "EY", DIPHTHONG, 480, 1720, 2520, 70, 100, 200, 1, 0,
       0, 0, 0, 0, 0, 0, 330, 2020, 2600 },
-    { "IH", VOWEL,     110, 400, 1800, 2570, 50, 100, 140, 1, 0 },
-    { "IY", VOWEL,     160, 310, 2020, 2960, 45, 100, 200, 1, 0 },
-    { "OW", DIPHTHONG, 180, 540, 1100, 2300, 80, 70, 70, 1, 0,
+    { "IH", VOWEL,     400, 1800, 2570, 50, 100, 140, 1, 0 },
+    { "IY", VOWEL,     310, 2020, 2960, 45, 100, 200, 1, 0 },
+    { "OW", DIPHTHONG, 540, 1100, 2300, 80, 70, 70, 1, 0,
       0, 0, 0, 0, 0, 0, 450, 900, 2300 },
-    { "OY", DIPHTHONG, 290, 550, 960, 2400, 80, 50, 130, 1, 0,
+    { "OY", DIPHTHONG, 550, 960, 2400, 80, 50, 130, 1, 0,
       0, 0, 0, 0, 0, 0, 330, 1980, 2550 },
-    { "UH", VOWEL,     110, 450, 1100, 2350, 80, 100, 80, 1, 0 },
-    { "UW", VOWEL,     170, 300, 900, 2250, 65, 110, 140, 1, 0 },
+    { "UH", VOWEL,     450, 1100, 2350, 80, 100, 80, 1, 0 },
+    { "UW", VOWEL,     300, 900, 2250, 65, 110, 140, 1, 0 },
 
-    /* name kind      dur   f1   f2    f3   b1  b2   b3  av  af
+    /* name kind       f1   f2    f3   b1  b2   b3  av  af
                        a2 a3 a4 a5 a6 ab  g1 g2 g3  voiced place fric */
-    { "B",  STOP,       60, 200, 1100, 2150, 60, 110, 130, 0.25f, 0.4f,
+    { "B",  STOP,       200, 1100, 2150, 60, 110, 130, 0.25f, 0.4f,
       0, 0, 0, 0, 0, 0.2f, 0, 0, 0, 1, LABIAL, 0 },
-    { "CH", AFFRICATE, 140, 350, 1800, 2820, 200, 90, 300, 0, 0,
+    { "CH", AFFRICATE, 350, 1800, 2820, 200, 90, 300, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, ALVEOLAR, 32 },
-    { "D",  STOP,       50, 200, 1600, 2600, 60, 100, 170, 0.25f, 0.4f,
+    { "D",  STOP,       200, 1600, 2600, 60, 100, 170, 0.25f, 0.4f,
       0, 0, 0, 0.5f, 0.7f, 0, 0, 0, 0, 1, ALVEOLAR, 0 },
-    { "DH", FRICATIVE,  50, 270, 1290, 2540, 60, 80, 170, 0.5f, 0.3f,
+    { "DH", FRICATIVE,  270, 1290, 2540, 60, 80, 170, 0.5f, 0.3f,
       0, 0, 0, 0.2f, 0.3f, 0.1f },
-    { "F",  FRICATIVE, 100, 340, 1100, 2080, 200, 120, 150, 0, 0.4f,
+    { "F",  FRICATIVE, 340, 1100, 2080, 200, 120, 150, 0, 0.4f,
       0, 0, 0, 0, 0, 0.2f },
-    { "G",  STOP,       50, 200, 1990, 2850, 60, 150, 280, 0.25f, 0.5f,
+    { "G",  STOP,       200, 1990, 2850, 60, 150, 280, 0.25f, 0.5f,
       0, 0.8f, 0.6f, 0, 0, 0, 0, 0, 0, 1, VELAR, 0 },
-    { "HH", ASPIRATE,   60, 0, 0, 0, 0, 0, 0, 0, 0 },
-    { "JH", AFFRICATE, 100, 260, 1800, 2820, 60, 80, 270, 0.4f, 0,
+    { "HH", ASPIRATE,   0, 0, 0, 0, 0, 0, 0, 0 },
+    { "JH", AFFRICATE, 260, 1800, 2820, 60, 80, 270, 0.4f, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 1, ALVEOLAR, 39 },
-    { "K",  STOP,       60, 300, 1990, 2850, 250, 160, 330, 0, 0.6f,
+    { "K",  STOP,       300, 1990, 2850, 250, 160, 330, 0, 0.6f,
       0, 0.8f, 0.6f, 0.2f, 0, 0, 0, 0, 0, 0, VELAR, 0 },
-    { "L",  SONORANT,   70, 310, 1050, 2880, 50, 100, 280, 0.8f, 0 },
-    { "M",  SONORANT,   70, 480, 1100, 2150, 40, 200, 300, 0.6f, 0 },
-    { "N",  SONORANT,   70, 480, 1700, 2600, 40, 200, 300, 0.6f, 0 },
-    { "NG", SONORANT,   70, 480, 2300, 2750, 160, 200, 300, 0.6f, 0 },
-    { "P",  STOP,       70, 400, 1100, 2150, 300, 150, 220, 0, 0.6f,
+    { "L",  SONORANT,   310, 1050, 2880, 50, 100, 280, 0.8f, 0 },
+    { "M",  SONORANT,   480, 1100, 2150, 40, 200, 300, 0.6f, 0 },
+    { "N",  SONORANT,   480, 1700, 2600, 40, 200, 300, 0.6f, 0 },
+    { "NG", SONORANT,   480, 2300, 2750, 160, 200, 300, 0.6f, 0 },
+    { "P",  STOP,       400, 1100, 2150, 300, 150, 220, 0, 0.6f,
       0, 0, 0, 0, 0, 0.25f, 0, 0, 0, 0, LABIAL, 0 },
-    { "R",  SONORANT,   70, 310, 1060, 1380, 70, 100, 120, 0.8f, 0 },
-    { "S",  FRICATIVE, 120, 320, 1390, 2530, 200, 80, 200, 0, 0.8f,
+    { "R",  SONORANT,   310, 1060, 1380, 70, 100, 120, 0.8f, 0 },
+    { "S",  FRICATIVE, 320, 1390, 2530, 200, 80, 200, 0, 0.8f,
       0, 0, 0, 0, 0.564f, 0,
       0, 0, 0, 0, LABIAL, 0, 3500, 7000, 3500 },
-    { "SH", FRICATIVE, 120, 300, 1840, 2750, 200, 100, 300, 0, 0.8f,
+    { "SH", FRICATIVE, 300, 1840, 2750, 200, 100, 300, 0, 0.8f,
       0, 0.453f, 0.634f, 0.815f, 0.362f, 0,
       0, 0, 0, 0, LABIAL, 0, 2500 },
-    { "T",  STOP,       60, 400, 1600, 2600, 300, 120, 250, 0, 0.6f,
+    { "T",  STOP,       400, 1600, 2600, 300, 120, 250, 0, 0.6f,
       0, 0, 0, 0.6f, 0.8f, 0, 0, 0, 0, 0, ALVEOLAR, 0 },
-    { "TH", FRICATIVE, 100, 320, 1290, 2540, 200, 90, 200, 0, 0.5f,
+    { "TH", FRICATIVE, 320, 1290, 2540, 200, 90, 200, 0, 0.5f,
       0, 0, 0, 0.2f, 0.3f, 0.1f },
-    { "V",  FRICATIVE,  70, 220, 1100, 2080, 60, 90, 120, 0.5f, 0.4f,
+    { "V",  FRICATIVE,  220, 1100, 2080, 60, 90, 120, 0.5f, 0.4f,
       0, 0, 0, 0, 0.2f, 0.12f },
-    { "W",  SONORANT,   60, 290, 610, 2150, 50, 80, 60, 0.8f, 0 },
-    { "Y",  SONORANT,   60, 260, 2070, 3020, 40, 250, 500, 0.8f, 0 },
-    { "Z",  FRICATIVE,  80, 240, 1390, 2530, 70, 60, 180, 0.5f, 0.6f,
+    { "W",  SONORANT,   290, 610, 2150, 50, 80, 60, 0.8f, 0 },
+    { "Y",  SONORANT,   260, 2070, 3020, 40, 250, 500, 0.8f, 0 },
+    { "Z",  FRICATIVE,  240, 1390, 2530, 70, 60, 180, 0.5f, 0.6f,
       0, 0, 0, 0, 0.564f, 0,
       0, 0, 0, 0, LABIAL, 0, 3500, 7000, 3500 },
-    { "ZH", FRICATIVE,  80, 300, 1840, 2750, 60, 90, 200, 0.5f, 0.6f,
+    { "ZH", FRICATIVE,  300, 1840, 2750, 60, 90, 200, 0.5f, 0.6f,
       0, 0.453f, 0.634f, 0.815f, 0.362f, 0,
       0, 0, 0, 0, LABIAL, 0, 2500 },
-    { "_",  PAUSE,      80, 0, 0, 0, 0, 0, 0, 0, 0 },
+    { "_",  PAUSE,      0, 0, 0, 0, 0, 0, 0, 0 },
 };
 
 static_assert(sizeof(table) / sizeof(table[0]) == TH_PHONEMES,
@@ -248,11 +248,9 @@ struct Segment
                                CH and JH keep their sharp rise or are SH */
     bool  stop = false;     /* a closure, or a stop's burst or breath */
 
-    /* How many samples it lasts at `pace'. A slow pace leaves a stop at its
-       natural length: a longer closure is heard as a gap in the word. */
     float samples (float pace, float perMs) const
     {
-        return dur * (perMs / (stop ? fmaxf(pace, 1) : pace));
+        return dur * (perMs / thPhonemePace(pace, stop));
     }
 };
 
@@ -423,6 +421,7 @@ static int segments (const int *codes, int n, Segment *out)
     for (int i = 0; i < n; i++)
     {
         const Phoneme &p = table[codes[i] - 1];
+        const thPhonemeTime &time = thPhonemeTimes[codes[i] - 1];
         Segment *s = &out[count];
         const bool vowel = p.kind == VOWEL || p.kind == DIPHTHONG;
         const bool hold = vowel && !nucleus;
@@ -447,7 +446,7 @@ static int segments (const int *codes, int n, Segment *out)
                 }
                 if (p.kind == FRICATIVE && p.av > 0 && endsSyllable(codes, n, i))
                     s->target[P_AV] = FINAL_FRIC_AV;
-                s->dur = p.dur;
+                s->dur = time.ms[0];
                 s->hold = hold;
                 s->sib = p.name[0] == 'S' || p.name[0] == 'Z';
                 s->fade = s->sib;
@@ -457,13 +456,13 @@ static int segments (const int *codes, int n, Segment *out)
 
             case DIPHTHONG:
                 fromRow(p, s->target);
-                s->dur = p.dur * 0.55f;
+                s->dur = time.ms[0];
                 s->hold = hold;
                 s[1] = s[0];
                 s[1].target[P_F1] = p.g1;
                 s[1].target[P_F2] = p.g2;
                 s[1].target[P_F3] = p.g3;
-                s[1].dur = p.dur * 0.45f;
+                s[1].dur = time.ms[1];
                 s[1].hold = false;
                 count += 2;
                 break;
@@ -472,7 +471,7 @@ static int segments (const int *codes, int n, Segment *out)
                 silence(s->target);
                 nextFormants(codes, n, i + 1, s->target);
                 s->target[P_AH] = 0.6f;
-                s->dur = p.dur;
+                s->dur = time.ms[0];
                 s->hold = false;
                 count++;
                 break;
@@ -489,29 +488,26 @@ static int segments (const int *codes, int n, Segment *out)
 
                 s->target[P_AV] = ends ? FINAL_CLOSURE_AV : p.voiced ? p.av : 0;
                 s->target[P_F1] = p.voiced ? 200 : p.f1;
-                s->dur = p.dur;
+                s->dur = time.ms[0];
                 s->hold = false;
-                s->stop = true;
+                s->stop = time.stops > 0;
                 count++;
 
-                /* The burst, or an affricate's fricative: half as long as
-                   the fricative alone, which is most of what tells CH
-                   from SH. */
+                /* The burst, or an affricate's fricative. */
                 Segment *b = &out[count];
 
                 if (p.kind == AFFRICATE)
                 {
                     fromRow(table[p.fric - 1], b->target);
                     b->target[P_AV] = p.voiced ? p.av : 0;
-                    b->dur = table[p.fric - 1].dur * 0.5f;
+                    b->dur = time.ms[1];
                     b->sib = true;
                 }
                 else
                 {
                     fromRow(p, b->target);
                     b->target[P_AV] = ends ? FINAL_BURST_AV : p.voiced ? 0.3f : 0;
-                    b->dur = (p.place == VELAR ? 25 : 10);
-                    b->stop = true;
+                    b->dur = time.ms[1];
 
                     float f2, f3;
 
@@ -525,26 +521,19 @@ static int segments (const int *codes, int n, Segment *out)
                     }
                 }
                 b->hold = false;
+                b->stop = time.stops > 1;
                 count++;
 
-                /* And for P, T and K the breath before the voicing, but
-                   not after an S that starts the syllable: the vowel of
-                   "stop" is voiced straight after its burst. A stop that
-                   ends a syllable, "just" too, keeps its breath, which is
-                   most of what is heard of it. */
-                const bool afterS = !nucleus && i > 0 &&
-                                    strcmp(table[codes[i - 1] - 1].name, "S") == 0;
-
-                if (p.kind == STOP && !p.voiced && !afterS)
+                if (thPhonemeBreathed(codes, i))
                 {
                     Segment *a = &out[count];
 
                     silence(a->target);
                     nextFormants(codes, n, i + 1, a->target);
                     a->target[P_AH] = 0.4f;
-                    a->dur = 50;
+                    a->dur = time.ms[2];
                     a->hold = false;
-                    a->stop = true;
+                    a->stop = time.stops > 2;
                     count++;
                 }
                 break;
@@ -552,7 +541,7 @@ static int segments (const int *codes, int n, Segment *out)
 
             case PAUSE:
                 silence(s->target);
-                s->dur = p.dur;
+                s->dur = time.ms[0];
                 s->hold = false;
                 count++;
                 break;
