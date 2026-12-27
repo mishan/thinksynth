@@ -1616,6 +1616,10 @@ body.tiled .panelrows
         }
     }
 
+    /* One leaf across, so a pane's minimum (the tiler's, inline) would
+       only push it past the screen's edge. */
+    .paneleaf { min-width: 0 !important; }
+
     /* The strip, down to what a phone plays with: the speed and the
        clock behind the fold. */
     #more { display: inline-block; }
@@ -1764,7 +1768,9 @@ body.tiled .panelrows
                  gap: 0.3rem; }
 .player .volume { grid-area: volume; display: flex; align-items: center;
                   gap: 0.4rem; font-size: 0.8rem; color: var(--dim); }
-.player .volume input { width: 8rem; accent-color: var(--role); }
+/* The text shade, because a browser darkens a slider's whole track under an
+   accent too light to stand out on it, and only some roles are. */
+.player .volume input { width: 8rem; accent-color: var(--role-text); }
 .player .takes { grid-area: takes; display: flex; gap: 0.2rem;
                  flex-wrap: wrap; }
 .player .takes button { min-width: 1.8rem; min-height: 24px;

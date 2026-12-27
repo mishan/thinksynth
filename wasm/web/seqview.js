@@ -426,11 +426,9 @@ export function createSeqView ({ root = document, toMirror, onGesture,
               'clear it. Drag from a note to the right to hold it over ' +
               'the steps you cover, and back to shorten it. Drag across ' +
               'empty cells to draw a run of notes' +
-              (touch ? '. '
+              (touch ? '.'
                      : ', and use the other button to erase. Or Tab to ' +
-                       'a track and use the arrows, Enter and Delete. ') +
-              'What you draw goes out as a command and arrives at its ' +
-              'time, here as on every peer.';
+                       'a track and use the arrows, Enter and Delete.');
     };
 
     /* ---- the pointer ---- */

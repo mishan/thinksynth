@@ -112,8 +112,7 @@ export function createComposerView ({ root = document, toMirror,
 
         $('composerstatus').textContent = which !== undefined
             ? `Painting ${which}. Drag on it; Escape, or the menu, puts it ` +
-              'back. What you paint goes out as a command and arrives at ' +
-              'its time, here as on every peer.'
+              'back.'
             : stages.size > 0
                 ? 'Paint on a picture from the menu, or double-click it.'
                 : '';
