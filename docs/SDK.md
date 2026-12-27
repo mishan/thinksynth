@@ -66,12 +66,15 @@ await engine.start({
 | `output` | the node the engine plays into; `ctx.destination` if not given |
 | `onLog` | what the engine and its workers have to say |
 
-`load(text, { seed, voices })` fetches the graphs the piece names
+`load(text, { seed, voices, graphs })` fetches the graphs the piece names
 (`dsp "..."` and `effect "..."`, outside `#` comments), the template
 libraries those and its inline graphs `use`, and the samples all of them
 name, and nothing else. A load waits for the edits asked for
 before it, and an edit asked for after it is made on the new piece. `voices` adds instruments of the page's own — the body of an
 `instrument` block, by name — on channels no chain plays, for `play()`.
+`graphs` is the text of any graph or library the page has itself, by the
+name it has under `dsp/`: that one is not fetched. A name already loaded
+keeps the text it had.
 
 `start({ fromBar, setup })` starts at a bar. Anything `setup` changes is
 stamped at the start itself, before anything is composed past it, so a
@@ -153,6 +156,45 @@ What does not change what is composed may go at once:
 `now` does not. `now` is the caller's word that the knob composes nothing. A knob bound to
 a composer stage's param and moved with `now` makes the look-ahead and the
 worklet disagree from there on.
+
+## A page with knobs
+
+`node wasm/web/livepage.mjs PAGE.js DIR [SDK]` makes a page to listen on:
+a player, a slider for each knob, and two settings, A and B, to flip
+between while it loops. DIR is static files with only what the piece needs.
+It must be served, since a worklet does not load from `file:`. To hear a
+branch's C++, build its SDK and name that directory as SDK.
+
+`PAGE.js` exports what is heard and what can be turned:
+
+```js
+export default {
+    title: 'A scale',
+    intro: 'Is it better slower?',
+    texts: ['C3 E3 G3', 'A2 C3 E3'],
+    start: { B: { step: 0.4 } },
+    groups: [{ title: 'Playing', knobs: [
+        { name: 'step', label: 'Step', min: 0.1, max: 1, step: 0.05,
+          def: 0.2, unit: 's', help: 'From one note to the next.' },
+        { name: 'level', label: 'Level', min: 0, max: 1, step: 0.05,
+          def: 0.8, now: true },
+    ] }],
+    piece: (text, s) => `...the .gen, with text and s.step in it...`,
+};
+```
+
+`texts` are what can be chosen or typed over. `start` is where A and B
+differ from the defaults. A knob is heard the next time through, unless it
+is `now`: then the piece must declare it (`@level = ${s.level};`) and only
+an instrument or an effect may read it, as for `knob()` above.
+
+It has played through at `section end;`, or without one when no note comes
+for as far ahead as the engine composes, a bar or two. So a piece that
+repeats, or that rests for longer than a bar, needs a `section end;`.
+
+The page has the graphs and samples that A and B name with each of
+`texts`, not ones that only another knob setting names. `PAGE.js` is the
+one file of yours it copies, so it can import nothing beside it.
 
 ## Under it
 

@@ -106,13 +106,13 @@ class Engine
         return this.editing;
     }
 
-    async loadNow (text, { seed = -1, voices = {} } = {})
+    async loadNow (text, { seed = -1, voices = {}, graphs = {} } = {})
     {
         const full = text + Object.entries(voices)
             .map(([name, body]) => `\ninstrument ${name} {\n${body}\n};\n`)
             .join('');
 
-        await this.fetchAssets(full);
+        await this.fetchAssets(full, graphs);
 
         const chains = new Promise((resolve) => { this.loaded = resolve; });
         const piece = await this.synth.loadPiece(full, seed);
@@ -154,7 +154,7 @@ class Engine
         return this;
     }
 
-    async fetchAssets (text)
+    async fetchAssets (text, graphs)
     {
         this.index ??= await this.get('dsp/index.json')
             .then((r) => r.json()).then((names) => new Set(names));
@@ -170,7 +170,8 @@ class Engine
             const fresh = [...new Set(names)].filter(
                 (n) => !this.sent.has(n) && !texts.has(n));
             const got = await Promise.all(fresh.map(
-                (n) => this.get(`dsp/${n}`).then((r) => r.text())));
+                (n) => graphs[n] ??
+                       this.get(`dsp/${n}`).then((r) => r.text())));
 
             fresh.forEach((n, i) => texts.set(n, got[i]));
             names = got.flatMap(usesOf);
