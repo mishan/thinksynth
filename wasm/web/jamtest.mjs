@@ -1373,6 +1373,9 @@ async function laneStepped (pages)
     const [A, B] = pages;
     const lane = () => A.page.evaluate(() => window.jam.lane());
     const chain = (await lane()).levels[0].indexOf(0);
+    const name = await A.page.evaluate(([c, n]) =>
+        [...window.jam.file(n).matchAll(/^chain (\w+)/gm)][c][1],
+    [chain, SECTIONS_PIECE]);
 
     await A.page.locator('#composerscroll').scrollIntoViewIfNeeded();
 
@@ -1391,13 +1394,13 @@ async function laneStepped (pages)
     /* Polled from here: waitForFunction takes an async answer for a yes. */
     const became = async (level) =>
     {
-        const there = ({ page }) => page.evaluate(async ([c, v, n]) =>
+        const there = ({ page }) => page.evaluate(async ([c, v, n, written]) =>
         {
             const dusk = /section dusk[^}]*/.exec(window.jam.file(n));
 
             return (await window.jam.lane()).levels[0][c] === v &&
-                   dusk?.[0].includes('= 0.5;') === (v === 0.5);
-        }, [chain, level, SECTIONS_PIECE]);
+                   dusk?.[0].includes(written);
+        }, [chain, level, SECTIONS_PIECE, ` ${name} = ${level};`]);
 
         for (let i = 0; i < 75; i++)
         {

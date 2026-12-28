@@ -71,6 +71,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
     let cued = -1;
     let marks = '';
 
+    /* What gives the pane the pointer back (open). */
+    let untouched = null;
+
     /* A grid that came while a value was being typed, drawn after. */
     let typing = false;
     let waiting = null;
@@ -526,7 +529,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             const pane = root.parentElement;
 
             pane.style.pointerEvents = 'none';
-            setTimeout(() => { pane.style.pointerEvents = ''; }, 500);
+            clearTimeout(untouched);
+            untouched = setTimeout(() => { pane.style.pointerEvents = ''; },
+                                   500);
             go(chain + 1, section + 1);
         },
 

@@ -3126,21 +3126,28 @@ try
         const lane = () => page.evaluate(() => window.solo.lane());
         const before = await lane();
 
-        /* Whether a click on the cell would land on it as it takes the
-           keyboard, as the second of a double-click does. */
+        /* How long after the cell takes the keyboard a click there would
+           land on it. */
         await page.evaluate(() =>
         {
-            window.cellTakesClick = (el) =>
-            {
-                const r = el.getBoundingClientRect();
-                const hit = document.elementFromPoint(r.x + r.width / 2,
-                                                      r.y + r.height / 2);
-
-                return el.contains(hit);
-            };
             document.getElementById('sessiongrid').addEventListener('focusin',
-                (e) => { window.takenEarly = window.cellTakesClick(e.target); },
-                { once: true });
+                ({ target }) =>
+                {
+                    const from = performance.now();
+                    const look = () =>
+                    {
+                        const r = target.getBoundingClientRect();
+                        const hit = document.elementFromPoint(
+                            r.x + r.width / 2, r.y + r.height / 2);
+
+                        if (target.contains(hit))
+                            window.clickableMs = performance.now() - from;
+                        else
+                            setTimeout(look, 20);
+                    };
+
+                    look();
+                }, { once: true });
         });
 
         const textBefore = await page.evaluate(() => window.solo.genText());
@@ -3172,13 +3179,13 @@ try
               'a level pressed on the canvas opens Session at that cell, ' +
               `and changes nothing: ${JSON.stringify(there)}`);
 
-        const settled = await until(
-            () => page.evaluate(() =>
-                window.cellTakesClick(document.activeElement)), (t) => t);
+        const clickableMs = await until(
+            () => page.evaluate(() => window.clickableMs),
+            (ms) => ms !== undefined);
 
-        check(settled && await page.evaluate(() => window.takenEarly) === false,
+        check(clickableMs > 400,
               'the second click of a double-click there does not reach ' +
-              'Session, and a later one does');
+              `Session, and a later one does: ${clickableMs} ms`);
 
         await page.evaluate(() => window.solo.pane('present', 'composerview'));
 
