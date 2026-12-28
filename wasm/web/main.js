@@ -154,7 +154,7 @@ const CC_EXPRESSION = 11;
  */
 const PANES = ['roll', 'bandview', 'seqview', 'composerview', 'sessionview',
                'knobs', 'channelbox', 'paramview', 'nodeview', 'keyboard',
-               'patchsource', 'growview', 'piecesource', 'detail', 'packs',
+               'devices', 'patchsource', 'growview', 'piecesource', 'detail', 'packs',
                'videoview', 'cameraview'];
 
 /* Which of them belong to which mode. Everything not named here is in
@@ -198,51 +198,43 @@ const modePanes = {
  */
 const PATCH_LAYOUT = {
     dir: 'row', size: [0.58, 0.42], kids: [
-        { dir: 'col', size: [0.64, 0.36], kids: [
-            { tabs: ['nodeview'] },
-            { tabs: ['keyboard'] }] },
+        { tabs: ['nodeview'] },
         { dir: 'col', size: [0.44, 0.38, 0.18], kids: [
             { tabs: ['paramview'] },
-            { tabs: ['patchsource'] },
+            { tabs: ['patchsource', 'devices'] },
             { tabs: ['detail'] }] }],
 };
 
-/* A patch growing opens on its list beside the keys, with its graph over
-   them: what it is now, how it got there, and something to play it on. */
+/* A patch growing opens on its graph beside its list: what it is now and
+   how it got there. */
 const GROW_LAYOUT = {
     dir: 'row', size: [0.58, 0.42], kids: [
-        { dir: 'col', size: [0.64, 0.36], kids: [
-            { tabs: ['nodeview'] },
-            { tabs: ['keyboard'] }] },
+        { tabs: ['nodeview'] },
         { dir: 'col', size: [0.5, 0.3, 0.2], kids: [
             { tabs: ['growview'] },
-            { tabs: ['paramview', 'patchsource'] },
+            { tabs: ['paramview', 'patchsource', 'devices'] },
             { tabs: ['detail'] }] }],
 };
 
-/* A sequence opens on the tracks and the keys, with the roll under them:
-   what you drew, what you can play over it, and what came out. */
+/* A sequence opens on the tracks, which want the whole height of a laptop,
+   with the roll a tab away. */
 const SEQ_LAYOUT = {
     dir: 'row', size: [0.62, 0.38], kids: [
-        { dir: 'col', size: [0.68, 0.32], kids: [
-            { tabs: ['seqview'] },
-            { tabs: ['roll'] }] },
-        { dir: 'col', size: [0.4, 0.3, 0.3], kids: [
+        { tabs: ['seqview', 'roll'] },
+        { dir: 'col', size: [0.55, 0.45], kids: [
             { tabs: ['paramview'] },
-            { tabs: ['keyboard'] },
-            { tabs: ['channelbox', 'piecesource'] }] }],
+            { tabs: ['channelbox', 'piecesource', 'devices'] }] }],
 };
 
 /* The players the whole height, for a band of eight to fit on a laptop,
-   and beside them the keys to play along on and what they all played. */
+   and beside them what they all played. */
 const BAND_LAYOUT = {
     dir: 'row', size: [0.68, 0.32], kids: [
         { tabs: ['bandview'] },
-        { dir: 'col', size: [0.36, 0.28, 0.36], kids: [
-            { tabs: ['keyboard'] },
+        { dir: 'col', size: [0.44, 0.56], kids: [
             { tabs: ['roll'] },
             { tabs: ['knobs', 'sessionview', 'channelbox', 'paramview',
-                     'piecesource'] }] }],
+                     'piecesource', 'devices'] }] }],
 };
 
 const PIECE_LAYOUT = {
@@ -252,12 +244,21 @@ const PIECE_LAYOUT = {
                most have no tracks for the sequencer to show. */
             { tabs: ['composerview', 'seqview', 'sessionview'] },
             { tabs: ['roll'] }] },
-        { dir: 'col', size: [0.26, 0.24, 0.26, 0.24], kids: [
+        { dir: 'col', size: [0.34, 0.32, 0.34], kids: [
             { tabs: ['knobs'] },
             { tabs: ['channelbox'] },
-            { tabs: ['piecesource'] },
-            { tabs: ['keyboard'] }] }],
+            { tabs: ['piecesource', 'devices'] }] }],
 };
+
+/* Each of them over the keys, which have the width of the window under
+   whatever the mode is showing. */
+const desktopLayouts = (keys = keysShare()) =>
+    Object.fromEntries(Object.entries({
+        patch: PATCH_LAYOUT, grow: GROW_LAYOUT, piece: PIECE_LAYOUT,
+        seq: SEQ_LAYOUT, band: BAND_LAYOUT,
+    }).map(([mode, over]) => [mode, {
+        dir: 'col', size: [1 - keys, keys],
+        kids: [over, { tabs: ['keyboard'] }] }]));
 
 /* A phone: a finger, on a screen that is narrow or held sideways with no
  * height -- the two shapes style.css calls small. The finger as well as
@@ -278,11 +279,11 @@ const PHONE = '(pointer: coarse) and (max-width: 40em), ' +
 
 /* The keys' strip in pixels rather than as a share: what a piano's shape
    lets the keys use at a phone's width (keyboard.js, fit) plus the octave
-   row is about 250px, and a share that fits one screen does not fit the
+   row is about 210px, and a share that fits one screen does not fit the
    next -- 0.4 left 70px empty above the keys at 412x915, and 0.32 took a
    quarter of them away at 360x780. Made a share of the room there is when
    the tiler is made, and no more than 0.4. */
-const KEYS_STRIP = 250;
+const KEYS_STRIP = 210;
 
 const keysShare = () =>
 {
@@ -353,8 +354,7 @@ function tile (phone, forced)
              : phone ? 'thinksynth:panes:touch' : 'thinksynth:panes:solo',
         layouts: sideways ? SIDEWAYS_LAYOUTS
                : phone ? phoneLayouts()
-               : { patch: PATCH_LAYOUT, grow: GROW_LAYOUT,
-                   piece: PIECE_LAYOUT, seq: SEQ_LAYOUT, band: BAND_LAYOUT },
+               : desktopLayouts(),
 
         /* A way back to the mode's layout that needs no Alt 0: a phone
            has no keys to press it with, and on a desktop it is a chord
@@ -5972,6 +5972,12 @@ async function init ()
         onChange: showChannels,
     });
     $('midioutdelay').addEventListener('change', () => video.delayed());
+    $('showdevices').addEventListener('click', () =>
+    {
+        /* Untiled, both are in the page, and it may be a screen away. */
+        panes.present('devices', { focus: false });
+        $('devices').scrollIntoView({ block: 'nearest' });
+    });
     $('mode').addEventListener('change', pickMode);
 
     $('load').addEventListener('click', () => loadPatch(true));

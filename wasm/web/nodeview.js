@@ -1671,6 +1671,15 @@ export async function createNodeView ({ files, history = null,
         });
     }
 
+    /* The patch's header, folded until asked for: the graph over it wants
+       the room. One element, so it stays as it was left. */
+    const about = document.createElement('details');
+
+    about.id = 'nodeabout';
+    about.append(document.createElement('summary'),
+                 document.createElement('div'));
+    about.firstElementChild.textContent = 'About this patch';
+
     /* The params panel: the selected box's args, described by the module
      * (src/NodePanel.cpp) and drawn by the renderer the knobs and the
      * channel's parameters use.
@@ -1711,7 +1720,11 @@ export async function createNodeView ({ files, history = null,
 
         const at = selected;
 
-        showPanel(box, panel, (row, typed) => commit(at, row, typed, node));
+        if (at < 0)
+            box.append(about);
+
+        showPanel(at < 0 ? about.lastElementChild : box, panel,
+                  (row, typed) => commit(at, row, typed, node));
 
         /* A wired row names the box its value comes from -- `lfo->out',
            `@cut = 0.5' -- and is a way there. Only a row that is all one

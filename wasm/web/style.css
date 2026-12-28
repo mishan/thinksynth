@@ -1510,6 +1510,8 @@ button.linkish {
 body.tiled h1 { font-size: 1.2em; margin: 0 0 0.2em; }
 body.tiled #about { margin: 0.2em 0; }
 body.tiled .row { margin: 0.4em 0; }
+body.tiled :is(#tuningrow, #nodeoutline, #nodeabout) { margin: 0.2em 0; }
+body.tiled :is(#nodesay, #nodeparams) { margin: 0; }
 
 /* The room page keeps everything but the join row in a section of its
    own, so the column goes through it. */
@@ -1989,6 +1991,19 @@ body.tiled #cameracanvas { flex: 1 1 0; min-height: 90px; max-height: none; }
    keys: it comes and goes as a box loses the focus, mid-click, and must
    not move what the click is aimed at. */
 #keysstate { order: 1; flex-basis: 100%; }
+
+/* The strip has room for it beside the buttons, and the keys under it are
+   as tall as what is left, so a line of its own would move them. */
+.keystrip #keysstate { order: 0; flex: 0 1 auto; }
+
+/* The keys as tall as the strip they are given, up to a piano's shape
+   (keyboard.js). */
+body.tiled .panebody .keystrip + #keys
+{
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 6rem;
+}
 
 /* An open controller pane on a line of its own, not beside the buttons. */
 #hidpane[open], #phonepane[open], #camerapane[open] { flex-basis: 100%; }

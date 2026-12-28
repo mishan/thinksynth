@@ -185,7 +185,8 @@ these are the rules across panes.
 
 ## 7. Not done yet
 
-- Both: the Keys pane as a short strip, with the device setup moved out of it.
+- Desktop: the Keys pane as a short strip, with the device setup moved out of
+  it, as the browser page has it.
 - Desktop: the Session pane.
 - Both: the patch editor (graph, params, the header strip) opened for the
   current channel from any mode, instead of from patch mode only. Decided:

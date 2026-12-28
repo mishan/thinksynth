@@ -81,8 +81,8 @@ and pressure and CC 74 reach a patch as each note's `aux0` and `aux1`
 and a note let go of is bent no further.
 
 A controller's knobs and sliders can move a patch's controls. On the desktop
-the MIDI routing pane maps one by hand. In the browser, press **MIDI in**,
-then **Learn knob**, and move a control on the patch panel and turn a knob,
+the MIDI routing pane maps one by hand. In the browser, press **Devices** over
+the keys, **MIDI in**, then **Learn knob**, and move a control on the patch panel and turn a knob,
 in either order. The knob then moves the control of that name on whatever
 patch the keys play, over that control's own range, so a menu steps through
 its entries. The browser keeps the mappings; **Remove** takes one away. The

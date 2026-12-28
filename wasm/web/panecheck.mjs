@@ -638,6 +638,64 @@ try
               () => document.activeElement.closest('#dsp') !== null),
           'and leaves the caret where the reader left it');
 
+    /* ---- the keys, on a laptop ---- */
+
+    for (const viewport of [{ width: 1366, height: 768 },
+                            { width: 1280, height: 720 }])
+    {
+        const lap = await (await browser.newContext({ viewport })).newPage();
+
+        lap.on('pageerror', (e) => errors.push(`laptop: ${e.message}`));
+        await lap.goto(base);
+        await lap.waitForFunction(() => window.solo?.settled !== undefined);
+        await lap.click('#start');
+        await lap.waitForFunction(
+            () => !('unstarted' in document.body.dataset), null,
+            { timeout: 60000 });
+
+        /* The part of the keys' height that can be seen and pressed. */
+        const seen = () => lap.evaluate(() =>
+        {
+            const keys = document.getElementById('keys');
+            const r = keys.getBoundingClientRect();
+            let n = 0;
+
+            for (let y = Math.ceil(r.top) + 1; y < r.bottom - 1; y++)
+                if (keys.contains(document.elementFromPoint(
+                    r.left + r.width / 2 + 3, y)))
+                    n++;
+
+            return { tall: Math.round(r.height), all: n >= r.height - 4 };
+        });
+        const cut = [];
+
+        for (const mode of ['seq', 'band', 'piece', 'patch', 'grow'])
+        {
+            await lap.selectOption('#mode', mode);
+            await lap.evaluate(() => window.solo.settled());
+
+            for (const devices of [false, true])
+            {
+                if (devices)
+                    await lap.click('#showdevices');
+
+                await lap.waitForTimeout(100);
+
+                const at = await seen();
+                const midi = await lap.isVisible('#midi');
+
+                if (!at.all || at.tall < 90 || midi !== devices)
+                    cut.push(`${mode} ${JSON.stringify({ devices, midi,
+                                                          ...at })}`);
+            }
+        }
+
+        check(cut.length === 0,
+              `at ${viewport.width}x${viewport.height} every mode shows the ` +
+              `keys whole, and Devices opens clear of them: ${cut.join(', ')}`);
+        await lap.context().close();
+    }
+
     /* ---- the tracks, loaded behind another tab ---- */
 
     /* The pane is built from the `piece' message a load sends once. Made
@@ -931,8 +989,8 @@ try
         site: document.getElementById('site').closest('#menu') !== null,
     }));
 
-    check(!menu.open && !menu.row && menu.listed === 'patchsource detail videoview' &&
-          menu.site,
+    check(!menu.open && !menu.row && menu.site &&
+          menu.listed === 'devices patchsource detail videoview',
           'a phone lists the closed panes in its menu and not over the ' +
           `layout, with the source link: ${menu.listed}`);
 

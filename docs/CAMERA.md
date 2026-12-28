@@ -7,8 +7,8 @@ loud as the strike was quick. Or as a theremin, which tracks your two hands
 
 ## Setting it up
 
-Start the synth, then press **Camera** beside **MIDI in** and let the page
-use the camera. Nine squares appear beside the button and light as the camera
+Start the synth, press **Devices** over the keys, then **Camera**, and let
+the page use the camera. Nine squares appear beside the button and light as the camera
 sees each zone move, and the **Camera** pane opens beside the keys: the
 picture, mirrored, with the nine zones over it. Each zone lights as it
 moves, it strikes its note once the bar along its foot passes the tick,
