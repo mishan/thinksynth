@@ -102,6 +102,7 @@
 #include "twdraw.h"
 
 #include "ComposerCanvas.h"
+#include "gui-util.h"
 #include "RollCanvas.h"
 #include "thcFreeze.h"
 #include "thcGenEdit.h"
@@ -5344,7 +5345,10 @@ EMSCRIPTEN_KEEPALIVE int tw_stage_draw (int chain, int stage, double w,
         return -1;
 
     cairo_t *cr = twDrawingBegin();
+    double r, g, b;
 
+    gthStageColor(tw_chain_channel(chain), r, g, b);
+    cairo_set_source_rgb(cr, r, g, b);
     s->plugin->draw(s->state, cr, w, h);
 
     return cairo2d_op_words(cr);

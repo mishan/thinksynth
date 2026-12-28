@@ -35,6 +35,7 @@ import { IDEAS as GALLERY, PHRASE, SOUNDS, addOps, freeName, ideaNamed,
          removeOps } from './bandideas.js';
 import { MOODS, ROOTS, inKey, keyNotes, keyOf, keyOps } from './bandkey.js';
 import { fitChords, followers } from './bandchords.js';
+import { colorBy } from './channelcolor.js';
 import { replay } from './replay.js';
 import { gestureOn } from './seqview.js';
 
@@ -1446,6 +1447,7 @@ export function createBand ({ piece, params, vary, keep, rest, say, tell,
                                        levelIn(scene(), p) === 0);
         el.dataset.chain = p.name;
         el.dataset.channel = String(p.channel);
+        colorBy(el, p.channel);
         el.setAttribute('role', 'group');
         el.setAttribute('aria-label', nameOf(p));
 

@@ -585,7 +585,10 @@ extern "C" {
      * runs in an AudioWorklet that has no canvas and no drawing at all
      * (docs/JAM.md) -- compiles the composer without it. Absent, it is
      * simply an optional export the module does not offer, which is what
-     * thcPlugin::hasDraw already answers for. */
+     * thcPlugin::hasDraw already answers for.
+     *
+     * The context's source is set, on the way in, to the color of the
+     * channel the chain plays on. */
     THINK_PLUGIN_API void composer_draw (void *state, cairo_t *cr,
                                          double w, double h);
 

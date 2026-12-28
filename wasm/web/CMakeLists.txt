@@ -403,7 +403,7 @@ target_link_options(thinkhid PRIVATE
 # is a site on its own: serve it, or put it anywhere that serves files.
 #
 set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.js keyboard.js
-                keyfocus.js panel.js patch.js host.js worklet.js
+                keyfocus.js panel.js patch.js host.js worklet.js channelcolor.js
                 engine.js mic.js midi.js midimap.js midiroutesui.js midiout.js
                 midioutui.js clock.js
                 camera.js cameraview.js camworker.js handworker.js hid.js videoview.js videoworker.js videopart.js videoscale.js mirror.js
@@ -684,7 +684,7 @@ endif()
 set(BUNDLE_SOURCES jam.js chat.js room.js mesh.js editor.js doc.js uses.js clock.js
                    account.js accountui.js confusables.js
                    commands.js host.js keyboard.js panel.js patch.js mic.js
-                   midi.js midiout.js midioutui.js ../tape.mjs
+                   midi.js midiout.js midioutui.js channelcolor.js ../tape.mjs
                    canvasview.js composerview.js nodeview.js rollview.js
                    tapediff.js offline.js layouts.js sourcebox.js seqview.js
                    packs.js evolveui.js roomundo.js

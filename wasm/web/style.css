@@ -67,6 +67,24 @@
     --tok-knob:    #a0306a;
     --tok-field:   #00737d;
     --tok-invalid: #c62828;
+
+    /* A color per channel, twelve and round again (channelcolor.js): --ink
+       on a light ground, which the keys are in either theme; --ch on the
+       page's own ground; and --paint under white text. The dark theme's
+       --ch is what the canvases draw in (src/gui-util.h). */
+    --ink1: #b43e35; --ink2: #0f7f5d; --ink3: #7f50b4; --ink4: #8b6408;
+    --ink5: #017890; --ink6: #ad3c6f; --ink7: #477c06; --ink8: #4b62c4;
+    --ink9: #ab4c03; --ink10: #0b7d73; --ink11: #95479f; --ink12: #7a6d0b;
+    --ch1: var(--ink1); --ch2: var(--ink2); --ch3: var(--ink3);
+    --ch4: var(--ink4); --ch5: var(--ink5); --ch6: var(--ink6);
+    --ch7: var(--ink7); --ch8: var(--ink8); --ch9: var(--ink9);
+    --ch10: var(--ink10); --ch11: var(--ink11); --ch12: var(--ink12);
+    --paint1: var(--ink1); --paint2: var(--ink2);
+    --paint3: var(--ink3); --paint4: var(--ink4);
+    --paint5: var(--ink5); --paint6: var(--ink6);
+    --paint7: var(--ink7); --paint8: var(--ink8);
+    --paint9: var(--ink9); --paint10: var(--ink10);
+    --paint11: var(--ink11); --paint12: var(--ink12);
 }
 
 /* The system's accent, or a blue in a browser that will not name it, as
@@ -136,8 +154,28 @@
         --tok-knob:    #f08dbd;
         --tok-field:   #56c7d6;
         --tok-invalid: #ff6b6b;
+
+        --ch1: #f98f82; --ch2: #4ecb9d; --ch3: #c29cf5; --ch4: #dca743;
+        --ch5: #26c4e8; --ch6: #f18db4; --ch7: #90c36a; --ch8: #94acff;
+        --ch9: #f49665; --ch10: #1bcbbd; --ch11: #d994e1; --ch12: #c4b345;
+        --paint1: #642721; --paint2: #024934; --paint3: #472f63; --paint4: #513801;
+        --paint5: #064553; --paint6: #60263f; --paint7: #29470d; --paint8: #2c396c;
+        --paint9: #622b09; --paint10: #034742; --paint11: #532b58; --paint12: #463e01;
     }
 }
+
+[data-color="1"] { --c: var(--ch1); --ink: var(--ink1); --paint: var(--paint1); }
+[data-color="2"] { --c: var(--ch2); --ink: var(--ink2); --paint: var(--paint2); }
+[data-color="3"] { --c: var(--ch3); --ink: var(--ink3); --paint: var(--paint3); }
+[data-color="4"] { --c: var(--ch4); --ink: var(--ink4); --paint: var(--paint4); }
+[data-color="5"] { --c: var(--ch5); --ink: var(--ink5); --paint: var(--paint5); }
+[data-color="6"] { --c: var(--ch6); --ink: var(--ink6); --paint: var(--paint6); }
+[data-color="7"] { --c: var(--ch7); --ink: var(--ink7); --paint: var(--paint7); }
+[data-color="8"] { --c: var(--ch8); --ink: var(--ink8); --paint: var(--paint8); }
+[data-color="9"] { --c: var(--ch9); --ink: var(--ink9); --paint: var(--paint9); }
+[data-color="10"] { --c: var(--ch10); --ink: var(--ink10); --paint: var(--paint10); }
+[data-color="11"] { --c: var(--ch11); --ink: var(--ink11); --paint: var(--paint11); }
+[data-color="12"] { --c: var(--ch12); --ink: var(--ink12); --paint: var(--paint12); }
 
 body
 {
@@ -705,13 +743,30 @@ details { margin: 0.8em 0; }
 
 #channels .row { margin: 0.3em 0; }
 
-#channels .chan
+.channel .chan, .trackhead .chan
 {
     font: 13px ui-monospace, monospace;
     color: var(--dim);
     min-width: 2em;
     text-align: right;
 }
+
+/* A channel's number on a plate of its color, wherever it is written. */
+[data-color] > .chan, [data-color] > .trackhead .chan,
+select[data-color]
+{
+    background-color: var(--paint);
+    color: white;
+}
+
+[data-color] > .chan, [data-color] > .trackhead .chan
+{
+    border-radius: 3px;
+    padding: 0.1em 0;
+    text-align: center;
+}
+
+select[data-color] option { background: var(--ctl); color: var(--fg); }
 
 /* A channel the piece aimed itself. Nothing to choose, so nothing that
    looks like a control. */
@@ -742,22 +797,15 @@ details { margin: 0.8em 0; }
 #tracks { margin: 0.4em 0; }
 
 .track { margin: 0 0 0.6em; }
+.track[data-color] { border-left: 4px solid var(--c); padding-left: 0.4em; }
 
 .trackhead { margin: 0 0 0.2em; align-items: baseline; }
-
-.trackhead .chan
-{
-    font: 13px ui-monospace, monospace;
-    color: var(--dim);
-    min-width: 2em;
-    text-align: right;
-}
 
 .trackhead .what { color: var(--dim); font-size: 0.9em; }
 
 /* The current channel's tracks: the number at full strength, after the
    pointer seqview puts before it. */
-.trackhead .chan.current { color: inherit; }
+.trackhead .chan.current { font-weight: bold; }
 
 /* What plays this track. Narrow enough that four of them down a pane do
    not read as a form, wide enough for a drawer's name and a patch's. */
@@ -899,7 +947,7 @@ details { margin: 0.8em 0; }
    key of its own that has landed. Before .held, which wins on a key that
    is both. */
 #keys .heard { fill: url(#keyheard); }
-#keys .held  { fill: var(--key-held); }
+#keys .held  { fill: var(--ink, var(--key-held)); }
 #keys .ground { fill: var(--heard); }
 #keys .stripe { fill: var(--key); }
 
@@ -1277,6 +1325,7 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
  * a narrow window gets one column rather than sliders squeezed to a nub.
  */
 #params { margin: 0.5rem 0; font-size: 0.9rem; }
+#params[data-color] input { accent-color: var(--c); }
 
 /* WCAG 2.2's minimum target: rows 0.3rem apart put a 16-pixel slider's
    neighbors inside its 24 pixels. A touch screen's 44 is further down. */
@@ -1850,15 +1899,15 @@ body.tiled .panelrows
     }
 }
 
-/* The band (bandview.js): a card per player, colored by its role. */
+/* The band (bandview.js): a card per player, in its channel's color. */
 #players { display: grid; gap: 0.5rem;
            grid-template-columns:
                repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); }
 .player
 {
-    --role: var(--dim);
-    /* The role's color as text, far enough from the card's to read. */
-    --role-text: color-mix(in srgb, var(--role) 55%, var(--fg));
+    --own: var(--c, var(--dim));
+    /* The color as text, far enough from the card's to read. */
+    --own-text: color-mix(in srgb, var(--own) 55%, var(--fg));
     display: grid;
     /* The octave's column kept where a drum has none, so every card's
        picture starts at one place. */
@@ -1874,18 +1923,13 @@ body.tiled .panelrows
     transition: background-color 0.3s;
     padding: 0.4rem 0.7rem;
     border: 1px solid var(--line);
-    border-left: 5px solid var(--role);
+    border-left: 5px solid var(--own);
     border-radius: 8px;
     background: var(--panel);
 }
-.player.drums   { --role: #d9534f; }
-.player.bass    { --role: #3d8fd6; }
-.player.chords  { --role: #8f6fd6; }
-.player.melody  { --role: #2fae7a; }
-.player.texture { --role: #d98a3d; }
 /* Lit for a moment by each note it plays (not under reduced motion):
    faint, so that a busy hat is not a flashing light. */
-.player.sounding { background: color-mix(in srgb, var(--role) 12%,
+.player.sounding { background: color-mix(in srgb, var(--own) 12%,
                                          var(--panel));
                    transition: none; }
 /* Its controls kept readable: only what it plays is dimmed. */
@@ -1897,28 +1941,28 @@ body.tiled .panelrows
                align-items: baseline; gap: 0 0.5rem; }
 .player .who b { font-size: 1.05rem; }
 .player .role, .player .sound, .player .idea { font-size: 0.8rem; }
-.player .role { color: var(--role-text); text-transform: uppercase;
+.player .role { color: var(--own-text); text-transform: uppercase;
                 letter-spacing: 0.05em; }
 .player .sound, .player .idea { color: var(--dim); }
 .player .octave { grid-area: octave; display: flex; flex-direction: column;
                   gap: 0.2rem; }
 .player .octave .at { font-size: 0.75rem; text-align: center;
                       color: var(--dim); }
-.player .octave .at.moved { color: var(--role-text); font-weight: bold; }
+.player .octave .at.moved { color: var(--own-text); font-weight: bold; }
 .player .octave button[aria-disabled="true"] { opacity: 0.4; }
 .player .moves { grid-area: moves; display: flex; flex-wrap: wrap;
                  gap: 0.3rem; }
 .player .volume { grid-area: volume; display: flex; align-items: center;
                   gap: 0.4rem; font-size: 0.8rem; color: var(--dim); }
 /* The text shade, because a browser darkens a slider's whole track under an
-   accent too light to stand out on it, and only some roles are. */
-.player .volume input { width: 8rem; accent-color: var(--role-text); }
+   accent too light to stand out on it, and only some channels' are. */
+.player .volume input { width: 8rem; accent-color: var(--own-text); }
 .player .takes { grid-area: takes; display: flex; gap: 0.2rem;
                  flex-wrap: wrap; }
 .player .takes button { min-width: 1.8rem; min-height: 24px;
                         padding: 0 0.3rem; }
-.player .takes button.on { border-color: var(--role);
-                           color: var(--role-text);
+.player .takes button.on { border-color: var(--own);
+                           color: var(--own-text);
                            font-weight: bold; }
 
 /* The player's own picture, as its plugin draws it: a grid to click, a
@@ -1959,7 +2003,7 @@ body.tiled .panelrows
     height: 0.9rem;
     margin: -0.45rem 0 0 -0.45rem;
     border-radius: 50%;
-    background: var(--role);
+    background: var(--own);
     pointer-events: none;
 }
 

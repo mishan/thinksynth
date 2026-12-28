@@ -42,6 +42,7 @@
  * arithmetic. That is what keeps one tape.
  */
 
+import { colorBy } from './channelcolor.js';
 import { replay } from './replay.js';
 
 /* A row of the grid, in CSS pixels, and what a track may be at its
@@ -316,6 +317,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             const what = document.createElement('span');
 
             row.className = 'track';
+            colorBy(row, track.channel);
             head.className = 'row trackhead';
 
             /* The file's numbering, 1-16, which is what the channels

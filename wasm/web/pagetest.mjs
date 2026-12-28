@@ -9059,6 +9059,115 @@ try
             await pg.context().close();
         }
 
+        /* A channel wears one color, in the canvases' list and in the
+           page's: thirteen tracks, the last back at the first's. */
+        {
+            const text = 'name "Colors";\n' +
+                [...Array(13).keys()].map((c) =>
+                    `chain t${c + 1} { stage s gen::grid { notes = "C4"; ` +
+                    'steps = 4; rows = 1; cells = "x..."; ' +
+                    'period = 0.25 beats; }; ' +
+                    `sink { channel = ${c + 1}; }; };\n`).join('');
+            const pg = await visit(url, {
+                colorScheme: 'dark', viewport: { width: 1300, height: 900 } });
+
+            await setText(pg, text);
+
+            /* Drawn only while they are on the screen. */
+            await pg.evaluate(() => scrollTo(0, 0));
+
+            /* The first step's cell in each, on whichever row it is. */
+            const read = () => pg.evaluate(() =>
+                [...document.querySelectorAll('#tracks .track')].map((row) =>
+                {
+                    const c = row.querySelector('canvas');
+                    const d = c.getContext('2d').getImageData(
+                        Math.round(c.width / 8), 0, 1, c.height).data;
+                    const lit = [...Array(c.height).keys()].find(
+                        (y) => d[y * 4 + 3] === 255) ?? 0;
+
+                    return { cell: `rgb(${[...d.slice(lit * 4, lit * 4 + 3)]
+                                 .join(', ')})`,
+                             row: getComputedStyle(row).borderLeftColor };
+                }));
+
+            let colors = [];
+
+            for (let k = 0; k < 50 && !(colors.length === 13 && colors.every(
+                (c) => c.cell !== 'rgb(0, 0, 0)')); k++)
+            {
+                await pg.waitForTimeout(100);
+                colors = await read();
+            }
+
+            check(colors.length === 13 &&
+                  colors.every((c) => c.cell === c.row) &&
+                  new Set(colors.map((c) => c.row)).size === 12 &&
+                  colors[12].row === colors[0].row,
+                  'a track\'s cells and its row are its channel\'s color: ' +
+                  JSON.stringify(colors));
+
+            /* What shows the current channel follows it. */
+            const shown = () => pg.evaluate(() =>
+                ['keychan', 'paramchan', 'params', 'keys'].map((id) =>
+                    document.getElementById(id).dataset.color).join());
+            const pick = async (c) =>
+            {
+                await choose(pg, '#paramchan', { value: String(c) });
+                return shown();
+            };
+            const picks = [await pick(4), await pick(12)];
+
+            await chooseMode(pg, 'patch');
+
+            const patch = await pg.evaluate(() =>
+                document.getElementById('keys').dataset.color);
+
+            check(picks.join(' ') === '5,5,5,5 1,1,1,1' && patch === '1',
+                  'the keys and the controls wear the current channel\'s ' +
+                  `color: ${picks.join(' ')}, a patch's ${patch}`);
+
+            const plates = async (colorScheme) =>
+            {
+                await pg.emulateMedia({ colorScheme });
+                return pg.evaluate(() =>
+                {
+                    const probe = document.createElement('div');
+
+                    probe.append(document.createElement('span'));
+                    probe.firstChild.className = 'chan';
+                    document.body.append(probe);
+
+                    const light = (rgb) =>
+                    {
+                        const [r, g, b] = rgb.match(/\d+/g).map((v) =>
+                            v / 255 <= 0.04045 ? v / 255 / 12.92
+                                : ((v / 255 + 0.055) / 1.055) ** 2.4);
+
+                        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                    };
+                    const worst = Math.min(...[...Array(12).keys()].map((k) =>
+                    {
+                        probe.dataset.color = k + 1;
+
+                        const s = getComputedStyle(probe.firstChild);
+
+                        return (light(s.color) + 0.05) /
+                               (light(s.backgroundColor) + 0.05);
+                    }));
+
+                    probe.remove();
+                    return worst;
+                });
+            };
+            const contrast = [await plates('light'), await plates('dark')];
+
+            check(contrast.every((c) => c >= 4.5 && c < 21),
+                  'a channel\'s number can be read on its color: ' +
+                  contrast.map((c) => c.toFixed(1)).join(', '));
+            await pg.context().close();
+        }
+
         /* A browser that holds the sound until a press: the page loads
            whole and silent, and the first press is heard. */
         for (const [what, options, act] of [
