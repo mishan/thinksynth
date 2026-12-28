@@ -8843,17 +8843,18 @@ try
             await from.context().close();
 
             const ctx = await browser.newContext({ serviceWorkers: 'block' });
-            let late = 0;
+            const held = [];
 
+            /* Start itself waits for the defaults, so what it asks for
+               goes through. */
             await ctx.route('**/*.patch', async (r) =>
             {
-                if (!r.request().url().endsWith(preset))
-                {
-                    late++;
-                    await new Promise((go) => setTimeout(go, 6000));
-                }
-
-                await r.continue().catch(() => {});
+                if (r.request().url().endsWith(preset) ||
+                    await r.request().frame().evaluate(
+                        () => 'unstarted' in document.body.dataset))
+                    await r.continue();
+                else
+                    held.push(r);
             });
 
             const pg = await visit(await linkTo({ mode: 'seq', text,
@@ -8861,9 +8862,10 @@ try
                                    { context: ctx });
             const file = await pg.evaluate(() => window.solo.patchText(3));
 
-            check(late > 0 && /title Electric Bass/.test(file),
+            check(held.length > 0 && /title Electric Bass/.test(file),
                   'a link\'s preset is played before the other patches are ' +
-                  `read: ${late} late, ${file.length} bytes`);
+                  `read: ${held.length} held, ${file.length} bytes`);
+            await Promise.all(held.map((r) => r.abort()));
             await ctx.close();
         }
 
