@@ -184,6 +184,9 @@ these are the rules across panes.
   file, so there the rule is only that a rebuild keeps the history.
 - **A number beside a slider has no stepper buttons**; a number with no slider
   keeps them.
+- **A time or a frequency has a slider that is not even** (browser): it goes by
+  ratio, as both are heard, so the short and low end has room. A narrow range,
+  and anything else, is even.
 
 ## 7. Not done yet
 

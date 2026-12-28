@@ -245,6 +245,109 @@ function widen (input, row, value)
         input.max = value;
 }
 
+/* What a row is measured in: a duration's units, or what its label says, which
+   is where a patch writes that a plain number is hertz. */
+const unitOf = ({ units, label = '' }) =>
+    units || (/\((ms|s|Hz)\)$/.exec(label)?.[1] ?? '');
+
+/* Where a time or a frequency sits along its slider, from 0 to 1, and the
+ * value there; null for a row whose slider is even.
+ *
+ * Both are heard in ratios. On an even slider 4 ms of a 2 s attack is at the
+ * wall, and half the travel of a cutoff is its top octave. A range from 0 has
+ * no ratio to go by and is cubed. The value is rounded to three digits, which
+ * is finer than a hand is.
+ */
+export function travel (row)
+{
+    const { lo, hi } = row;
+    const unit = unitOf(row);
+
+    if (!['ms', 's', 'Hz'].includes(unit) ||
+        (unit === 's' ? hi * 1000 : hi) < 20)
+        return null;
+
+    const held = (v) => Math.min(Math.max(v, lo), hi);
+    const near = (p, v) => p <= 0 ? lo : p >= 1 ? hi
+        : held(Number(v.toPrecision(3)));
+
+    if (lo > 0 && hi / lo >= 20)
+        return { at: (v) => Math.log(held(v) / lo) / Math.log(hi / lo),
+                 to: (p) => near(p, lo * (hi / lo) ** p) };
+
+    if (lo === 0)
+        return { at: (v) => Math.cbrt(held(v) / hi),
+                 to: (p) => near(p, hi * p ** 3) };
+
+    return null;
+}
+
+/* A range input over a row's value, through its travel(): put(v) shows a
+   value, read() is the one it is at, and say() names it to a screen reader,
+   which would otherwise read how far along it is. */
+function ranged (input, row)
+{
+    let { lo, hi } = row;
+    let way = travel(row);
+
+    if (way === null)
+    {
+        input.min = lo;
+        input.max = hi;
+        input.step = row.step > 0 ? row.step : 'any';
+
+        return { read: () => input.value, say: () => {},
+                 put: (v) => { widen(input, row, Number(v)); input.value = v; } };
+    }
+
+    const read = () => way.to(Number(input.value));
+    const say = (text) => input.setAttribute(
+        'aria-valuetext', `${brief(text)} ${unitOf(row)}`);
+    const put = (v) =>
+    {
+        const n = Number(v);
+
+        if (row.bounded === false && Number.isFinite(n) && (n < lo || n > hi))
+        {
+            [lo, hi] = [Math.min(lo, n), Math.max(hi, n)];
+            way = travel({ ...row, lo, hi }) ?? way;
+        }
+
+        input.value = way.at(n);
+        say(spell(n, row.decimals));
+    };
+
+    input.min = 0;
+    input.max = 1;
+    input.step = 'any';
+
+    /* A hundredth of the travel, and never less than the row can show: at
+       the foot of a long one a hundredth rounds to no change at all. */
+    input.addEventListener('keydown', (e) =>
+    {
+        const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1,
+                     PageUp: 10, PageDown: -10 }[e.key];
+
+        if (by === undefined || e.ctrlKey || e.altKey || e.metaKey)
+            return;
+
+        e.preventDefault();
+
+        const p = Number(input.value);
+        const was = Number(spell(way.to(p), row.decimals));
+        const least = row.step > 0 ? row.step : 0;
+        const next = Number(spell(way.to(p + by / 100), row.decimals));
+
+        put(Math.min(Math.max(
+            Math.abs(next - was) < least ? was + Math.sign(by) * least : next,
+            lo), hi));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    return { read, put, say };
+}
+
 /* The control for one row, and how to put a value into it afterwards.
  *
  * Each returns the element to place and registers itself in `bound' under
@@ -261,10 +364,10 @@ function makeSlider (row, emit, bound)
     box.className = 'panelcontrol';
 
     input.type = 'range';
-    input.min = row.lo;
-    input.max = row.hi;
-    input.step = row.step > 0 ? row.step : 'any';
-    input.value = row.value;
+
+    const { read, put, say } = ranged(input, row);
+
+    put(row.value);
     input.disabled = !row.editable;
 
     /* A number box beside the slider, not a label: a filter cutoff is
@@ -285,12 +388,16 @@ function makeSlider (row, emit, bound)
        value anybody meant. */
     input.addEventListener('input', () =>
     {
-        shown.value = brief(spell(input.value, row.decimals));
-        emit(spell(input.value, row.decimals));
+        const text = spell(read(), row.decimals);
+
+        shown.value = brief(text);
+
+        say(text);
+        emit(text);
     });
 
     input.addEventListener('change', () =>
-        emit.commit?.(spell(input.value, row.decimals)));
+        emit.commit?.(spell(read(), row.decimals)));
 
     shown.addEventListener('change', () =>
     {
@@ -301,13 +408,12 @@ function makeSlider (row, emit, bound)
            saying it, since what is on the panel is what the module has. */
         if (taken === null)
         {
-            shown.value = brief(spell(input.value, row.decimals));
+            shown.value = brief(spell(read(), row.decimals));
             return;
         }
 
-        widen(input, row, Number(taken));
         shown.value = brief(taken);
-        input.value = taken;
+        put(taken);
 
         emit(taken);
         emit.commit?.(taken);
@@ -325,8 +431,7 @@ function makeSlider (row, emit, bound)
         if (held(input) || held(shown))
             return;
 
-        widen(input, row, value);
-        input.value = value;
+        put(value);
         shown.value = brief(spell(value, row.decimals));
     });
 
