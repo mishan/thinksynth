@@ -10,6 +10,7 @@
     "browsertest": "node browsertest.mjs",
     "pagetest": "node pagetest.mjs",
     "sdkcheck": "node sdkcheck.mjs",
+    "livecheck": "node livecheck.mjs",
     "keycheck": "node keycheck.mjs",
     "patchcheck": "node patchcheck.mjs",
     "dspcatalogcheck": "node dspcatalogcheck.mjs",

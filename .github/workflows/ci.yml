@@ -1250,6 +1250,11 @@ jobs:
         working-directory: wasm/web
         run: node sdkcheck.mjs ../../build-web/sdk
 
+      - name: A listening page plays what its knobs say
+        if: matrix.browser == 'chromium'
+        working-directory: wasm/web
+        run: node livecheck.mjs ../../build-web/sdk
+
       # And the page tiled: every pane adopted into a layout and every one
       # of them put back where it was when the window narrows, which is
       # the claim that lets the harness above go on running against the
