@@ -65,7 +65,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { pickMode } from './controls.mjs';
+import { pickMode, play, stop } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1064,6 +1064,79 @@ try
               !document.getElementById('menu').open &&
               document.getElementById('panetab-detail') !== null),
           'and a pane tapped there is back, with the menu closed');
+
+    /* What is done with a file is in the menu too, which leaves the header
+       two rows, playing or not. */
+    const header = {};
+
+    /* How many rows, a control below the middle of the one before it
+       starting one, and what runs off the screen, at two phones' widths. */
+    const measure = async (when) =>
+    {
+        for (const width of [360, 412])
+        {
+            await phone.setViewportSize({ width, height: 915 });
+            await phone.waitForTimeout(100);
+            header[`${when} ${width}`] = await phone.evaluate((w) =>
+            {
+                const shown = [...document.querySelectorAll(
+                    '#chrome :is(button, select)')]
+                    .filter((c) => c.checkVisibility())
+                    .map((c) => [c.id, c.getBoundingClientRect()])
+                    .sort(([, a], [, b]) => a.top - b.top);
+                const rows = shown.filter(([, r], i) => i === 0 ||
+                    r.top > (shown[i - 1][1].top + shown[i - 1][1].bottom) / 2);
+
+                return [rows.length, ...shown
+                    .filter(([, r]) => r.right > w).map(([id]) => id)].join(' ');
+            }, width);
+        }
+    };
+
+    for (const mode of ['seq', 'piece'])
+    {
+        await pickMode(phone, mode);
+        await phone.evaluate(() => window.solo.settled());
+        await measure(`${mode} unstarted`);
+    }
+
+    await phone.tap('#start');
+    await phone.waitForFunction(
+        () => !('unstarted' in document.body.dataset), null,
+        { polling: 100, timeout: 60000 });
+
+    for (const mode of ['seq', 'piece'])
+    {
+        await pickMode(phone, mode);
+        await phone.evaluate(() => window.solo.settled());
+        await play(phone);
+        await phone.waitForFunction(
+            () => document.getElementById('position').textContent !== '',
+            null, { polling: 100, timeout: 10000 });
+        await measure(`${mode} playing`);
+        await stop(phone);
+    }
+
+    check(Object.keys(header).length === 8 &&
+          Object.values(header).every((h) => h === '2'),
+          `a phone's header is two rows, all of it on the screen: ${
+              JSON.stringify(header)}`);
+
+    await phone.tap('#menubutton');
+
+    const [saved] = await Promise.all([
+        phone.waitForEvent('download', { timeout: 10000 }),
+        phone.tap('#menufiles #savepiece')]);
+
+    check(/\.gen$/.test(saved.suggestedFilename()) &&
+          await phone.evaluate(() => !document.getElementById('menu').open),
+          `and Save, in its menu, saves and closes it: ${
+              saved.suggestedFilename()}`);
+
+    await pickMode(phone, 'patch');
+    await phone.tap('#menubutton');
+    check(await phone.isHidden('#menufiles'),
+          'and a patch, which has no file, has no File in its menu');
 
     await touch.close();
 
