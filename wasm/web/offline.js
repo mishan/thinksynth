@@ -52,6 +52,8 @@
  * the one build the worker has -- or the newer one it is holding, which
  * the ordinary load then asks for as above.
  *
+ *   idle()     resolves once what the page is still loading is in. A page
+ *              loaded past the worker is not kept for it: it loads again
  *   busy()     whether the page has something going a reload would lose
  *   offer(go)  a version is ready and not taken; go() asks, and resolves
  *              to whether the worker agreed
@@ -66,13 +68,22 @@ const RECHECK = 60 * 60 * 1000;
    with, so that the answer is given once. */
 const BYPASSED = 'thinksynth-bypassed';
 
-export async function keepOffline ({ busy = () => false,
+export async function keepOffline ({ idle = async () => {},
+                                     busy = () => false,
                                      offer = () => {} } = {})
 {
     if (!('serviceWorker' in navigator) ||
         (location.protocol !== 'https:' &&
          !new URLSearchParams(location.search).has('sw')))
         return;
+
+    const was = await navigator.serviceWorker.getRegistration();
+
+    if (navigator.serviceWorker.controller !== null)
+        sessionStorage.removeItem(BYPASSED);
+
+    if (navigator.serviceWorker.controller !== null || !was?.active)
+        await idle();
 
     const reg = await navigator.serviceWorker.register('sw.js');
 
@@ -105,8 +116,6 @@ export async function keepOffline ({ busy = () => false,
 
         return;
     }
-
-    sessionStorage.removeItem(BYPASSED);
 
     whenWaiting(reg, (next) =>
     {

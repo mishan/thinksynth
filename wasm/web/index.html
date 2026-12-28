@@ -17,8 +17,7 @@
      page has to say about it. One strip and not four lines of them,
      because tiled the window's height is the layout's and every line
      spent up here is a line the panes below do not get -- which is why
-     the status sits beside the controls rather than over them, and why
-     Start goes once there is a synth to have started. It is what a
+     the status sits beside the controls rather than over them. It is what a
      Gtk::HeaderBar is on the desktop. -->
 <header class="row" id="chrome">
   <!-- A phone's menu: what the header and the row of closed panes over
@@ -43,26 +42,8 @@
     <button id="update" hidden title="A new version is ready">Update</button>
   </span>
 
-  <button id="start">Start</button>
-  <script>
-    /* A press before main.js is listening, kept for it. The audio is made
-       here because Safari starts it only inside a press. */
-    document.getElementById('start').onclick = ({ target }) =>
-    {
-        target.disabled = target.pressed = true;
-        document.getElementById('status').textContent = 'Starting...';
-
-        try
-        {
-            target.context = new AudioContext({ latencyHint: 'interactive' });
-            target.context.resume();
-        }
-        catch
-        {
-            /* Tried again, and said, by start(). */
-        }
-    };
-  </script>
+  <!-- Shown when what the synth needs could not be loaded. -->
+  <button id="retry" hidden>Try again</button>
 
   <!-- The modes as tabs, and on a phone as a menu: tile() in main.js shows
        the one there is room for. -->
@@ -111,7 +92,7 @@
              value="1" disabled>
       <span id="speedis">1.00&times;</span></label>
 
-    <span id="clock">0:00.0</span>
+    <span id="clock">0:00.0 (stopped)</span>
 
     <!-- On a phone the tempo, the speed and the clock fold behind this,
          since the strip is a row of the little height there is. Shown only
@@ -184,7 +165,7 @@
     </div>
   </details>
 
-  <span id="status" role="status">Press Start, then play.</span>
+  <span id="status" role="status">Loading...</span>
 </header>
 
 <main>

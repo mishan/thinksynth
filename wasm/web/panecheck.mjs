@@ -65,7 +65,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { pickMode, play, stop } from './controls.mjs';
+import { holdSynth, pickMode, play, stop, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -288,10 +288,7 @@ try
        canvases in it. The graph is folded away in the document, so it is
        in the drawer rather than in the layout, and neither of them should
        be asking the mirror for anything in patch mode. */
-    await page.click('#start');
-    await page.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(page);
 
     /* ---- and the chrome, which is one strip ---- */
 
@@ -309,8 +306,8 @@ try
             .map((el) => el.id || el.tagName.toLowerCase()));
 
     check(await page.evaluate(
-              () => !document.getElementById('start').checkVisibility()),
-          'Start goes once there is a synth to have started');
+              () => !document.getElementById('retry').checkVisibility()),
+          'nothing offers to try again once the synth has loaded');
 
     check(JSON.stringify(await strip()) === JSON.stringify(['chrome']),
           `and patch mode's chrome is the one strip: ${
@@ -650,7 +647,7 @@ try
         lap.on('pageerror', (e) => errors.push(`laptop: ${e.message}`));
         await lap.goto(base);
         await lap.waitForFunction(() => window.solo?.settled !== undefined);
-        await lap.click('#start');
+        await started(lap);
         await lap.waitForFunction(
             () => !('unstarted' in document.body.dataset), null,
             { timeout: 60000 });
@@ -733,6 +730,41 @@ try
         await many.close();
     }
 
+    /* ---- the mode tabs, while the synth loads ---- */
+
+    /* Anybody may press one meanwhile, and a press on a tab that moves
+       from under it is lost. */
+    for (const width of [1366, 1700])
+    {
+        const early = await browser.newPage({ viewport: { width,
+                                                          height: 900 } });
+        const letGo = await holdSynth(early);
+
+        early.on('pageerror', (e) => errors.push(`early: ${e.message}`));
+        await early.goto(base);
+        await early.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+
+        const tabs = () => early.$eval('#modes', (m) =>
+        {
+            const { x, y, width: w } = m.getBoundingClientRect();
+
+            return [x, y, w].map(Math.round).join();
+        });
+        const loading = await tabs();
+
+        letGo();
+        await started(early);
+        await early.evaluate(() => window.solo.settled());
+
+        const loaded = await tabs();
+
+        check(loading === loaded,
+              `at ${width} wide the mode tabs stay put as the synth loads: ` +
+              `${loading} then ${loaded}`);
+        await early.close();
+    }
+
     /* ---- the tracks, loaded behind another tab ---- */
 
     /* The pane is built from the `piece' message a load sends once. Made
@@ -748,10 +780,7 @@ try
     await pickMode(behind, 'piece');
     await behind.selectOption('#piece', 'scratch.gen');
     await behind.click('#panetab-composerview');
-    await behind.click('#start');
-    await behind.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(behind);
     await behind.evaluate(() => window.solo.settled());
     await behind.click('#panetab-seqview');
 
@@ -814,10 +843,7 @@ try
     await kit.waitForFunction(
         () => document.body.classList.contains('tiled'));
     await pickMode(kit, 'seq');
-    await kit.click('#start');
-    await kit.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(kit);
     await kit.evaluate(() => window.solo.settled());
 
     /* Past two measurements, which is when the grid came back to one. */
@@ -1093,22 +1119,13 @@ try
         }
     };
 
-    for (const mode of ['seq', 'piece'])
-    {
-        await pickMode(phone, mode);
-        await phone.evaluate(() => window.solo.settled());
-        await measure(`${mode} unstarted`);
-    }
-
-    await phone.tap('#start');
-    await phone.waitForFunction(
-        () => !('unstarted' in document.body.dataset), null,
-        { polling: 100, timeout: 60000 });
+    await started(phone);
 
     for (const mode of ['seq', 'piece'])
     {
         await pickMode(phone, mode);
         await phone.evaluate(() => window.solo.settled());
+        await measure(`${mode} stopped`);
         await play(phone);
         await phone.waitForFunction(
             () => document.getElementById('position').textContent !== '',

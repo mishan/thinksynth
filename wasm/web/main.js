@@ -640,7 +640,7 @@ let composer = null;
 let seq = null;
 
 /* The instrument as a graph: the desktop's node editor over whichever
-   .dsp this page is playing. Made on Start, since it is another
+   .dsp this page is playing. Made with the synth, since it is another
    instance of the module. */
 let nodes = null;
 
@@ -782,7 +782,7 @@ function ms (seconds)
 }
 
 /* The status line. `alert' is for what somebody must see -- a file that
-   did not parse, a Start that failed -- and is the only kind a phone
+   did not parse, a synth that did not load -- and is the only kind a phone
    shows: there the line is a row of the little height there is, and
    "Loaded ladder.dsp. Play." is what the screen already says. */
 function status (text, alert = false)
@@ -951,6 +951,7 @@ function composing ()
    are holding it. `from' names a device holding it -- 'midi', 'camera',
    'hid' or 'phone' -- whose presses are counted apart as well
    (releaseKeys). */
+
 function press (note, velocity = VELOCITY, from = null)
 {
     if (synth === null)
@@ -978,7 +979,8 @@ function press (note, velocity = VELOCITY, from = null)
                          camera: from === 'camera' ? 1 : 0,
                          hid: from === 'hid' ? 1 : 0,
                          phone: from === 'phone' ? 1 : 0, velocity,
-                         piece: piecing, channel });
+                         piece: piecing, channel,
+                         unheard: ctx.state !== 'running' && !hushed });
 
     if (piecing)
         holdOn(channel, note, velocity);
@@ -1012,10 +1014,23 @@ function release (note, from = null)
 
     sounding.delete(note);
 
-    if (held.piece)
-        holdOff(held.channel, note);
+    const off = () =>
+    {
+        if (held.piece)
+            holdOff(held.channel, note);
+        else
+            synth?.noteOff(note, -1, held.channel);
+    };
+
+    /* A page's first press turns the sound on, a finger's only as it lifts:
+       the note is let go once there has been time to hear it. */
+    if (!held.unheard)
+        off();
+    else if (ctx.state === 'running')
+        setTimeout(off, soundFrom + FIRST_MS - performance.now());
     else
-        synth.noteOff(note, -1, held.channel);
+        ctx.addEventListener('statechange', () => setTimeout(off, FIRST_MS),
+                             { once: true });
 
     keyboard?.hold(note, false);
 }
@@ -1456,7 +1471,7 @@ function drawPacks ()
 
 function showLatency ()
 {
-    if (ctx === null)
+    if (synth === null)
         return;
 
     const rate = ctx.sampleRate;
@@ -1539,7 +1554,7 @@ async function pickPatch ()
         grow.reset($('dsp').value);
         showNodes();
 
-        /* Before Start too: a pack can be downloaded ahead of playing. */
+        /* Before the synth too: a pack can be downloaded ahead of playing. */
         showPackNeed();
 
         await loadPatch();
@@ -2193,6 +2208,10 @@ function dropLink ()
     linkInAddress = null;
 }
 
+/* Why the link the page opened with would not open, to say again over what
+   the synth's loading says. */
+let linkTrouble = null;
+
 /* The piece in `hash', or null: none, or one that will not open,
    which is said and left in the address for a reload. */
 async function readLink (hash)
@@ -2208,6 +2227,10 @@ async function readLink (hash)
     {
         status(e.message, true);
         log(e.message);
+
+        if (synth === null)
+            linkTrouble = e.message;
+
         return null;
     }
 }
@@ -2271,11 +2294,50 @@ async function openLink (it, which, hash)
     }
 
     if (synth === null)
-        status('A piece from a link: press Start', true);
+        status('A piece from a link', true);
 }
 
-/* Start, while it runs. */
+/* The synth's loading (start), while it runs. */
 let starting = Promise.resolve();
+
+/* Whether anything has been pressed on the page. */
+let pressedOnce = false;
+
+/* Whether quietly() is holding the sound off. */
+let hushed = false;
+
+/* When the sound last came on, by performance.now(), and how long after it
+   a note pressed before it is held. */
+let soundFrom = 0;
+const FIRST_MS = 250;
+
+/* A browser may hold a page's sound until somebody presses something, and
+ * takes the asking only from inside the press. Which part of one counts is
+ * the browser's to say -- a finger going down is not enough, and it lifting
+ * is -- so every part asks. Left listening once it has worked, since a phone
+ * call takes the sound away again.
+ */
+function wake (e)
+{
+    pressedOnce = true;
+
+    if (ctx === null || ctx.state === 'running' || hushed)
+        return;
+
+    ctx.resume().catch(() => {});
+
+    if (e.type !== 'pointerdown' && e.type !== 'touchend')
+        setTimeout(() =>
+        {
+            if (ctx !== null && ctx.state !== 'running' && !hushed)
+                status('The browser is holding the sound: press anywhere ' +
+                       'on the page.', true);
+        }, 1000);
+}
+
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click',
+                    'keydown'])
+    addEventListener(type, wake, { capture: true });
 
 /* The link in the address: the one the page opened with, or one followed
    in it since. */
@@ -2283,11 +2345,16 @@ function followLink ()
 {
     const { hash } = location;
     const before = picking;
+    const loading = starting;
     const chosen = piecesChosen;
     const run = (async () =>
     {
         await before;
-        await starting;
+
+        /* The synth loads whatever is in the box, typed or not. */
+        const typed = $('gen').value !== loadedText;
+
+        await loading;
 
         const it = await readLink(hash);
 
@@ -2305,7 +2372,8 @@ function followLink ()
         const which = it.mode === 'seq' && it.text.includes(SEQ_MARK)
             ? 'seq' : 'piece';
 
-        if ((histories[which].canUndo || $('gen').value !== loadedText ||
+        if ((histories[which].canUndo || typed ||
+             $('gen').value !== loadedText ||
              (textMode !== which && modeText[which] !== modeLoaded[which])) &&
             !confirm('Open the piece from the link? The changes you have ' +
                      'made will be lost.'))
@@ -3744,14 +3812,27 @@ function quietly (what)
         const wasRunning = ctx.state === 'running';
 
         if (wasRunning)
+        {
+            hushed = true;
             await ctx.suspend();
+        }
 
-        const r = await what();
+        try
+        {
+            return await what();
+        }
+        finally
+        {
+            hushed = false;
 
-        if (wasRunning)
-            await ctx.resume();
+            if (wasRunning)
+                await ctx.resume();
 
-        return r;
+            /* The mirror draws what the worklet's tape says it has done,
+               and a worklet whose sound is held posts none unasked. */
+            else
+                await synth.flush();
+        }
     });
 
     quiet = run.catch(() => {});
@@ -4500,15 +4581,18 @@ function takeTapeNotes (m)
 
 async function start ()
 {
-    $('start').disabled = true;
-    status('Starting...');
+    /* The page's own only once the instruments are in: until then a mode
+       or a piece chosen is only chosen, and what it names is loaded below. */
+    let made = null;
+
+    $('retry').hidden = true;
 
     try
     {
-        ctx = $('start').context ??
-              new AudioContext({ latencyHint: 'interactive' });
-        $('start').context = null;
-        synth = await createSynth(ctx, { onLog: log,
+        ctx = new AudioContext({ latencyHint: 'interactive' });
+        ctx.addEventListener('statechange',
+                             () => { soundFrom = performance.now(); });
+        made = await createSynth(ctx, { onLog: log,
                                          onLibrary: library,
                                          onTape: (m) =>
                                          {
@@ -4556,11 +4640,14 @@ async function start ()
                                          onMidiState: (list) =>
                                              midiOutUI.state(list),
                                          onMirror: fromMirror });
-        synth.node.connect(ctx.destination);
-        await ctx.resume();
+        made.node.connect(ctx.destination);
 
-        midiOutUI.start(synth, ctx);
-        video.attach(synth, ctx);
+        /* Not waited for: a browser may hold the sound, and this with it,
+           until somebody presses something (wake). */
+        ctx.resume().catch(() => {});
+
+        midiOutUI.start(made, ctx);
+        video.attach(made, ctx);
     }
     catch (e)
     {
@@ -4571,10 +4658,9 @@ async function start ()
             ctx.close().catch(() => {});
 
         ctx = null;
-        synth = null;
 
         status(`Could not start: ${e.message}`, true);
-        $('start').disabled = false;
+        $('retry').hidden = false;
         return;
     }
 
@@ -4621,7 +4707,7 @@ async function start ()
         texts = await Promise.all(
             graphs.map((name) => served(name).then((r) => r.text())));
 
-        graphs.forEach((name, i) => synth.instrument(name, texts[i]));
+        graphs.forEach((name, i) => made.instrument(name, texts[i]));
 
         /* And the kit, as bytes. osc::sample looks a file up on the same
            path a .dsp is looked up on, so a wav has to be in the worklet's
@@ -4631,33 +4717,32 @@ async function start ()
         const wavs = await Promise.all(
             kit.map((name) => served(name).then((r) => r.arrayBuffer())));
 
-        kit.forEach((name, i) => synth.sample(name, new Uint8Array(wavs[i])));
+        kit.forEach((name, i) => made.sample(name, new Uint8Array(wavs[i])));
 
         /* And any sample pack somebody downloaded before, without holding
-           Start for it: osc::sample reads a file once it arrives, so an
+           the rest for it: osc::sample reads a file once it arrives, so an
            instrument plays its pack as soon as the pack is in. A pack that
            will not read is a missing instrument, not a page that will not
            start. */
-        packs.loadInstalled(synth).catch((e) => log(e.message));
+        packs.loadInstalled(made).catch((e) => log(e.message));
     }
     catch (e)
     {
         /* The same teardown the start above does, and for the same reason:
            by here the context holds the audio device and a worklet, and a
            browser allows only so many. A file that 404s is exactly the
-           failure somebody retries -- fix the server, press Start again --
+           failure somebody retries -- fix the server, press Try again --
            so this is the path that would leak one context per attempt. */
         if (ctx !== null)
             ctx.close().catch(() => {});
 
         video.attach(null, null);
         ctx = null;
-        synth = null;
 
         status(`Could not start: ${e.message}`, true);
         log(e.message);
         seeBelow();
-        $('start').disabled = false;
+        $('retry').hidden = false;
         return;
     }
 
@@ -4669,14 +4754,14 @@ async function start ()
     /* And what they say about themselves, now that the module has them: the
        module scans the same MEMFS copy it was just handed, with the same
        class the desktop's chooser uses. Until here the menu shows filenames,
-       because reading a header takes the module and the module takes a Start;
+       because reading a header takes the module;
        from here it shows what each graph is called.
 
        The choice is kept across the refill -- somebody who picked a patch
-       before pressing Start picked it. */
+       before this picked it. */
     try
     {
-        dspGroups = (await synth.dsps()).catalog?.groups ?? [];
+        dspGroups = (await made.dsps()).catalog?.groups ?? [];
     }
     catch (e)
     {
@@ -4709,9 +4794,9 @@ async function start ()
                 return r.text();
             })));
 
-        genNames.forEach((name, i) => synth.piecefile(name, texts[i]));
+        genNames.forEach((name, i) => made.piecefile(name, texts[i]));
 
-        genGroups = (await synth.gens()).catalog?.groups ?? [];
+        genGroups = (await made.gens()).catalog?.groups ?? [];
     }
     catch (e)
     {
@@ -4736,15 +4821,11 @@ async function start ()
        here: a default that cannot be fetched is reported by the load that
        wanted it, which is where it means something. */
     await Promise.all(
-        (await patch.defaultNames(synth))
+        (await patch.defaultNames(made))
             .map((name) => patch.patchText(name).catch(() => {})));
 
-    /* And the button that started it goes. A synth is started once, and
-       a control that can no longer do anything is a line of chrome
-       charged to every layout for the rest of the session. The failures
-       above leave it where it is and enabled again, since those are the
-       ones somebody retries. */
-    $('start').hidden = true;
+    synth = made;
+    showLiveIn();
     delete document.body.dataset.unstarted;
     $('load').disabled = false;
     $('loadpiece').disabled = false;
@@ -4762,7 +4843,7 @@ async function start ()
     /* The view before the load, not after. A load is answered by the
        mirror with a `piece' message, and fromMirror has nowhere to put
        one while composer is still null -- so made afterwards, the first
-       Start went by with the message dropped and the "Paint ..." buttons
+       load went by with the message dropped and the "Paint ..." buttons
        never appeared. Made here whether or not their panes are in front,
        for the same reason: a view made later, when its tab is raised,
        has missed the message and shows no tracks. */
@@ -4796,6 +4877,11 @@ async function start ()
     {
         log(`the instrument's graph did not start: ${e.message}`);
     }
+
+    if (linkTrouble !== null)
+        status(linkTrouble, true);
+
+    linkTrouble = null;
 
     showLatency();
     setInterval(showLatency, 500);
@@ -5081,7 +5167,7 @@ const nodeHistory = {
 
 /* The patch box and the graph are two views of one patch, with one
    Undo: typing is a step in the graph's history, and the box's Undo
-   walks it. Heard from the first keystroke, Start or not, and before the
+   walks it. Heard from the first keystroke, synth or not, and before the
    graph's own listener on the box, so its Undo button names the typing. */
 const patchName = () => (playsPatch() ? nodeFiles.names()[0] : undefined);
 
@@ -5169,7 +5255,7 @@ function showNodes ()
 
 function showComposer (on)
 {
-    /* Made on Start, visible or not, and never before it: there is no
+    /* Made with the synth, visible or not, and never before it: there is no
        mirror to draw with until there is a synth. Hidden, it asks for no
        frames, but it still has to hear the `piece' message the load
        sends, which comes once. */
@@ -5348,7 +5434,7 @@ function fitTracks ()
 
 function showSeq (on)
 {
-    /* Made on Start, visible or not, for the reason showComposer is. */
+    /* Made with the synth, visible or not, for the reason showComposer is. */
     if (seq === null && synth === null)
         return;
 
@@ -5742,7 +5828,7 @@ function markPlayed ()
 /* The same graphs, as the module reads their headers: the groups a menu
    draws, each entry with the title and the description its author wrote
    (src/DspCatalog.h). Empty until the module is up and has been handed the
-   texts, which is why the menus are filled twice -- filenames before Start,
+   texts, which is why the menus are filled twice -- filenames before that,
    titles after it. A second reading here in JavaScript is exactly what the
    .patch format's two parsers were, so there is not one. */
 let dspGroups = [];
@@ -5811,7 +5897,7 @@ let patchNames = [];
 let patchInfo = [];
 const patchReads = [];           /* what waits for the next answer */
 
-/* Every shipped patch, fetched and read. Started after Start and never
+/* Every shipped patch, fetched and read. Started after the synth and never
  * awaited by anything somebody is waiting on: the panel that wants it is
  * behind at least one click, and a menu that fills in a moment later is
  * better than a page that opens a moment later.
@@ -5936,8 +6022,11 @@ async function init ()
     keyboard.fit();
     showRange($('range'), keyboard);
 
-    /* In place of the page's own, which kept a press made before this. */
-    $('start').onclick = () => { starting = start(); };
+    $('retry').addEventListener('click', () =>
+    {
+        status('Loading...');
+        starting = start();
+    });
     $('mic').addEventListener('click', toggleMic);
     routesTable({ rows: $('midirouterows'), add: $('midirouteadd'),
                   onChange: (routes) => midiRoutes.set('machine', routes) });
@@ -6302,20 +6391,18 @@ async function init ()
                 { store: e.matches ? 'thinksynth:panes:touch-sideways'
                                    : 'thinksynth:panes:touch' }));
 
-    /* A piece from a link, last: it goes over what the page opened on,
-       and Start keeps it. */
+    /* A piece from a link, last: it goes over what the page opened on, and
+       is what the synth then loads. */
     addEventListener('hashchange', followLink);
     followLink();
-
-    if ($('start').pressed)
-        starting = start();
+    starting = picking.then(start);
 }
 
 offerInstall($('install'));
 
 /* After init, whose fetches are done by then -- see offline.js. A new
-   version takes over by itself until the synth has started; after that it
-   waits for the button. */
+   version takes over by itself until something has been pressed; after
+   that it waits for the button. */
 init().catch((e) =>
 {
     status(`The page could not load: ${e.message}. Reload to try again.`,
@@ -6323,7 +6410,8 @@ init().catch((e) =>
     throw e;
 }).finally(() =>
     keepOffline({
-        busy: () => synth !== null || $('start').disabled,
+        idle: () => starting,
+        busy: () => pressedOnce,
         offer: (go) =>
         {
             $('update').hidden = false;
