@@ -1907,9 +1907,14 @@ run (const std::string &pluginPath, const std::string &dsp)
             auto lands = [win, &session]
             {
                 Gtk::Widget *cell = session.cell(1, 2);
-                auto at = cell->compute_point(*win, Gdk::Graphene::Point(5, 5));
-                Gtk::Widget *hit = at ? win->pick(at->get_x(), at->get_y())
-                                      : NULL;
+                const graphene_point_t in = { 5, 5 };
+                graphene_point_t at;
+                /* In C: CI's gtkmm has no compute_point. */
+                Gtk::Widget *hit =
+                    gtk_widget_compute_point(cell->Gtk::Widget::gobj(),
+                                             win->Gtk::Widget::gobj(),
+                                             &in, &at)
+                        ? win->pick(at.x, at.y) : NULL;
 
                 return hit != NULL &&
                        (hit == cell || hit->is_ancestor(*cell));
