@@ -442,11 +442,11 @@ function showPanesMenu ()
 }
 
 /* A phone's menu, from the ☰ in the header: the panes the tiler has put
- * away, the reset, and the header's source link and Install and Update
- * buttons, moved in -- what took a row of the header and a row over the
- * layout, in height a phone does not have. The ☰ carries a dot while
- * Install or Update is on offer, since a new version behind a menu is
- * one nobody takes.
+ * away, the reset, and the header's file buttons, source link and Install
+ * and Update buttons, moved in -- what took rows of the header and a row
+ * over the layout, in height a phone does not have. The ☰ carries a dot
+ * while Install or Update is on offer, since a new version behind a menu
+ * is one nobody takes.
  */
 function showMenu ()
 {
@@ -455,6 +455,7 @@ function showMenu ()
 
     button.hidden = false;
     $('menusite').append($('site'));
+    $('menufiles').append($('files'));
 
     const open = (on) =>
     {
@@ -467,13 +468,14 @@ function showMenu ()
     button.addEventListener('click', () => open(true));
     $('menuclose').addEventListener('click', () => open(false));
 
-    /* A pane brought back, or the layout reset, is somebody done with
-       the menu: it closes, and they see what they did. */
-    $('menupanes').addEventListener('click', (e) =>
-    {
-        if (e.target instanceof Element && e.target.closest('button'))
-            open(false);
-    });
+    /* A pane brought back, the layout reset, or a file button pressed is
+       somebody done with the menu: it closes, and they see what they did. */
+    for (const id of ['menupanes', 'files'])
+        $(id).addEventListener('click', (e) =>
+        {
+            if (e.target instanceof Element && e.target.closest('button'))
+                open(false);
+        });
 
     $('menureset').addEventListener('click', () =>
     {
@@ -5656,7 +5658,7 @@ async function pickMode ()
     $('patchmode').hidden = !playsPatch();
     $('piecemode').hidden = !playsPiece();
     $('transport').hidden = playsPatch();
-    $('document').hidden = playsPatch();
+    $('document').hidden = $('menufiles').hidden = playsPatch();
     $('newsequence').hidden = which !== 'seq';
     showAbout();
 
@@ -6206,7 +6208,7 @@ async function init ()
     if (matchMedia('(max-width: 40em), (max-height: 30em)').matches)
         $('paramview').open = $('composerview').open = false;
 
-    /* The phone's fold over the speed and the clock (style.css). */
+    /* The phone's fold over the tempo, speed and clock (style.css). */
     $('more').addEventListener('click', () =>
     {
         const open = $('transport').classList.toggle('more');

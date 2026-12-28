@@ -954,7 +954,7 @@ details { margin: 0.8em 0; }
 
 /* ---- a narrow screen ---- */
 
-/* The fold for the speed and the clock, which only a phone has. */
+/* The fold for the tempo, speed and clock, which only a phone has. */
 #more { display: none; }
 
 @media (max-width: 40em)
@@ -1730,9 +1730,42 @@ body.tiled .panelrows
     #chrome > :is(#patchmode, #piecemode) { order: -1; }
     #chrome #about { display: none; }
 
-    /* The strip, down to what a phone plays with: the speed and the
-       clock behind the fold. */
+    /* The page's name is on the Start screen and in the menu. */
+    #chrome:has(> #start[hidden]) h1 { display: none; }
+
+    /* The strip, down to what a phone plays with, and one row of it: the
+       tempo, speed and clock behind the fold, and a long section's name
+       cut short. */
     #more { display: inline-block; }
+    #transport { flex: 1 1 auto; gap: 0.4em; }
+    #transport:not(.more) { flex-wrap: nowrap; min-width: 0; }
+    #transport.more { flex-basis: 100%; }
+    #document { flex-wrap: nowrap; }
+    #rewind::before { content: "\21E4" / ""; }
+    #undo::before { content: "\21B6" / ""; }
+    #redo::before { content: "\21B7" / ""; }
+    :is(#rewind, #undo, #redo) { min-width: 2.75rem; }
+    #mode { field-sizing: content; }
+
+    /* Upright, a row of its own but for Undo and Redo, whose width this
+       leaves. */
+    @media (max-width: 40em)
+    {
+        #transport:not(.more) { flex-basis: calc(100% - 7.5rem); }
+    }
+
+    /* No room for the name beside Start and the mode. */
+    @media (max-width: 24em) { #chrome h1 { display: none; } }
+
+    #position
+    {
+        flex: 1 1 3em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    #transport:not(.more) #tempolabel,
     #transport:not(.more) #speedlabel,
     #transport:not(.more) #clock { display: none; }
 
@@ -1743,7 +1776,8 @@ body.tiled .panelrows
        showing "Ladder" says what each is, and the patch or piece menu
        takes whatever the row has left rather than a row of its own. A
        long name is cut short in the menu and whole in its list. */
-    #chrome label > .say
+    #chrome label > .say,
+    #chrome .word
     {
         position: absolute;
         width: 1px;
@@ -1753,7 +1787,7 @@ body.tiled .panelrows
         white-space: nowrap;
     }
 
-    #patchmode, #piecemode { flex: 1 1 6em; min-width: 0; }
+    #patchmode, #piecemode { flex: 1 1 6em; flex-wrap: nowrap; min-width: 0; }
 
     #patchmode label, #piecemode label
     {

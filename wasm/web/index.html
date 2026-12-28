@@ -87,7 +87,7 @@
        playing a single graph from the keys. -->
   <span id="transport" class="group">
     <button id="play" disabled>Play</button>
-    <button id="rewind" disabled>Rewind</button>
+    <button id="rewind" disabled title="Rewind"><span class="word">Rewind</span></button>
 
     <!-- The section playing, and the bar and beat in it. -->
     <span id="position"></span>
@@ -113,11 +113,12 @@
 
     <span id="clock">0:00.0</span>
 
-    <!-- On a phone the speed and the clock fold behind this, since the
-         strip is a row of the little height there is. Shown only there
-         (style.css). -->
-    <button id="more" aria-expanded="false" aria-label="Speed and clock"
-            title="Speed and clock">&hellip;</button>
+    <!-- On a phone the tempo, the speed and the clock fold behind this,
+         since the strip is a row of the little height there is. Shown only
+         there (style.css). -->
+    <button id="more" aria-expanded="false"
+            aria-label="Tempo, speed and clock"
+            title="Tempo, speed and clock">&hellip;</button>
   </span>
 
   <!-- The live input: what the machine is hearing, into whatever graph asked
@@ -159,12 +160,14 @@
   <!-- The piece's text as a document: undone, redone, kept on disk and
        opened from it. -->
   <span id="document" class="group">
-    <button id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
-    <button id="redo" disabled title="Redo (Ctrl+Shift+Z)">Redo</button>
-    <button id="newsequence" disabled title="Start a new sequence">New</button>
-    <button id="openpiece" disabled title="Open a .gen file">Open</button>
-    <button id="savepiece" title="Download the piece as a .gen file">Save</button>
-    <button id="share" disabled title="Load a piece first">Share</button>
+    <button id="undo" disabled title="Undo (Ctrl+Z)"><span class="word">Undo</span></button>
+    <button id="redo" disabled title="Redo (Ctrl+Shift+Z)"><span class="word">Redo</span></button>
+    <span id="files" class="group">
+      <button id="newsequence" disabled title="Start a new sequence">New</button>
+      <button id="openpiece" disabled title="Open a .gen file">Open</button>
+      <button id="savepiece" title="Download the piece as a .gen file">Save</button>
+      <button id="share" disabled title="Load a piece first">Share</button>
+    </span>
     <input id="sharelink" readonly hidden aria-label="Share link">
     <input id="openfile" type="file" accept=".gen,text/plain" hidden>
   </span>
@@ -206,6 +209,10 @@
   <div class="menuhead">
     <span class="menutitle">thinksynth</span>
     <button id="menuclose" aria-label="Close menu">&times;</button>
+  </div>
+
+  <div id="menufiles">
+    <h2>File</h2>
   </div>
 
   <h2>Closed panes</h2>

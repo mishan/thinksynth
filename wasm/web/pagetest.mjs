@@ -8550,6 +8550,11 @@ try
         {
             await settle(pg);
             await pg.evaluate(() => { window.copied = undefined; });
+
+            /* In the menu on a phone. */
+            if (await pg.isVisible('#menubutton'))
+                await pg.click('#menubutton');
+
             await pg.click('#share');
             await pg.waitForTimeout(100);
             return pg.evaluate(() => window.copied ?? null);
