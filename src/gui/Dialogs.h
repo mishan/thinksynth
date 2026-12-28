@@ -81,6 +81,10 @@ void confirmDiscard (Gtk::Window *parent, const std::string &what,
 void confirmQuit (Gtk::Window *parent, const std::string &what,
                   const sigc::slot<void ()> &quit);
 
+/* Asks before an edit with a consequence, `what' saying which. */
+void confirmEdit (Gtk::Window *parent, const std::string &what,
+                  const sigc::slot<void ()> &edit);
+
 /* Hides a dialog and frees it once the response that asked for it has
    finished being delivered.
  *

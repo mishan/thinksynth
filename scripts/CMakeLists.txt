@@ -784,6 +784,7 @@ if(THINK_GUI)
                       "${PROJECT_SOURCE_DIR}/src/gui/ComposerCanvasWidget.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/PianoRoll.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/SeqView.cpp"
+                      "${PROJECT_SOURCE_DIR}/src/gui/SessionView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/GrowthView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/Dialogs.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gthPatchfile.cpp")
@@ -829,6 +830,7 @@ if(THINK_GUI)
                       "${PROJECT_SOURCE_DIR}/src/gui/PatchSelPanel.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/PianoRoll.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/SeqView.cpp"
+                      "${PROJECT_SOURCE_DIR}/src/gui/SessionView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/GrowthView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/SaveButton.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/StageParamsView.cpp")

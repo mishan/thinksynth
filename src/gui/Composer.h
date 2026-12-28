@@ -36,6 +36,7 @@
 #include "ComposerCanvasWidget.h"
 #include "GrowthView.h"
 #include "SeqView.h"
+#include "SessionView.h"
 #include "StageParamsView.h"
 
 class thTuning;
@@ -77,7 +78,7 @@ class Composer : public sigc::trackable
 {
 public:
     explicit Composer (thSynth *synth);
-    ~Composer (void);
+    virtual ~Composer (void);
 
     Composer (const Composer &) = delete;
     Composer &operator= (const Composer &) = delete;
@@ -157,6 +158,7 @@ public:
        before this is destroyed. */
     Gtk::Widget &canvasView (void) { return canvasScroll_; }
     Gtk::Widget &sequencerView (void) { return seq_; }
+    SessionView &sessionView (void) { return session_; }
     Gtk::Widget &rollView (void);
     Gtk::Widget &settingsView (void) { return editorScroll_; }
     Gtk::Widget &selectionView (void) { return selScroll_; }
@@ -181,6 +183,9 @@ public:
 
     /* The same for the sequencer's tracks. */
     void setSequencerShown (bool on) { seqShown_ = on; }
+
+    /* And for the session, whose grid is read again as it comes up. */
+    void setSessionShown (bool on);
 
     /* Something was selected on the canvas, and the Selection pane is
        where it can be edited. */
@@ -327,8 +332,9 @@ protected:
 
     /* Every gen::grid in the piece written back into the work file where
        what it plays has moved from what was loaded or last written: see
-       useDocument. Without `all', not one whose size a knob sets. */
-    void captureGrids (bool all);
+       useDocument. Without `all', not one whose size a knob sets. False
+       where one could not be written. */
+    bool captureGrids (bool all);
 
     /* A grid's `rows' after a change of the graph that plays it, and its
        pattern reshaped from the bottom to match. False, with the edit
@@ -411,8 +417,8 @@ protected:
        the definition for why it is a button and not a side effect of
        clicking. `report': say what happened in the status line, which
        the button does and a sequencer track, captured on every gesture,
-       does not. */
-    void captureStage (size_t ci, size_t si, bool report = true);
+       does not. False where the file would not take it. */
+    bool captureStage (size_t ci, size_t si, bool report = true);
 
     /* The selection-driven half, rebuilt whenever the canvas selection
        changes (or the piece reloads under it). */
@@ -451,6 +457,21 @@ protected:
     void onCanvasSolo (size_t chain, bool on);
     void onCanvasSectionLevel (size_t section, size_t chain, double level);
     void onCanvasFreeze (size_t chain);
+
+    /* The session's grid read from the work file, while it is in view. */
+    void refreshSession (void);
+    void onSessionCue (size_t section, bool bar);
+    void onSessionToggle (std::string section, std::string chain);
+
+    /* `edit' made to the piece: a level or a knob's value while it goes on
+       playing, anything else with a reload. `then' is the section the
+       grid's keyboard goes to. One that warns asks first, unless
+       `confirmed'. */
+    void onSessionEdit (thSessionEdit edit, std::string then,
+                        bool confirmed = false);
+
+    /* The question a warning asks. Virtual so a harness can answer. */
+    virtual void askEdit (const std::string &what, sigc::slot<void ()> edit);
     void closeParams (void);
 
     /* The live stage behind a doc position, for poking values without a
@@ -458,8 +479,9 @@ protected:
        builds chains in file order. */
     thcStage *liveStage (size_t ci, size_t si);
 
-    /* Splice one param and poke the live store to match. */
-    void applyParam (size_t ci, size_t si, const std::string &param,
+    /* Splice one param and poke the live store to match. False, and the
+       status line says why, where the file would not take it. */
+    bool applyParam (size_t ci, size_t si, const std::string &param,
                      const std::string &valueText);
 
     /* Default (name, valueText) pairs for a freshly added stage: every
@@ -622,6 +644,10 @@ protected:
     /* The piece's grids as tracks. What is drawn on one is captured into
        the work file when the gesture ends, as the Capture button does. */
     SeqView seq_;
+
+    SessionView session_;
+    SessionModel sessionModel_;
+    bool sessionShown_ = false;
 
     /* A stage's params, while one is showing. Owned by hand rather than
        managed: a popover parented to the canvas is not the canvas's

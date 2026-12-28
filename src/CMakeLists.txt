@@ -224,6 +224,7 @@ set(THINKSYNTH_SOURCES
     gui/PatchSelPanel.cpp
     gui/PianoRoll.cpp
     gui/SeqView.cpp
+    gui/SessionView.cpp
     gui/GrowthView.cpp
     gui/ComposerCanvasWidget.cpp
     gui/Composer.cpp)

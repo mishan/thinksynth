@@ -223,6 +223,16 @@ Composer::Composer (thSynth *synth)
         pm->signal_patches_changed().connect(
             sigc::mem_fun(seq_, &SeqView::refresh));
 
+    session_.signal_cue().connect(
+        sigc::mem_fun(*this, &Composer::onSessionCue));
+    session_.signal_toggle().connect(
+        sigc::mem_fun(*this, &Composer::onSessionToggle));
+    session_.signal_edit().connect(
+        [this](thSessionEdit edit, std::string then)
+        { onSessionEdit(edit, then); });
+    session_.signal_picked().connect(
+        [this](int channel) { channelPicked_.emit(channel); });
+
     /* The roll's place: the roll itself reads the scheduler, so it is made
        with it, in start(). */
     rollBox_.set_hexpand(true);
@@ -1503,15 +1513,20 @@ knobSized (const thcGenEdit::Stage &stage)
     return false;
 }
 
-void
+bool
 Composer::captureGrids (bool all)
 {
+    bool written = true;
+
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
         for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
             if (doc_.chains[ci].stages[si].plugin == "grid" &&
                 doc_.chains[ci].stages[si].category == "gen" &&
-                (all || !knobSized(doc_.chains[ci].stages[si])))
-                captureStage(ci, si, false);
+                (all || !knobSized(doc_.chains[ci].stages[si])) &&
+                !captureStage(ci, si, false))
+                written = false;
+
+    return written;
 }
 
 /* An instrument arriving on a channel, in the application's terms.
@@ -2010,6 +2025,7 @@ Composer::parseWork (void)
 
     canvas_->SetPiece(&doc_, sched_);
     seq_.setPiece(&doc_, sched_);
+    refreshSession();
     rebuildEditor();
     updateTransportButtons();
     parsed_.emit();
@@ -2051,7 +2067,10 @@ void
 Composer::scheduleReload (bool markDirty)
 {
     if (reloadPending_)
+    {
+        reloadMarksDirty_ = reloadMarksDirty_ || markDirty;
         return;
+    }
 
     reloadPending_ = true;
     reloadMarksDirty_ = markDirty;
@@ -2061,13 +2080,13 @@ Composer::scheduleReload (bool markDirty)
        then reloads the piece through a deleted scheduler. The
        reloadPending_ flag makes sure there is only ever one. */
     reloadIdle_ = Glib::signal_idle().connect(
-        [this, markDirty]
+        [this]
         {
             reloadPending_ = false;
 
             bool wasRunning = sched_->running();
 
-            setDirty(markDirty);
+            setDirty(reloadMarksDirty_);
             parseWork();
 
             /* A structural edit rewinds: the shape of the piece
@@ -2765,6 +2784,10 @@ Composer::onDrawTimer (void)
     if (seqShown_)
         seq_.tick();
 
+    if (sessionShown_)
+        session_.at(sched_->sectionAt(sched_->now()), sched_->cuedSection(),
+                    sched_->running());
+
     if (graft_)
         graft_->deliver(*sched_);
 
@@ -2870,6 +2893,158 @@ Composer::onCanvasSectionLevel (size_t section, size_t chain, double level)
     sched_->setSectionLevel(section, chainName, level);
     setDirty(true);
     canvas_->queue_draw();
+    refreshSession();
+}
+
+void
+Composer::setSessionShown (bool on)
+{
+    const bool was = sessionShown_;
+
+    sessionShown_ = on;
+
+    if (on && !was)
+        refreshSession();
+}
+
+void
+Composer::refreshSession (void)
+{
+    if (!sessionShown_ || !started_)
+        return;
+
+    thSession grid;
+    std::vector<int> channels;
+    std::string why;
+
+    if (!sessionModel_.build(workPath_, sched_->sectionAt(sched_->now()),
+                             sched_->cuedSection(), grid, why))
+        why = "The piece did not read" + (why.empty() ? "." : ": " + why);
+    else
+        why.clear();
+
+    for (size_t i = 0; i < grid.rows.size(); i++)
+    {
+        ComposerCanvas::Selection sel;
+
+        sel.kind = ComposerCanvas::Selection::CHAIN;
+        sel.chain = i;
+        channels.push_back(grid.rows[i].knob
+                               ? -1 : ComposerCanvas::channelOf(sched_, sel));
+    }
+
+    session_.setGrid(grid, channels, why);
+}
+
+/* Playing, for the end of the section playing or the next bar line;
+   stopped, there. */
+void
+Composer::onSessionCue (size_t section, bool bar)
+{
+    if (reloadPending_ || section >= sched_->sections().size())
+        return;
+
+    const std::string name = sched_->sections()[section].name;
+
+    if (!sched_->running())
+    {
+        sched_->seekSection(section);
+        updateTransportButtons();
+        canvas_->queue_draw();
+        return;
+    }
+
+    sched_->cueInstead(section, bar ? sched_->meter() : 0);
+    session_.say(sched_->cuedSection() != (int)section
+                     ? name + " plays then anyway; nothing else is cued"
+                 : bar ? name + " cued for the next bar"
+                       : name + " cued for the end of this section");
+}
+
+void
+Composer::onSessionToggle (std::string section, std::string chain)
+{
+    thSession grid;
+    std::string why;
+
+    if (sessionModel_.build(workPath_, -1, -1, grid, why))
+        onSessionEdit(sessionModel_.toggle(section, chain), "");
+}
+
+void
+Composer::askEdit (const std::string &what, sigc::slot<void ()> edit)
+{
+    confirmEdit(windowOf(&session_), what, edit);
+}
+
+void
+Composer::onSessionEdit (thSessionEdit edit, std::string then, bool confirmed)
+{
+    thSession grid;
+    std::string why, warn;
+
+    /* Against the text as it is: an edit before this one may still be
+       waiting for its reload. */
+    if (!sessionModel_.build(workPath_, -1, -1, grid, why) ||
+        !sessionModel_.propose(edit, why, warn))
+    {
+        session_.say(why);
+        refreshSession();
+        return;
+    }
+
+    if (!warn.empty() && !confirmed)
+    {
+        const std::string text = readText(workPath_);
+
+        askEdit(warn, [this, edit, then, text]
+                {
+                    if (readText(workPath_) == text)
+                        onSessionEdit(edit, then, true);
+                });
+        return;
+    }
+
+    /* The reload makes every grid again from the file, without what was
+       played into it. */
+    if (edit.kind != thSessionEdit::LEVEL && !reloadPending_ &&
+        !captureGrids(false))
+    {
+        session_.say("what a grid recorded could not be written, so the "
+                     "sections are left as they are");
+        refreshSession();
+        return;
+    }
+
+    const thcGenEdit::Result r = sessionModel_.apply(workPath_, edit, why);
+
+    if (r != thcGenEdit::OK)
+    {
+        session_.say(why.empty() ? thcGenEdit::resultText(r) : why);
+        refreshSession();
+        return;
+    }
+
+    if (edit.kind != thSessionEdit::LEVEL)
+    {
+        session_.follow(then);
+        structuralReload();
+        return;
+    }
+
+    setDirty(true);
+    reloadMarksDirty_ = true;       /* for a reload already waiting */
+
+    for (size_t i = 0; !reloadPending_ && i < sched_->sections().size(); i++)
+        if (sched_->sections()[i].name != edit.section)
+            continue;
+        else if (edit.row[0] == '@')
+            sched_->setSectionKnob(i, edit.row.substr(1), edit.value, edit.set);
+        else
+            sched_->setSectionLevel(i, edit.row, edit.value);
+
+    canvas_->queue_draw();
+    refreshSession();
 }
 
 /* A chain frozen: what it played in the last two bars, as a new chain
@@ -2926,6 +3101,7 @@ Composer::forgetMix (void)
     soloedNames_.clear();
     mixRenamed_.clear();
     mixForgotten_ = true;
+    sessionModel_ = SessionModel();
 }
 
 /* A chain's M or S on the canvas. Live, like the Selection pane's mute
@@ -3508,18 +3684,18 @@ Composer::defaultParams (const thcPlugin *plugin)
     return out;
 }
 
-void
+bool
 Composer::applyParam (size_t ci, size_t si, const std::string &param,
                             const std::string &valueText)
 {
     if (ci >= doc_.chains.size())
-        return;
+        return false;
 
     std::string why;
 
     if (!editOk(thcGenEdit::setParam(workPath_, doc_.chains[ci].name,
                                      (int)si, param, valueText, why), why))
-        return;
+        return false;
 
     setDirty(true);
 
@@ -3584,6 +3760,8 @@ Composer::applyParam (size_t ci, size_t si, const std::string &param,
             return false;
         }, 200);
     }
+
+    return true;
 }
 
 void
@@ -4495,13 +4673,13 @@ Composer::presetChanged (const std::string &preset)
  * Through applyParam, so the splice, the cached doc and the live poke
  * all happen the way they do for a value typed by hand. Writing the file
  * behind thcGenEdit's back would be a second writer, and there is one. */
-void
+bool
 Composer::captureStage (size_t ci, size_t si, bool report)
 {
     thcStage *s = liveStage(ci, si);
 
     if (s == NULL || !s->plugin->hasCapture())
-        return;
+        return true;
 
     int written = 0;
     std::string refused;
@@ -4582,7 +4760,10 @@ Composer::captureStage (size_t ci, size_t si, bool report)
                 continue;
         }
 
-        applyParam(ci, si, info->name, quoted ? "\"" + text + "\"" : text);
+        if (!applyParam(ci, si, info->name,
+                        quoted ? "\"" + text + "\"" : text))
+            return false;
+
         baseline_[key] = text;
         written++;
     }
@@ -4590,12 +4771,12 @@ Composer::captureStage (size_t ci, size_t si, bool report)
     if (!refused.empty())
         status_->set_text("'" + refused + "' cannot be written: a .gen "
                           "string holds no quotes or newlines");
-    else if (!report)
-        return;
-    else if (written)
+    else if (report && written)
         status_->set_text("captured into the piece; Save to keep it");
-    else
+    else if (report)
         status_->set_text("this stage had nothing to capture");
+
+    return refused.empty();
 }
 
 void

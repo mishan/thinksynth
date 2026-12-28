@@ -170,3 +170,9 @@ void confirmQuit (Gtk::Window *parent, const std::string &what,
     confirmLoss(parent, "Quit without saving?", what, "_Quit without Saving",
                 quit);
 }
+
+void confirmEdit (Gtk::Window *parent, const std::string &what,
+                  const sigc::slot<void ()> &edit)
+{
+    confirmLoss(parent, "Go ahead?", what + ".", "_Go Ahead", edit);
+}
