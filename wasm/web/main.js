@@ -367,14 +367,17 @@ function tile (phone, forced)
         reset: null,
         drawer: phone ? $('menupanes') : $('closedpanes'),
 
-        /* And a divider a finger can take hold of, tabs at their own
-           widths in a row that scrolls, no strip over the keys alone,
-           and a drawer that is where the rest are rather than what was
+        /* Tabs at their own widths, in a row that scrolls: six of them in
+           a column shrink to a letter each. */
+        strip: 'scroll',
+
+        /* And a divider a finger can take hold of, no strip over the keys
+           alone, and a drawer that is where the rest are rather than what was
            shut. Only the keys: a pane somebody moves into a leaf of its
            own keeps its tab, or there is nothing to drag or close it
            by. */
         ...(phone ? { media: forced ? 'all' : PHONE, split: 10,
-                      strip: 'scroll', lone: ['keyboard'],
+                      lone: ['keyboard'],
                       closed: 'More:' } : {}),
         mode: mode(), on: true,
         onShow: (id, on) =>
@@ -6233,6 +6236,19 @@ async function init ()
     onPhone = phone;
 
     tile(phone, forced);
+
+    /* A wheel has no sideways. */
+    $('panes').addEventListener('wheel', (e) =>
+    {
+        const tabs = e.target.closest('.panetabs');
+
+        if (tabs !== null && e.deltaX === 0 && !e.ctrlKey &&
+            tabs.scrollWidth > tabs.clientWidth)
+        {
+            e.preventDefault();
+            tabs.scrollLeft += e.deltaY;
+        }
+    }, { passive: false });
 
     if (phone)
         showMenu();

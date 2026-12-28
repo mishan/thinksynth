@@ -698,6 +698,41 @@ try
         await lap.context().close();
     }
 
+    /* ---- more tabs than a column is wide ---- */
+
+    {
+        const many = await browser.newPage({ viewport: { width: 1440,
+                                                         height: 900 } });
+
+        await many.goto(base);
+        await many.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await pickMode(many, 'band');
+
+        const row = '.panetabs:has(#panetab-devices)';
+        const cut = await many.$$eval(`${row} .panetab`, (tabs) =>
+            tabs.filter((t) => t.scrollWidth > t.clientWidth + 1 ||
+                        [...t.querySelectorAll('*')].some(
+                            (e) => e.scrollWidth > e.clientWidth + 1 &&
+                                   getComputedStyle(e).overflow !== 'visible'))
+                .map((t) => t.textContent));
+        const inRow = () => many.$eval('#panetab-devices', (t) =>
+            t.getBoundingClientRect().right <=
+            t.closest('.panetabs').getBoundingClientRect().right + 1);
+        const before = await inRow();
+
+        await many.hover(row);
+        await many.mouse.wheel(0, 2000);
+        await many.waitForTimeout(100);
+
+        const after = await inRow();
+
+        check(cut.length === 0 && !before && after,
+              `six tabs in a column keep their names, and a wheel reaches ` +
+              `the last: ${JSON.stringify({ cut, before, after })}`);
+        await many.close();
+    }
+
     /* ---- the tracks, loaded behind another tab ---- */
 
     /* The pane is built from the `piece' message a load sends once. Made
