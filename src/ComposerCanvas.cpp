@@ -1056,6 +1056,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
         cr->rectangle(box.x + 2, bodyY, box.w - 4, bodyH);
         cr->clip();
         cr->translate(box.x + 2, bodyY);
+        stageColor(cr, box.what);
         box.live->plugin->draw(box.live->state, cr->cobj(),
                                box.w - 4, bodyH);
         cr->restore();
@@ -1381,6 +1382,7 @@ ComposerCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr,
         cr->rectangle(rx, ry, rw, rh);
         cr->clip();
         cr->translate(rx, ry);
+        stageColor(cr, enlarged_);
         big->plugin->draw(big->state, cr->cobj(), rw, rh);
         cr->restore();
 
@@ -2857,6 +2859,15 @@ ComposerCanvas::onDragEnd (double, double)
     dragDx_ = 0;
     dropAt_ = -1;
     requestRedraw();
+}
+
+void ComposerCanvas::stageColor (const Cairo::RefPtr<Cairo::Context> &cr,
+                                 const Selection &sel) const
+{
+    double r, g, b;
+
+    gthStageColor(channelOf(sched_, sel), r, g, b);
+    cr->set_source_rgb(r, g, b);
 }
 
 int ComposerCanvas::channelOf (thcScheduler *sched, const Selection &sel)

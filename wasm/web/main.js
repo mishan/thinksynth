@@ -66,6 +66,7 @@ import { NEW_BAND, PHRASE, addOps, freeName, ideaNamed }
     from './bandideas.js';
 import { createBand, playersOf } from './bandview.js';
 import { createTakes } from './takes.js';
+import { colorBy } from './channelcolor.js';
 import { createComposerView } from './composerview.js';
 import { createEvolve } from './evolveui.js';
 import { createGrow } from './growui.js';
@@ -3943,6 +3944,8 @@ function showKeyChannels (keep = null)
         sel.replaceChildren(...want.map((c) => new Option(String(c + 1), c)));
 
     sel.value = String(was);
+    colorBy(sel, was);
+    colorBy($('keys'), controlChannel());
     seq?.setCurrent(was);
 }
 
@@ -3966,6 +3969,7 @@ function showChannels ({ tracks = true } = {})
         const num = document.createElement('span');
 
         line.className = 'row channel';
+        colorBy(line, channel);
 
         num.className = 'chan';
         num.textContent = String(channel + 1);
@@ -4296,7 +4300,10 @@ function fillParamChannels ()
     $('paramchan').replaceChildren(
         ...all.map((c) => new Option(String(c + 1), String(c))));
 
-    $('paramchan').value = String(playsPatch() ? PATCH_CHANNEL : keyChannel());
+    $('paramchan').value = String(controlChannel());
+
+    for (const id of ['paramchan', 'params', 'keys'])
+        colorBy($(id), controlChannel());
 }
 
 function paramChannel ()

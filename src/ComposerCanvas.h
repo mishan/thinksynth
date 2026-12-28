@@ -338,6 +338,10 @@ protected:
     virtual double laneLevel (size_t section, size_t chain) const;
 
 private:
+    /* The source `sel''s own picture is drawn from (composer_draw). */
+    void stageColor (const Cairo::RefPtr<Cairo::Context> &cr,
+                     const Selection &sel) const;
+
     /* One clickable box, laid out by rebuild(). */
     struct Box
     {

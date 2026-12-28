@@ -18,44 +18,32 @@ inline void trim_leadspc (char *line)
     *ptr1 = '\0';
 }
 
-/* One color per MIDI channel, hue-spaced by the golden angle so any two
- * channels are told apart at a glance. The piano roll predicted this
- * would move somewhere shared "if channel colors grow legs" -- the
- * composer canvas painting its sink boxes to match the roll's notes is
- * exactly those legs.
- *
- * The HSV->RGB conversion is spelled out because gtkmm-4 has nowhere to
- * borrow it from: Gtk::HSV went with GTK3 and Gdk::RGBA only parses
- * names. Saturation and value are fixed; this is the h-sector dance and
- * nothing more. */
+/* One color per MIDI channel, for a dark ground: twelve, and round again,
+ * since more are not told apart. The piano roll's notes, the composer
+ * canvas's sinks and a sequencer track's cells all wear it, and so does the
+ * web page, whose own list (--ch1 on, wasm/web/style.css) is this one. */
 inline void gthChannelColor (int chan, double &r, double &g, double &b)
 {
-    double h = (chan * 137.508) / 360.0;      /* golden-angle spacing    */
+    static const unsigned colors[] = {
+        0xf98f82, 0x4ecb9d, 0xc29cf5, 0xdca743, 0x26c4e8, 0xf18db4,
+        0x90c36a, 0x94acff, 0xf49665, 0x1bcbbd, 0xd994e1, 0xc4b345,
+    };
+    const int n = sizeof(colors) / sizeof(colors[0]);
+    const unsigned c = colors[(chan % n + n) % n];
 
-    h -= (int)h;
-    if (h < 0)
-        h += 1;
+    r = ((c >> 16) & 0xff) / 255.0;
+    g = ((c >> 8) & 0xff) / 255.0;
+    b = (c & 0xff) / 255.0;
+}
 
-    const double s = 0.65, v = 0.85;
+/* What a composer's own picture is drawn in (composer_draw): the color of
+ * the channel its chain plays on, or a plain blue on none. */
+inline void gthStageColor (int chan, double &r, double &g, double &b)
+{
+    r = 0.55, g = 0.78, b = 0.95;
 
-    double f = h * 6.0;
-    int    sector = (int)f % 6;
-
-    f -= (int)f;
-
-    double p = v * (1 - s);
-    double q = v * (1 - s * f);
-    double t = v * (1 - s * (1 - f));
-
-    switch (sector)
-    {
-        case 0:  r = v; g = t; b = p; break;
-        case 1:  r = q; g = v; b = p; break;
-        case 2:  r = p; g = v; b = t; break;
-        case 3:  r = p; g = q; b = v; break;
-        case 4:  r = t; g = p; b = v; break;
-        default: r = v; g = p; b = q; break;
-    }
+    if (chan >= 0)
+        gthChannelColor(chan, r, g, b);
 }
 
 #endif /* GUI_UTIL_H */

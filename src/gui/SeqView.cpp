@@ -26,6 +26,7 @@
 #include "gthPatchfile.h"
 #include "thcGenFile.h"
 #include "ComposerCanvas.h"
+#include "gui-util.h"
 #include "Access.h"
 #include "SeqView.h"
 
@@ -449,7 +450,12 @@ SeqView::draw (size_t i, const Cairo::RefPtr<Cairo::Context> &cr, int w,
     cr->paint();
     cr->restore();
 
+    double r, g, b;
+
+    gthStageColor(tracks_[i].channel, r, g, b);
+
     cr->save();
+    cr->set_source_rgb(r, g, b);
     s->plugin->draw(s->state, cr->cobj(), w, h);
     cr->restore();
 

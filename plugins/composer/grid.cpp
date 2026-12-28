@@ -977,10 +977,12 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             {
                 if (outline)
                 {
+                    cairo_save(cr);
                     cairo_set_source_rgba(cr, 1, 1, 1, 0.07);
                     cairo_rectangle(cr, px + 0.5, py + 0.5,
                                     cw - 1, ch - 1);
                     cairo_stroke(cr);
+                    cairo_restore(cr);
                 }
 
                 continue;
@@ -996,20 +998,25 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
                 /* Starting a pixel to the left of its own cell, so the
                    tie and the note it belongs to are one shape rather
                    than a note and a bar with a seam between them. */
-                cairo_set_source_rgba(cr, 0.55, 0.78, 0.95, 0.55);
                 cairo_rectangle(cr, px - 1, py + ch * 0.3,
                                 cw + 1, ch * 0.4);
                 cairo_fill(cr);
                 continue;
             }
 
-            if (cell == CELL_ACCENT)
-                cairo_set_source_rgba(cr, 1.0, 0.85, 0.35, 0.95);
-            else
-                cairo_set_source_rgba(cr, 0.55, 0.78, 0.95, 0.9);
-
             cairo_rectangle(cr, px + 0.5, py + 0.5, cw - 1, ch - 1);
             cairo_fill(cr);
+
+            /* A white middle, which reads on any channel's color. */
+            if (cell == CELL_ACCENT)
+            {
+                cairo_save(cr);
+                cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
+                cairo_rectangle(cr, px + cw * 0.25, py + ch * 0.25,
+                                cw * 0.5, ch * 0.5);
+                cairo_fill(cr);
+                cairo_restore(cr);
+            }
         }
     }
 
@@ -1047,12 +1054,20 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     }
 
     /* The playhead, at the left of the column about to sound -- pos has
-       already moved past the step that just did -- in a color no cell or
-       line is, so it cannot be read as part of the pattern. */
-    cairo_set_source_rgba(cr, 1.0, 0.45, 0.35, 0.95);
-    cairo_set_line_width(cr, 2);
-    cairo_move_to(cr, st->pos * cw + 1, 0);
-    cairo_line_to(cr, st->pos * cw + 1, h);
-    cairo_stroke(cr);
+       already moved past the step that just did -- white with a dark edge,
+       which no cell or line is, so it cannot be read as part of the
+       pattern. */
+    for (const bool edge : { true, false })
+    {
+        if (edge)
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.9);
+        else
+            cairo_set_source_rgba(cr, 1, 1, 1, 1);
+
+        cairo_set_line_width(cr, edge ? 5 : 2);
+        cairo_move_to(cr, st->pos * cw + 1, 0);
+        cairo_line_to(cr, st->pos * cw + 1, h);
+        cairo_stroke(cr);
+    }
 }
 #endif
