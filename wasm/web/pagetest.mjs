@@ -1244,6 +1244,47 @@ try
           `and the box follows the arg again once it is left alone: box ` +
           `${together.shown}, slider ${together.range}`);
 
+    /* A time's slider is not even, so what it says and where it is are two
+       things, and both have to outlast the poll. */
+    const time = (await page.evaluate(() => window.solo.chanParams())).rows
+        .find((r) => r.kind === 0 && r.units === 'ms' && r.hi >= 1000);
+    const middle = time.lo > 0 ? Math.sqrt(time.lo * time.hi) : time.hi / 8;
+    const timed = `#params [data-row="${time.id}"] input[type="range"]`;
+    const reads = () => page.$eval(timed, (r) => ({
+        box: Number(r.nextElementSibling.value), along: Number(r.value),
+        said: r.getAttribute('aria-valuetext') }));
+    const polledAt = async () =>
+    {
+        await page.evaluate(() => document.activeElement.blur());
+        await page.evaluate(() => window.solo.pollChanParams());
+
+        return reads();
+    };
+
+    await page.fill(timed, '0.5');
+
+    const mid = await polledAt();
+
+    check(Math.abs(mid.box - middle) < middle / 100 &&
+          Math.abs(mid.along - 0.5) < 0.005 &&
+          mid.said === `${mid.box} ms`,
+          `half way along ${time.label}, ${time.lo} to ${time.hi} ms, is ` +
+          `${Math.round(middle)}: ${JSON.stringify(mid)}`);
+
+    await page.focus(timed);
+    await page.keyboard.press('Home');
+
+    const least = await reads();
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+
+    const risen = await polledAt();
+
+    check(least.box === time.lo && risen.box > time.lo &&
+          risen.box < 0.02 * time.hi,
+          `and the arrow keys leave its foot: ${JSON.stringify(risen)}`);
+
     await page.selectOption('#mode', 'piece');
     await page.selectOption('#piece', PIECE);
 

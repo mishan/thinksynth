@@ -291,7 +291,7 @@ const edit = (row, text, b = INSTRUMENT) =>
  * page -- and a slider put back where it started would then read as an edit,
  * for ever, since the comparison it loses is the catching-up guard. */
 {
-    const { spell, brief, numberIn, hold } =
+    const { spell, brief, numberIn, hold, travel } =
         await import(pathToFileURL(path.join(here, 'panel.js')));
 
     const table = JSON.parse(
@@ -348,6 +348,34 @@ const edit = (row, text, b = INSTRUMENT) =>
           'and one that is not bounded is only rounded',
           [hold(free, '12'), hold(free, '-3'), hold(free, '0.3333'),
            hold(free, 'x')].join(' '));
+
+    /* Where a time or a frequency sits on its slider. */
+    const ways = [
+        ['a cutoff', { units: '', label: 'Cutoff (Hz)', lo: 30, hi: 12000 },
+         600],
+        ['an attack', { units: 'ms', lo: 0, hi: 2000 }, 250],
+        ['a release in seconds', { units: 's', lo: 0, hi: 5 }, 0.625],
+        ['a level', { units: '', lo: 0, hi: 127 }, null],
+        ['a narrow frequency', { units: '', label: 'Tone (Hz)', lo: 100,
+                                 hi: 400 }, null],
+        ['a slow one', { units: '', label: 'Detune (Hz)', lo: 0, hi: 12 },
+         null],
+    ];
+
+    for (const [name, at, middle] of ways)
+    {
+        const way = travel(at);
+        const steps = [...Array(101).keys()].map((i) => way?.to(i / 100));
+
+        check(middle === null ? way === null
+              : way !== null && way.to(0.5) === middle &&
+                steps[0] === at.lo && steps[100] === at.hi &&
+                steps.every((v, i) => i === 0 || v > steps[i - 1]) &&
+                steps.every((v, i) => Math.abs(way.at(v) - i / 100) < 0.005),
+              `${name} ${middle === null ? 'keeps an even slider'
+                  : `has ${middle} in the middle of its slider`}`,
+              way === null ? 'even' : String(way.to(0.5)));
+    }
 
     const shown = ['0.3500', '30.0', '100', '1200.50', '0.0000', '-2.10']
         .map(brief).join(' ');
