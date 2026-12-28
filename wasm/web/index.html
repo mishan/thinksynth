@@ -44,6 +44,25 @@
   </span>
 
   <button id="start">Start</button>
+  <script>
+    /* A press before main.js is listening, kept for it. The audio is made
+       here because Safari starts it only inside a press. */
+    document.getElementById('start').onclick = ({ target }) =>
+    {
+        target.disabled = target.pressed = true;
+        document.getElementById('status').textContent = 'Starting...';
+
+        try
+        {
+            target.context = new AudioContext({ latencyHint: 'interactive' });
+            target.context.resume();
+        }
+        catch
+        {
+            /* Tried again, and said, by start(). */
+        }
+    };
+  </script>
 
   <label><span class="say">Mode</span> <select id="mode">
     <option value="seq">Sequence</option>

@@ -69,6 +69,24 @@
     --tok-invalid: #c62828;
 }
 
+/* The system's accent, or a blue in a browser that will not name it, as
+   Chrome on Android will not: a declaration it does not know is dropped,
+   and white text was left on no background. */
+:root
+{
+    --accent:      #2a6fdc;
+    --accent-text: #ffffff;
+}
+
+@supports (color: AccentColor)
+{
+    :root
+    {
+        --accent:      AccentColor;
+        --accent-text: AccentColorText;
+    }
+}
+
 /* What the tiler is drawn in. panes.css reads these names and no others,
    with a fallback on each, so it stands alone; this is the page saying
    which of its own colors each one is. Outside the palette blocks on
@@ -83,7 +101,7 @@
     --pane-dim:   var(--dim);
     --pane-panel: var(--panel);
     --pane-line:  var(--line);
-    --pane-held:  AccentColor;
+    --pane-held:  var(--accent);
 }
 
 @media (prefers-color-scheme: dark)
@@ -287,7 +305,7 @@ pre
     width: 0.4em;
     height: 0.4em;
     border-radius: 50%;
-    background: AccentColor;
+    background: var(--accent);
 }
 
 #menu
@@ -448,7 +466,7 @@ kbd
 :where(button:not([class^="pane"], .panereset > button), select, input,
        summary, canvas):where(:focus-visible)
 {
-    outline: 2px solid AccentColor;
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
 }
 
@@ -456,8 +474,8 @@ kbd
    Join on the room page, and Play there once it has started. */
 #start, #join, #play.primary
 {
-    background: AccentColor;
-    color: AccentColorText;
+    background: var(--accent);
+    color: var(--accent-text);
     border-color: transparent;
     font-weight: 600;
     padding: 0.05em 0.9em;
@@ -467,8 +485,8 @@ kbd
    so the header does not wrap as the band starts and stops. */
 #play.lead
 {
-    background: AccentColor;
-    color: AccentColorText;
+    background: var(--accent);
+    color: var(--accent-text);
     border-color: transparent;
 }
 
@@ -479,7 +497,7 @@ kbd
 {
     #start, #join, #play:is(.primary, .lead)
     {
-        background: oklch(from AccentColor min(l, 0.55) c h);
+        background: oklch(from var(--accent) min(l, 0.55) c h);
         color: white;
     }
 }
@@ -1342,7 +1360,7 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
 
 #nodelist button[aria-current="true"]
 {
-    border-color: AccentColor;
+    border-color: var(--accent);
     font-weight: 600;
 }
 
