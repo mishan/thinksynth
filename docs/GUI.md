@@ -42,7 +42,7 @@ leaves the layout but keeps its place for when that mode comes back.
 | `midimap` | MIDI routing | - | all |
 | `controller` | Controller | - | all |
 | `knobs` | - | The piece's knobs | piece, band |
-| `sessionview` | - | Session | piece, band |
+| `sessionview` | Session | Session | piece, band |
 | `piecesource` | - | Piece source (.gen) | sequence, piece, band |
 | `patchsource` | - | Patch source (.dsp) | patch, growing |
 | `growview` | - | Grow | growing |
@@ -59,7 +59,9 @@ Panes on only one side:
 - **The same job, done differently.** The desktop's MIDI routing and
   Controller are panes of their own; on the browser page they are sections
   inside Keys. The desktop edits a stage in Selection; the browser page opens
-  a popover over the canvas. The desktop's Piece settings (the piece, its
+  a popover over the canvas. A change to the sections in Session, other than a
+  level or a knob's value, rewinds the piece on the desktop; the browser page
+  plays on from where it was. The desktop's Piece settings (the piece, its
   knobs, scales, presets and MIDI) are the browser page's knobs, with the rest
   in the piece source.
 - **Not decided.** On the desktop, Channels is in every mode; on the browser
@@ -186,7 +188,6 @@ these are the rules across panes.
 ## 7. Not done yet
 
 - Both: the Keys pane as a short strip, with the device setup moved out of it.
-- Desktop: the Session pane.
 - Both: the patch editor (graph, params, the header strip) opened for the
   current channel from any mode, instead of from patch mode only. Decided:
   - **One action**, Edit instrument, on anything with a channel (a Channels

@@ -1479,7 +1479,8 @@ public:
 
     /* The value `section' sets knob `name' to as it begins, or with `set'
        false none -- the knob stays where it was. In place, as the file's
-       `@name = v;' is edited. False for a section or knob not there. */
+       `@name = v;' is edited, and heard at once where the section is
+       playing. False for a section or knob not there. */
     bool setSectionKnob (size_t section, const std::string &name,
                          double value, bool set);
 

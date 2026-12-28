@@ -14822,7 +14822,7 @@ checkSectionsLive (const std::map<std::string, thcPlugin *> &plugins,
         "    vel = 100; };\n"
         "  sink { channel = 1; };\n"
         "};\n";
-    const std::string head = "tempo 120;\n@k = 0.5;\n";
+    const std::string head = "tempo 120;\n@k = 0.5;\n@j = 0.5;\n";
     const std::string held =
         "section a 1 bars { };\n"
         "section b 1 bars hold { };\n"
@@ -14931,6 +14931,28 @@ checkSectionsLive (const std::map<std::string, thcPlugin *> &plugins,
         fail("sections live: b set to give @k 0.75 left it at " +
              std::to_string(k) + (set ? "" : ", and an edit was refused"));
     sched.stop();
+
+    /* A value given to one knob of the section playing is heard, and
+       leaves where the section's other knobs have got to since. */
+    thcScheduler two(synth);
+
+    if (!playedTo(two, 0.5, "section a 4 bars { @k = 1; @j = 2; };\n"))
+    {
+        fail("sections live: the piece with two knobs did not load");
+        return;
+    }
+
+    two.knob("j")->setValue(3);
+    two.setSectionKnob(0, "k", 0.25, true);
+    two.stepTransportAt(0.02, 3000000000);
+
+    const float k2 = (*two.knob("k"))[0], j2 = (*two.knob("j"))[0];
+
+    if (k2 != 0.25f || j2 != 3)
+        fail("sections live: @k set to 0.25 as its section plays, @j moved "
+             "to 3, left them at " + std::to_string(k2) + " and " +
+             std::to_string(j2));
+    two.stop();
 }
 
 /* Sections moved, copied, added, taken out and the list's end changed at

@@ -1855,6 +1855,42 @@ run (const std::string &pluginPath, const std::string &dsp)
           !win->panes_->isVisible("seqview"),
           "...and the canvas's raises the canvas again");
 
+    check(!win->panes_->isVisible("sessionview") &&
+          !isClosed(win, "sessionview"),
+          "...and the session a tab behind it");
+
+    activate(win, "pane-sessionview");
+
+    {
+        SessionView &session = win->composer_->sessionView();
+
+        check(win->panes_->isVisible("sessionview") &&
+              ticked(win, "sessionview") && session.columns() == 0,
+              "the session's tick raises it, on a piece with no sections");
+        checkAccessible(win, "the session of a piece with no sections");
+
+        const std::string was = ComposerPeek::text(win->composer_);
+
+        ComposerPeek::reloadAs(win->composer_,
+            "name \"S\";\nsection a 4 s { };\nsection b 4 s { };\n"
+            "chain c { stage s gen::eno_line { notes = \"C4\"; };"
+            " sink { channel = 5; }; };\n");
+        pump(8);
+        win->selectChannel(0);
+        session.press(1, 0, false);
+        pump(4);
+        check(session.columns() == 2 && win->chan_ == 4 &&
+              session.cell(1, 0)->get_text() == "\xe2\x96\xb8 c",
+              "a chain's name in the session makes its channel the current "
+              "one, and is marked");
+        checkAccessible(win, "the session");
+        win->selectChannel(0);
+        ComposerPeek::reloadAs(win->composer_, was);
+        pump(8);
+    }
+
+    activate(win, "pane-composerview");
+
     pickMode(win, "patch");
 
     check(win->mode_ == "patch" && win->panes_->isVisible("nodeview") &&

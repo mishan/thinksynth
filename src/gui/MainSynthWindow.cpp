@@ -316,7 +316,7 @@ static const char *PATCH_LAYOUT =
 static const char *PIECE_LAYOUT =
     "{\"dir\":\"col\",\"size\":[0.66,0.34],\"kids\":["
       "{\"dir\":\"row\",\"size\":[0.58,0.42],\"kids\":["
-        "{\"tabs\":[\"composerview\",\"seqview\"]},"
+        "{\"tabs\":[\"composerview\",\"seqview\",\"sessionview\"]},"
         "{\"tabs\":[\"pieceedit\",\"selection\"]}]},"
       "{\"tabs\":[\"roll\",\"keyboard\"]}]}";
 
@@ -337,7 +337,7 @@ static const char *OLD_LAYOUT_KEY = "desktop";
 /* The composer's panes: the ones only piece mode has, and the two it
    shares with sequence mode. Everything else is in all three. */
 static const char *const PIECE_PANES[] = {
-    "composerview", "pieceedit", "selection",
+    "composerview", "sessionview", "pieceedit", "selection",
 };
 
 static const char *const COMPOSED_PANES[] = {
@@ -419,6 +419,7 @@ void MainSynthWindow::buildPanes (void)
     }
     panes_->add("composerview", "Piece", composer_->canvasView(), 360);
     panes_->add("seqview", "Sequencer", composer_->sequencerView(), 360);
+    panes_->add("sessionview", "Session", composer_->sessionView(), 360);
     panes_->add("roll", "Piano roll", composer_->rollView(), 320);
     panes_->add("pieceedit", "Piece settings", composer_->settingsView(), 300);
     panes_->add("selection", "Selection", composer_->selectionView(), 300);
@@ -700,17 +701,20 @@ void MainSynthWindow::syncComposer (void)
 
     const bool canvas = panes_->isVisible("composerview");
     const bool tracks = panes_->isVisible("seqview");
+    const bool session = panes_->isVisible("sessionview");
     const bool editing = panes_->isVisible("pieceedit") ||
                          panes_->isVisible("selection");
 
     /* The first time any of them is looked at, and not before: starting
        loads the piece, and the piece's instruments go onto channels. */
     if (!composer_->started() &&
-        (canvas || tracks || editing || panes_->isVisible("roll")))
+        (canvas || tracks || session || editing ||
+         panes_->isVisible("roll")))
         composer_->start();
 
     composer_->setCanvasShown(canvas);
     composer_->setSequencerShown(tracks);
+    composer_->setSessionShown(session);
     composer_->setEditing(editing && composer_->started());
 
     aimKeysAtSequence();
@@ -1259,6 +1263,7 @@ void MainSynthWindow::populateMenu (void)
         { "controller", "C_ontroller",     NULL },
         { "composerview", "P_iece",        "<Control>g" },
         { "seqview",    "Seq_uencer",      NULL },
+        { "sessionview", "Sessio_n",       NULL },
         { "roll",       "Piano _Roll",     NULL },
         { "pieceedit",  "Piece Se_ttings", NULL },
         { "selection",  "S_election",      NULL },
@@ -2720,7 +2725,10 @@ void MainSynthWindow::selectChannel (int chan)
         kbPanel_->setChannel(chan);
 
     if (composer_ != NULL)
+    {
         composer_->sequencer().setCurrentChannel(chan);
+        composer_->sessionView().setCurrentChannel(chan);
+    }
 
     if (panes_ != NULL && panes_->isVisible("nodeview"))
         ensureEditor(chan);
