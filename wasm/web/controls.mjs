@@ -21,6 +21,9 @@
 /* A mode, from the tabs, or from the menu a phone has in their place. */
 export async function pickMode (page, mode)
 {
+    await page.locator('#modes, #modemenu').filter({ visible: true })
+        .waitFor();
+
     if (await page.isVisible('#modes'))
         await page.check(`#modes input[value="${mode}"]`);
     else
