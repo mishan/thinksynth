@@ -40,6 +40,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -205,7 +206,7 @@ async function open (real = false)
     await page.click('#start');
     await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.evaluate(() => window.solo.settled());
     await page.selectOption('#cameramode', 'theremin');
     return { page, errors };

@@ -59,6 +59,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -235,7 +236,7 @@ try
                   === '[]'),
           'offline, the sample packs\' index is an empty list');
 
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.evaluate(() => window.solo.settled());
     await page.selectOption('#patch', PATCH);
     await page.evaluate(() => window.solo.settled());

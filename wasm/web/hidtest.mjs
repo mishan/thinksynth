@@ -38,6 +38,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -291,7 +292,7 @@ try
         await page.evaluate(() => window.dongles[0].send([0x20, 0xf1, 0x00]));
         check(await postedHas(page, 'midioff 60'), 'and let go of, goes in as its release');
 
-        await page.selectOption('#mode', 'patch');
+        await pickMode(page, 'patch');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate(() => window.dongles[0].send([0x20, 0xf1, 0x10]));
         check(await postedHas(page, 'on 60'),

@@ -21,6 +21,10 @@ Growing and the band exist only on the browser page, on purpose for now. Both
 front ends save a layout for each mode and put it back when you return to that
 mode.
 
+The browser page has the modes as tabs, and on a phone as a menu. Play and Stop
+are one button, and beside it are the section, the bar and the beat, counted
+from the top of the piece. **Panes** lists the closed ones and has Reset layout.
+
 ## 2. Panes
 
 Both front ends use the same pane ids, so a saved layout means the same thing

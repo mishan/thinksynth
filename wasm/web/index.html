@@ -64,13 +64,60 @@
     };
   </script>
 
-  <label><span class="say">Mode</span> <select id="mode">
+  <!-- The modes as tabs, and on a phone as a menu (tile() in main.js). -->
+  <fieldset id="modes">
+    <legend class="say">Mode</legend>
+    <label><input type="radio" name="mode" value="seq">Sequence</label>
+    <label><input type="radio" name="mode" value="band">Band</label>
+    <label><input type="radio" name="mode" value="patch">Patch</label>
+    <label><input type="radio" name="mode" value="grow">Grow</label>
+    <label><input type="radio" name="mode" value="piece">Piece</label>
+  </fieldset>
+  <label id="modemenu" hidden><span class="say">Mode</span> <select id="mode">
     <option value="seq">Sequence</option>
     <option value="band">Band</option>
     <option value="patch">Patch</option>
     <option value="grow">Grow</option>
     <option value="piece">Piece</option>
   </select></label>
+
+  <!-- The transport: a sequence and a piece are the same scheduler on the
+       same clock, and the only modes with nothing to start are the ones
+       playing a single graph from the keys. -->
+  <span id="transport" class="group">
+    <button id="play" disabled>Play</button>
+    <button id="rewind" disabled>Rewind</button>
+
+    <!-- The section playing, and the bar and beat in it. -->
+    <span id="position"></span>
+
+    <!-- Beats per minute, over the range the desktop's spinner offers.
+         Offered only where it means something: the tempo scales
+         beat-valued durations and nothing else, so on a piece written
+         entirely in seconds it is a control that does nothing, and the
+         title says so and points at the one beside it. -->
+    <label id="tempolabel">Tempo
+      <input id="tempo" type="number" min="20" max="300" step="1"
+             value="120" disabled></label>
+
+    <!-- And how fast the clock runs, which every piece has: it turns the
+         transport itself rather than scaling beats, so a piece written
+         entirely in seconds moves with it. The readout is beside the
+         slider because a slider with no number on it is a control you
+         cannot come back to. -->
+    <label id="speedlabel">Speed
+      <input id="speed" type="range" min="0.25" max="4" step="0.05"
+             value="1" disabled>
+      <span id="speedis">1.00&times;</span></label>
+
+    <span id="clock">0:00.0</span>
+
+    <!-- On a phone the speed and the clock fold behind this, since the
+         strip is a row of the little height there is. Shown only there
+         (style.css). -->
+    <button id="more" aria-expanded="false" aria-label="Speed and clock"
+            title="Speed and clock">&hellip;</button>
+  </span>
 
   <!-- The live input: what the machine is hearing, into whatever graph asked
        for it. See wasm/web/mic.js. Hidden until what is in play reads the
@@ -105,42 +152,8 @@
     <button id="browsepieces" aria-haspopup="dialog">Browse&hellip;</button>
   </span>
 
-  <!-- The transport, which belongs to neither of those and to both: a
-       sequence and a piece are the same scheduler on the same clock, and
-       the only mode with nothing to start is the one playing a single
-       graph from the keys. -->
-  <span id="transport" class="group">
-    <button id="play" disabled>Play</button>
-    <button id="stop" disabled>Stop</button>
-    <button id="rewind" disabled>Rewind</button>
-
-    <!-- Beats per minute, over the range the desktop's spinner offers.
-         Offered only where it means something: the tempo scales
-         beat-valued durations and nothing else, so on a piece written
-         entirely in seconds it is a control that does nothing, and the
-         title says so and points at the one beside it. -->
-    <label id="tempolabel">Tempo
-      <input id="tempo" type="number" min="20" max="300" step="1"
-             value="120" disabled></label>
-
-    <!-- And how fast the clock runs, which every piece has: it turns the
-         transport itself rather than scaling beats, so a piece written
-         entirely in seconds moves with it. The readout is beside the
-         slider because a slider with no number on it is a control you
-         cannot come back to. -->
-    <label id="speedlabel">Speed
-      <input id="speed" type="range" min="0.25" max="4" step="0.05"
-             value="1" disabled>
-      <span id="speedis">1.00&times;</span></label>
-
-    <span id="clock">0:00.0</span>
-
-    <!-- On a phone the speed and the clock fold behind this, since the
-         strip is a row of the little height there is. Shown only there
-         (style.css). -->
-    <button id="more" aria-expanded="false" aria-label="Speed and clock"
-            title="Speed and clock">&hellip;</button>
-  </span>
+  <!-- What the piece says about itself, on one line; Browse has it whole. -->
+  <span id="about" hidden></span>
 
   <!-- The piece's text as a document: undone, redone, kept on disk and
        opened from it. -->
@@ -155,15 +168,22 @@
     <input id="openfile" type="file" accept=".gen,text/plain" hidden>
   </span>
 
+  <!-- The panes put away, and the way back to the mode's own layout. A phone
+       has them in its menu. -->
+  <details id="panesmenu" hidden>
+    <summary>Panes</summary>
+    <div class="panesmenubox">
+      <div id="closedpanes">
+        <p class="hint menunone">None closed: every pane is open.</p>
+      </div>
+      <button id="panesreset">Reset layout</button>
+    </div>
+  </details>
+
   <span id="status" role="status">Press Start, then play.</span>
 </header>
 
 <main>
-
-<!-- What the piece says about itself, when it is a piece that is playing
-     and it says anything. Out of the piece section and into a line of its
-     own, which is a line it takes only when it has something in it. -->
-<p id="about" hidden></p>
 
 <!-- Every piece in the menu with what it says about itself, which the
      menu's options say only in a title. -->

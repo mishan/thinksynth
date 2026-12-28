@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -95,7 +96,7 @@ try
     await page.click('#start');
     await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.selectOption('#patch', 'analog.dsp');
     await page.evaluate(() => window.solo.settled());
     await page.waitForSelector('#params [data-row="wave1"] select', { timeout: 30000 });

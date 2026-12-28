@@ -65,6 +65,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -160,7 +161,7 @@ try
        the two canvases that share a leaf, and a pane of its own to switch
        away from. The mode-switch check further down says which modes it
        means. */
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
 
     /* And the verbs a pane has, asked of a page that has never tiled:
        there is no layout yet to raise one in and no drawer to put one
@@ -262,7 +263,7 @@ try
 
     const patching = await inMode();
 
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.waitForFunction(
         () => document.getElementById('pane-roll').checkVisibility());
 
@@ -274,7 +275,7 @@ try
           'a mode switch takes its panes out of the layout and puts the ' +
           `other mode's in: ${patching.length} panes to ${piecing.length}`);
 
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.waitForFunction(
         () => !document.getElementById('pane-roll').checkVisibility());
 
@@ -321,7 +322,7 @@ try
           'the piece\'s picture and its tracks ask for no frames in ' +
           'patch mode');
 
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
 
     /* Piece mode opens on the piece's picture, with the sequencer the tab
        behind it, so it is the picture that starts asking for frames --
@@ -351,6 +352,7 @@ try
        these are a wasm instance drawing a frame a frame: stacked, one of
        them stops, and the page pays for one picture rather than two. */
     await page.click('#pane-composerview .panebody');
+    await page.click('#panesmenu summary');
     await page.getByRole('button', { name: 'Patch graph', exact: true })
               .click();
     await page.waitForFunction(() => window.solo.drawing().nodes,
@@ -390,7 +392,7 @@ try
      * stopped redrawing under the pointer. Piece mode above cannot see
      * it: there the two answers agree.
      */
-    await page.selectOption('#mode', 'seq');
+    await pickMode(page, 'seq');
     await page.waitForFunction(() => window.solo.tracks().length > 0,
                                null, { timeout: 60000 });
 
@@ -417,7 +419,7 @@ try
           'and a sequence pane put away and raised again goes back to ' +
           'drawing');
 
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
@@ -483,7 +485,7 @@ try
        than any pane and scrolls, so a port can be put against the right
        edge of the window and right-clicked there. Beside the pointer
        would put the menu off the window; it does not go off the window. */
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.waitForFunction(() => window.solo.node()?.boxes > 0,
                                null, { timeout: 60000 });
     await page.click('#pane-nodeview .panebody');
@@ -671,7 +673,7 @@ try
 
         for (const mode of ['seq', 'band', 'piece', 'patch', 'grow'])
         {
-            await lap.selectOption('#mode', mode);
+            await pickMode(lap, mode);
             await lap.evaluate(() => window.solo.settled());
 
             for (const devices of [false, true])
@@ -708,7 +710,7 @@ try
     await behind.goto(base);
     await behind.waitForFunction(
         () => document.body.classList.contains('tiled'));
-    await behind.selectOption('#mode', 'piece');
+    await pickMode(behind, 'piece');
     await behind.selectOption('#piece', 'scratch.gen');
     await behind.click('#panetab-composerview');
     await behind.click('#start');
@@ -721,6 +723,31 @@ try
     check(await behind.evaluate(() => window.solo.tracks().length) > 0,
           'a piece loaded with the tracks behind a tab has its tracks ' +
           'when the tab is raised');
+
+    /* ---- the closed panes, in the header ---- */
+
+    const front = () => behind.evaluate(() =>
+        [...document.querySelectorAll('#panes [role="tab"]')]
+            .map((t) => t.id).sort().join(' '));
+    const listed = () => behind.$$eval('#closedpanes .paneclosed',
+                                       (all) => all.map((b) => b.textContent));
+    const full = await front();
+    const none = await listed();
+
+    await behind.focus('#panetab-seqview');
+    await behind.keyboard.press('Delete');
+
+    const shut = await listed();
+
+    await behind.click('#panesmenu summary');
+    await behind.click('#closedpanes .paneclosed >> text=Sequencer');
+
+    const back = await front();
+    const folded = await behind.$eval('#panesmenu', (m) => !m.open);
+
+    check(shut.length === none.length + 1 && back === full && folded,
+          `a pane closed is in the Panes menu, and comes back from it: ` +
+          `${none.join(', ')} | ${shut.join(', ')}`);
 
     await behind.close();
 
@@ -751,7 +778,7 @@ try
     await kit.goto(base);
     await kit.waitForFunction(
         () => document.body.classList.contains('tiled'));
-    await kit.selectOption('#mode', 'seq');
+    await pickMode(kit, 'seq');
     await kit.click('#start');
     await kit.waitForFunction(
         () => !document.getElementById('loadpiece').disabled,
@@ -938,7 +965,7 @@ try
                 { tabs: ['keyboard'] }] })));
     await phone.reload();
     await phone.waitForFunction(() => window.solo?.settled !== undefined);
-    await phone.selectOption('#mode', 'patch');
+    await pickMode(phone, 'patch');
     await phone.evaluate(() => window.solo.settled());
 
     const strips = () => phone.evaluate(() => Object.fromEntries(

@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { relay } from '../../relay/relay.mjs';
+import { pickMode } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,7 @@ try
     await host.click('#start');
     await host.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });
-    await host.selectOption('#mode', 'patch');
+    await pickMode(host, 'patch');
     await host.evaluate(() => window.solo.settled());
 
     /* Twice before the first has got anywhere: one pairing. */
@@ -138,7 +139,7 @@ try
     await host.click('#start');
     await host.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });
-    await host.selectOption('#mode', 'patch');
+    await pickMode(host, 'patch');
     await host.evaluate(() => window.solo.settled());
     check(await until(host, () => !document.getElementById('phonelink').hidden) &&
           await host.getAttribute('#phonelink', 'href') === shown && q.pairs.size === 1,
