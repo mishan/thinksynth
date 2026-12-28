@@ -34,7 +34,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { pickMode } from './controls.mjs';
+import { pickMode, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -93,9 +93,7 @@ try
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(fake);
     await page.goto(url);
-    await page.click('#start');
-    await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                               null, { timeout: 60000 });
+    await started(page);
     await pickMode(page, 'patch');
     await page.selectOption('#patch', 'analog.dsp');
     await page.evaluate(() => window.solo.settled());

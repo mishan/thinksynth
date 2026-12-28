@@ -292,9 +292,9 @@ Chrome or Edge, whose WebHID is what reads them; Firefox and Safari have
 none, and the page says so. On Linux the browser needs the same udev rule
 as the application.
 
-Press Start, then Controller, under the keys, and pick a controller or a
+Press Controller, under the keys, and pick a controller or a
 dongle in the browser's list. From then on the page takes it up by itself
-once Start is pressed, and whenever it is plugged in. What it reads is the
+once the page has loaded, and whenever it is plugged in. What it reads is the
 application's own code, built small for the page, so a controller plays
 the same in both: the same controls, the controller's own profile, a
 patch's `controller index` block, a pair as a left and right hand. The
@@ -321,7 +321,7 @@ Some things are the page's own:
 
 ## A phone
 
-The solo page plays a phone too, as the device `phone`. Press Start, then
+The solo page plays a phone too, as the device `phone`. Press
 Phone, under the keys: the page shows a link and a QR code of it, for the
 phone to open. On the phone, tap Start, which is where iOS asks whether
 the page may read motion, and play: the whole screen is the pad.

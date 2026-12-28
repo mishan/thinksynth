@@ -45,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 import { relay } from '../../relay/relay.mjs';
-import { pickMode } from './controls.mjs';
+import { pickMode, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -113,9 +113,7 @@ try
     host.on('pageerror', (e) => errors.push(e.message));
     await host.addInitScript(capture);
     await host.goto(`${origin}/index.html?panes=0`);
-    await host.click('#start');
-    await host.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                               null, { timeout: 60000 });
+    await started(host);
     await pickMode(host, 'patch');
     await host.evaluate(() => window.solo.settled());
 
@@ -136,9 +134,7 @@ try
     const shown = await host.getAttribute('#phonelink', 'href');
 
     await host.reload();
-    await host.click('#start');
-    await host.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                               null, { timeout: 60000 });
+    await started(host);
     await pickMode(host, 'patch');
     await host.evaluate(() => window.solo.settled());
     check(await until(host, () => !document.getElementById('phonelink').hidden) &&

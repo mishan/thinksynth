@@ -45,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { sealed } from 'shotbox';
 
-import { pickMode, play as pressPlay, stop } from './controls.mjs';
+import { pickMode, play as pressPlay, stop, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -88,10 +88,7 @@ async function open (options, query = '')
     await page.waitForFunction(
         () => document.getElementById('range').textContent !== '');
 
-    await page.click('#start');
-    await page.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(page);
     await page.evaluate(() => window.solo.settled());
 
     return page;

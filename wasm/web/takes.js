@@ -226,7 +226,7 @@ export function createTakes ({ button, list, synth, play, about, say })
     {
         if (synth() === null)
         {
-            say('Press Start for sound first.');
+            say('The synth is still loading.');
             return;
         }
 

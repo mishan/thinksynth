@@ -187,9 +187,10 @@ the first load after it has downloaded, when no other window of the site is
 open. The room page loads from the same copy, so its code always matches the
 synth's.
 
-Press **Start** and play -- touch or click the keys, or use the computer
+Play -- touch or click the keys, or use the computer
 keyboard: `Z` to `/` is an octave and a bit from C, `Q` to `P` the octave
-above, and `-` and `=` move both, as do the arrows beside the keys. Open
+above, and `-` and `=` move both, as do the arrows beside the keys. The page is
+silent until the first press, which turns the sound on wherever it lands. Open
 **Patch source** to edit the `.dsp`, and **Load** to hear the change.
 
 *Grow* mode changes a patch for you. **Grow** makes one random edit
@@ -237,7 +238,7 @@ instruments you chose for its channels and the seed of a piece that pins none,
 so it plays the same notes. A link made from a shipped piece that a later
 version of the site changes says so, and does not open. Sliders in Patch params not saved into the piece, tunings, speed, mute
 and solo, MIDI maps, layouts and your own samples stay behind. A piece too
-long for a link needs **Save**. Whoever opens one presses Start to hear it,
+long for a link needs **Save**. Whoever opens one presses Play to hear it,
 and their last session is kept until they change the piece. An edited
 instrument graph that the piece plays turns **Share** off.
 

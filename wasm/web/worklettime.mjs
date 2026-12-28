@@ -50,7 +50,7 @@ import { parseArgs } from 'node:util';
 
 import { chromium, firefox } from 'playwright';
 
-import { pickMode, play as pressPlay } from './controls.mjs';
+import { pickMode, play as pressPlay, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 /* What host.js's recent load figures span, RECENT_BATCHES at 44.1 kHz and
@@ -172,10 +172,7 @@ try
                 () => document.getElementById('range').textContent !== '');
             await pickMode(page, 'piece');
             await page.selectOption('#piece', name);
-            await page.click('#start');
-            await page.waitForFunction(
-                () => !document.getElementById('loadpiece').disabled,
-                null, { timeout: 60000 });
+            await started(page);
             await page.evaluate(() => window.solo.settled());
 
             /* For the load's quanta to leave the recent figures before

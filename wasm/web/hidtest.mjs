@@ -38,7 +38,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { pickMode } from './controls.mjs';
+import { pickMode, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -223,9 +223,7 @@ const open = async (given, context = null) =>
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(fake, { granted: [], offered: [], configs, ...given });
     await page.goto(url);
-    await page.click('#start');
-    await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                               null, { timeout: 60000 });
+    await started(page);
     return { page, fetched, errors, module: () => fetched.some((u) => u.endsWith('/thinkhid.js')) };
 };
 const statusIs = (page, text) => page.waitForFunction(

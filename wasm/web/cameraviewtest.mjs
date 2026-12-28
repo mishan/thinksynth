@@ -33,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
+import { started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -142,8 +143,7 @@ try
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(fake);
     await page.goto(url);
-    await page.click('#start');
-    await page.waitForFunction(() => !('unstarted' in document.body.dataset));
+    await started(page);
     await page.click('#showdevices');
     await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });

@@ -40,3 +40,30 @@ async function press (page, says)
 
 export const play = (page) => press(page, 'Play');
 export const stop = (page) => press(page, 'Stop');
+
+/* The synth loaded, and its sound turned on by a press, on nothing, as
+   anybody's first one does. */
+export async function started (page)
+{
+    await page.waitForFunction(
+        () => !document.getElementById('loadpiece').disabled, null,
+        { polling: 100, timeout: 60000 });
+    await page.mouse.click(1, 1);
+}
+
+/* The page as it is before its synth has loaded, for as long as a test
+   wants: called before the page is opened, and what it returns lets the
+   synth load. */
+export async function holdSynth (page)
+{
+    let go;
+    const gate = new Promise((resolve) => { go = resolve; });
+
+    await page.route('**/thinkweb.wasm', async (r) =>
+    {
+        await gate;
+        await r.continue();
+    });
+
+    return go;
+}

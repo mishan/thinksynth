@@ -68,7 +68,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, firefox } from 'playwright';
 
 import { axeFindings } from './a11y.mjs';
-import { pickMode, play, stop } from './controls.mjs';
+import { holdSynth, pickMode, play, started, stop } from './controls.mjs';
 import { serve } from './serve.mjs';
 import { decode as decodeShare, encode as encodeShare } from './share.js';
 
@@ -307,6 +307,8 @@ try
         };
     });
 
+    const loadSynth = await holdSynth(page);
+
     await page.goto(url);
     await page.waitForFunction(
         () => document.getElementById('range').textContent !== '');
@@ -360,13 +362,11 @@ try
           `${liveBefore} on the sequence, ${liveVoice} on Voice`);
 
     check(await page.$eval('#nodeview .tools', (t) => t.hidden),
-          'before Start the graph\'s toolbar is not shown over no graph');
+          'before the synth loads the graph\'s toolbar is not shown over no graph');
 
-    /* Start, then a piece, and the knobs it declared. */
-    await page.click('#start');
-    await page.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    /* The synth, then a piece, and the knobs it declared. */
+    loadSynth();
+    await started(page);
     check(true, 'the synth started');
 
     /* And after it: the microphone is offerable -- on 127.0.0.1, which is
@@ -6208,7 +6208,7 @@ try
 
         fresh.on('pageerror', (e) => errors.push(e.message));
         await fresh.goto(url);
-        await fresh.click('#start');
+        await started(fresh);
         await fresh.waitForFunction(() => window.solo?.settled, null,
                                     { timeout: 20000 });
         await pickMode(fresh, 'piece');
@@ -6286,7 +6286,7 @@ try
 
             pg.on('pageerror', (e) => errors.push(e.message));
             await pg.goto(url);
-            await pg.click('#start');
+            await started(pg);
             /* Started, which the page says by dropping data-unstarted. */
             await pg.waitForFunction(() => window.solo?.settled &&
                                      !('unstarted' in document.body.dataset),
@@ -7788,10 +7788,12 @@ try
         /* One worker, kept to: what a machine at the most workers it may
            use does, which is when a picture behind is drawn smaller. The
            workers a picture adds are below. */
+        const loadIt = await holdSynth(v);
+
         await v.goto(url.replace('?panes=0', '?helpers=0'));
         await v.waitForFunction(() => document.body.classList.contains('tiled'));
 
-        /* The pane up, and a Start that fails on an instrument that will
+        /* The pane up, and a synth that fails on an instrument that will
            not load, then one that works: the picture is the second's. */
         await v.evaluate(() => window.solo.pane('present', 'videoview'));
 
@@ -7804,21 +7806,20 @@ try
             refused = true;
             return r.fulfill({ status: 404, body: '' });
         });
-        await v.click('#start');
+        loadIt();
         await v.waitForFunction(() => document.getElementById('status').textContent
                                           .startsWith('Could not start'),
                                 null, { timeout: 60000 });
         await v.unrouteAll();
 
-        /* A failed Start shows what went wrong in front; the picture back
+        /* A failure shows what went wrong in front; the picture back
            in front has no synth to draw. */
         await v.evaluate(() => window.solo.pane('present', 'videoview'));
         await v.waitForTimeout(500);
         check(!await v.evaluate(() => window.solo.video().running),
-              'a Start that fails leaves no picture running');
-        await v.click('#start');
-        await v.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                                null, { timeout: 60000 });
+              'a synth that fails to load leaves no picture running');
+        await v.click('#retry');
+        await started(v);
         await v.evaluate(() => window.solo.settled());
         await v.evaluate(() => { window.videoSaid = []; });
         await v.waitForFunction(() => window.solo.video().running &&
@@ -7871,7 +7872,7 @@ try
 
         check(dark < 1 && lit && out && said[0],
               'a key held lights the picture, and it goes dark after -- on the ' +
-              `synth of a Start after one that failed: ${dark} ${lit} ${out}`);
+              `synth loaded after one that failed: ${dark} ${lit} ${out}`);
         check(!said[1].includes('dropping'),
               `catching up as it opens is not dropping frames: ${said[1]}`);
 
@@ -8206,9 +8207,7 @@ try
                 await v.waitForFunction(() => document.body.classList.contains('tiled'));
                 await pickMode(v, 'piece');
                 await v.selectOption('#piece', 'belfry.gen');
-                await v.click('#start');
-                await v.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                                        null, { timeout: 60000 });
+                await started(v);
                 await v.click('#loadpiece');
                 await v.evaluate(() => window.solo.settled());
                 await v.evaluate(() => window.solo.pane('present', 'videoview'));
@@ -8304,9 +8303,7 @@ try
         await v.waitForFunction(() => document.body.classList.contains('tiled'));
         await pickMode(v, 'piece');
         await v.selectOption('#piece', 'belfry.gen');
-        await v.click('#start');
-        await v.waitForFunction(() => !document.getElementById('loadpiece').disabled,
-                                null, { timeout: 60000 });
+        await started(v);
         await v.click('#loadpiece');
         await v.evaluate(() => window.solo.settled());
         await v.evaluate(() => window.solo.pane('present', 'videoview'));
@@ -8364,10 +8361,7 @@ try
         const open = async () =>
         {
             await pr.goto(url);
-            await pr.click('#start');
-            await pr.waitForFunction(
-                () => !document.getElementById('loadpiece').disabled,
-                null, { timeout: 60000 });
+            await started(pr);
             await pr.click('#midi');
             await pr.waitForFunction(() =>
                 document.getElementById('midistatus').textContent ===
@@ -8472,7 +8466,9 @@ try
         const mine = { name: 'Mine', text: 'name "Mine";\n' };
 
         /* A page of its own, `address' opened and, unless `start' is
-           false, Start pressed. What Share copies is window.copied. */
+           false, its synth loaded: `begin' then lets it. What Share copies
+           is window.copied. */
+        const letGo = new Map();
         const visit = async (address, { start = true, context = null,
                                         refuse = false, session = null,
                                         without = [], ...options } = {}) =>
@@ -8498,14 +8494,19 @@ try
                 if (session !== null)
                     localStorage.setItem(key, JSON.stringify(session));
             }, [refuse, stored, session, without]);
+
+            if (!start)
+                letGo.set(pg, await holdSynth(pg));
+
             await pg.goto(address);
             /* init() has run once the piece menu is wired and, for a
-               link, said what it made of it. */
+               link, said what it made of it: the synth's loading says
+               more over that, unless it is held. */
             await pg.waitForFunction(
                 (link) => document.getElementById('range').textContent !== '' &&
                           (!link || /link/i.test(
                               document.getElementById('status').textContent)),
-                address.includes(AT), { polling: 100 });
+                !start && address.includes(AT), { polling: 100 });
 
             if (start)
                 await begin(pg);
@@ -8515,7 +8516,8 @@ try
         const settle = (pg) => pg.evaluate(() => window.solo.settled());
         const begin = async (pg) =>
         {
-            await pg.click('#start');
+            letGo.get(pg)?.();
+            await started(pg);
             await pg.waitForFunction(
                 () => !('unstarted' in document.body.dataset), null,
                 { timeout: 30000, polling: 100 });
@@ -8663,7 +8665,7 @@ try
                   (mode === 'seq' || link.length < url.length + 120) &&
                   it.mode === mode && Number.isInteger(it.seed) &&
                   JSON.stringify(it.voices) === JSON.stringify(voices) &&
-                  /from a link: press Start/.test(before) && same &&
+                  /from a link/.test(before) && same &&
                   await to.$eval('#mode', (m) => m.value) === mode &&
                   heard[0].length > 0 &&
                   JSON.stringify(heard[0]) === JSON.stringify(heard[1]) &&
@@ -8938,8 +8940,8 @@ try
             const ctx = await browser.newContext({ serviceWorkers: 'block' });
             const held = [];
 
-            /* Start itself waits for the defaults, so what it asks for
-               goes through. */
+            /* The synth's loading itself waits for the defaults, so what it
+               asks for goes through. */
             await ctx.route('**/*.patch', async (r) =>
             {
                 if (r.request().url().endsWith(preset) ||
@@ -9043,34 +9045,107 @@ try
             await pg.context().close();
         }
 
-        /* Start pressed before the page is ready for it. */
+        /* A browser that holds the sound until a press: the page loads
+           whole and silent, and the first press is heard. */
+        for (const [what, options, act] of [
+            ['a tap on a key', { hasTouch: true, isMobile: true,
+                                 viewport: { width: 400, height: 800 } },
+             (pg) => pg.tap('#keys', { position: { x: 40, y: 90 } })],
+            ['a click on a key', {},
+             (pg) => pg.click('#keys', { position: { x: 40, y: 90 } })],
+            ['a typed key', {}, (pg) => pg.keyboard.press('z')],
+            ['Play', {}, (pg) => play(pg)],
+        ])
         {
-            const ctx = await browser.newContext({ serviceWorkers: 'block' });
+            const ctx = await browser.newContext({ serviceWorkers: 'block',
+                                                   ...options });
             const pg = await ctx.newPage();
 
             pg.on('pageerror', (e) => errors.push(e.message));
-            await pg.route('**/dsp/index.json', async (r) =>
+            await pg.addInitScript(() =>
             {
-                await new Promise((go) => setTimeout(go, 2000));
-                await r.continue();
+                const Real = window.AudioContext;
+                const connect = AudioNode.prototype.connect;
+
+                /* Not navigator.userActivation: page.evaluate() counts as a
+                   press to that. */
+                let pressed = false;
+
+                for (const type of ['pointerdown', 'touchend', 'keydown'])
+                    addEventListener(type, (e) =>
+                    {
+                        if (e.pointerType !== 'touch')
+                            pressed = true;
+                    }, { capture: true });
+
+                window.AudioContext = class extends Real
+                {
+                    constructor (o)
+                    {
+                        super(o);
+                        super.suspend();
+                        window.heard = { ctx: this, ear: this.createAnalyser(),
+                                         peak: 0 };
+                    }
+
+                    resume ()
+                    {
+                        return pressed
+                            ? super.resume() : new Promise(() => {});
+                    }
+                };
+                AudioNode.prototype.connect = function (to, ...rest)
+                {
+                    if (to === window.heard?.ctx.destination)
+                        connect.call(this, window.heard.ear);
+
+                    return connect.call(this, to, ...rest);
+                };
+                setInterval(() =>
+                {
+                    if (window.heard === undefined)
+                        return;
+
+                    const wave = new Float32Array(2048);
+
+                    window.heard.ear.getFloatTimeDomainData(wave);
+                    window.heard.peak = Math.max(window.heard.peak,
+                                                 ...wave.map(Math.abs));
+                }, 20);
             });
-            await pg.goto(url);
-            await pg.click('#start');
+            await pg.goto(url.replace('?panes=0', ''));
+            await pg.waitForFunction(
+                () => !document.getElementById('loadpiece').disabled,
+                null, { timeout: 60000, polling: 100 });
+            await settle(pg);
+            await pg.waitForFunction(() => window.solo.tracks().length > 0,
+                                     null, { timeout: 5000, polling: 100 })
+                .catch(() => {});
 
-            const said = await statusOf(pg);
-            const ready = await pg.$eval('#range', (r) => r.textContent);
-            const started = await pg.waitForFunction(
-                () => !('unstarted' in document.body.dataset), null,
-                { timeout: 30000, polling: 100 })
-                .then(() => true, () => false);
+            const before = await pg.evaluate(() => ({
+                state: window.heard.ctx.state, at: window.heard.ctx.currentTime,
+                tracks: window.solo.tracks().length,
+                params: document.querySelectorAll('#params [data-row]').length,
+            }));
 
-            check(ready === '' && said === 'Starting...' && started,
-                  'Start pressed before the page is ready starts it when it ' +
-                  `is: ${JSON.stringify({ ready, said, started })}`);
+            /* A phone has the keys behind a tab. */
+            await pg.evaluate(() => window.solo.pane('present', 'keyboard',
+                                                     { focus: false }));
+            await act(pg);
+            await pg.waitForFunction(() => window.heard.peak > 0.01, null,
+                                     { timeout: 5000, polling: 50 })
+                .catch(() => {});
+
+            const peak = await pg.evaluate(() => window.heard.peak);
+
+            check(before.state === 'suspended' && before.at === 0 &&
+                  before.tracks === 5 && before.params > 0 && peak > 0.01,
+                  `with the sound held, the page loads and ${what} is ` +
+                  `heard: ${JSON.stringify({ ...before, peak })}`);
             await ctx.close();
         }
 
-        /* Start where the browser has no name for the system's accent. */
+        /* Try again where the browser has no name for the system's accent. */
         {
             const ctx = await browser.newContext({ serviceWorkers: 'block' });
             const pg = await ctx.newPage();
@@ -9084,7 +9159,7 @@ try
             });
             await pg.goto(url);
 
-            const ratio = await pg.$eval('#start', (b) =>
+            const ratio = await pg.$eval('#retry', (b) =>
             {
                 const cx = new OffscreenCanvas(1, 1).getContext('2d');
                 const light = (color) =>
@@ -9106,7 +9181,7 @@ try
             });
 
             check(ratio >= 4.5,
-                  'Start can be read where the system\'s accent has no name: ' +
+                  'Try again can be read where the system\'s accent has no name: ' +
                   `${ratio.toFixed(2)}:1`);
             await ctx.close();
         }
@@ -9283,6 +9358,7 @@ try
                 () => /name "Ebb"/.test(window.solo.genText()), null,
                 { polling: 100 });
             release();
+            await begin(pg);
 
             /* The link lets go once it is read, which settled() is not
                waiting for: the piece chosen since is. */
@@ -9302,13 +9378,13 @@ try
 
         /* Another piece chosen while the link's is loading. */
         {
-            const pg = await visit(url, { start: false,
-                                          serviceWorkers: 'block' });
+            const context = await browser.newContext({
+                serviceWorkers: 'block' });
             const held = '**/dsp/ladder.dsp';
             let release;
             const gate = new Promise((go) => { release = go; });
 
-            await pg.evaluate(() =>
+            await context.addInitScript(() =>
             {
                 const Real = window.AudioContext;
 
@@ -9321,7 +9397,9 @@ try
                     }
                 };
             });
-            await begin(pg);
+
+            const pg = await visit(url, { context });
+
             await chooseMode(pg, 'piece');
             await pg.route(held, async (r) =>
             {
@@ -9475,14 +9553,20 @@ try
 
             await begin(pg);
 
+            const still = await pg.waitForFunction(
+                (m) => window.solo.node() !== null &&
+                       document.getElementById('status').textContent === m,
+                message, { timeout: 15000, polling: 100 })
+                .then(() => true, () => false);
             const mode = await pg.$eval('#mode', (m) => m.value);
             const usual = mode === 'seq' &&
                           (await genOf(pg)).startsWith('# A sequence') &&
                           await pg.isEnabled('#play');
 
-            check(said.test(message) && usual && pg.url().endsWith(data),
-                  `a link ${what} says so, and the page opens as usual: ` +
-                  `${message}`);
+            check(said.test(message) && still && usual &&
+                  pg.url().endsWith(data),
+                  `a link ${what} says so, before the synth loads and ` +
+                  `after, and the page opens as usual: ${message}`);
             await pg.context().close();
         }
 
@@ -9638,9 +9722,9 @@ try
 
         /* A link over text that was typed and never loaded. */
         for (const [what, started, typed, away, picked] of [
-            ['before Start, over a box typed in', false, true, false],
-            ['before Start, over a box left alone', false, false, false],
-            ['before Start, over a piece just chosen', false, false, false,
+            ['before the synth, over a box typed in', false, true, false],
+            ['before the synth, over a box left alone', false, false, false],
+            ['before the synth, over a piece just chosen', false, false, false,
              true],
             ['over text typed in the other mode', true, true, true],
             ['after a look at the other mode', true, false, true],
@@ -9667,7 +9751,11 @@ try
                 await chooseMode(pg, 'seq');
 
             await follow(pg, theirs);
-            await settle(pg);
+
+            if (started)
+                await settle(pg);
+            else
+                await begin(pg);
 
             if (away && asked > 0)
                 await chooseMode(pg, 'piece');
@@ -9827,7 +9915,7 @@ try
             await pg.context().close();
         }
 
-        /* What a sequence's load said is still up after Start. */
+        /* What a sequence's load said is still up after the synth has loaded. */
         {
             const from = await visit(url);
             const pg = await visit(await linkTo({
@@ -9844,11 +9932,11 @@ try
             await pg.context().close();
         }
 
-        /* A link followed while Start, or a piece chosen, is still on its
+        /* A link followed while the synth, or a piece chosen, is still on its
            way: held, and then opened over it. */
         for (const [what, held, ready, act] of [
-            ['while Start runs', '**/dsp/organ0.dsp', async () => {},
-             (pg) => pg.click('#start')],
+            ['while the synth loads', '**/dsp/organ0.dsp', async () => {},
+             async (pg) => letGo.get(pg)()],
             ['while a piece is fetched', '**/gen/airports.gen',
              async (pg) =>
             {
@@ -9894,7 +9982,7 @@ try
             await pg.context().close();
         }
 
-        /* Before Start, a linked sequence and the piece mode's text each
+        /* Before the synth, a linked sequence and the piece mode's text each
            keep the box to their own mode. */
         {
             const from = await visit(url);
@@ -9910,8 +9998,8 @@ try
             await begin(pg);
 
             check(chosen.length > 0 && await genOf(pg) === chosen,
-                  'a piece chosen before Start over a linked sequence is ' +
-                  'the one Start plays');
+                  'a piece chosen before the synth loads, over a linked ' +
+                  'sequence, is the one it plays');
             await from.context().close();
             await pg.context().close();
         }

@@ -526,7 +526,9 @@ kbd
 
 #position { font-variant-numeric: tabular-nums; min-width: 3em; }
 
-#panesmenu { position: relative; }
+/* Taller than the rest of the header, and no reason for its row to be: the
+   mode tabs would move as this one comes and goes from it. */
+#panesmenu { position: relative; margin: -3px 0; }
 #panesmenu summary { cursor: pointer; }
 
 .panesmenubox
@@ -546,9 +548,10 @@ kbd
     box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
 }
 
-/* The one thing to press first, as the thing to press: Start here, and
-   Join on the room page, and Play there once it has started. */
-#start, #join, #play.primary
+/* The one thing to press first, as the thing to press: Join and
+   Start on the room page, and Play there once it has started; and Try again
+   here. */
+#start, #retry, #join, #play.primary
 {
     background: var(--accent);
     color: var(--accent-text);
@@ -571,23 +574,27 @@ kbd
    accent and the text the system pairs with it. */
 @supports (color: oklch(from red l c h))
 {
-    #start, #join, #play:is(.primary, .lead)
+    #start, #retry, #join, #play:is(.primary, .lead)
     {
         background: oklch(from var(--accent) min(l, 0.55) c h);
         color: white;
     }
 }
 
-#start:hover:not(:disabled), #join:hover:not(:disabled),
+#start:hover:not(:disabled), #retry:hover, #join:hover:not(:disabled),
 #play:is(.primary, .lead):hover:not(:disabled)
 {
     filter: brightness(0.9);
 }
 
-/* Until Start, the panes a synth fills have nothing in them, and a page
-   of empty boxes reads as one that failed to load. Each says what it
+/* Until there is a synth, the panes it fills have nothing in them, and a
+   page of empty boxes reads as one that failed to load. Each says what it
    will hold instead. Both pages' bodies start data-unstarted, and
    main.js and jam.js take it off once there is a synth. */
+body { --until: "Press Start"; }
+body:has(#modes) { --until: "Loading"; }
+body:has(#retry:not([hidden])) { --until: "Not loaded"; }
+
 body[data-unstarted] :is(#tracks, #params, #channels):empty::before,
 body[data-unstarted] :is(#roll, #nodescroll)::after
 {
@@ -599,17 +606,17 @@ body[data-unstarted] :is(#roll, #nodescroll)::after
 
 body[data-unstarted] #tracks:empty::before
 {
-    content: "Press Start: the sequence's tracks go here.";
+    content: var(--until) ": the sequence's tracks go here.";
 }
 
 body[data-unstarted] #params:empty::before
 {
-    content: "Press Start: the instrument's controls go here.";
+    content: var(--until) ": the instrument's controls go here.";
 }
 
 body[data-unstarted] #channels:empty::before
 {
-    content: "Press Start: each channel's instrument goes here.";
+    content: var(--until) ": each channel's instrument goes here.";
 }
 
 /* A room's knobs, which a piece may not have any of. */
@@ -624,14 +631,14 @@ body[data-unstarted] #channels:empty::before
 
 body[data-unstarted] #roompanel #knobs:empty::before
 {
-    content: "Press Start: the piece's knobs go here.";
+    content: var(--until) ": the piece's knobs go here.";
 }
 
 body[data-unstarted] :is(#roll, #nodescroll) { position: relative; }
 
 body[data-unstarted] #nodescroll::after
 {
-    content: "Press Start: the instrument's graph goes here.";
+    content: var(--until) ": the instrument's graph goes here.";
 
     /* On the canvas's own dark ground in either scheme (.canvasview),
        where --dim is too dark to read. */
@@ -640,7 +647,7 @@ body[data-unstarted] #nodescroll::after
 
 body[data-unstarted] #roll::after
 {
-    content: "Press Start: what plays is drawn here.";
+    content: var(--until) ": what plays is drawn here.";
 }
 
 body[data-unstarted] :is(#roll, #nodescroll)::after
@@ -1726,12 +1733,12 @@ body.tiled .panelrows
 
     /* What to play beside the mode, over the strip, and what the piece
        says left to Browse. */
-    #chrome > :is(#menubutton, h1, #start, #modemenu) { order: -2; }
+    #chrome > :is(#menubutton, #retry, #modemenu) { order: -2; }
     #chrome > :is(#patchmode, #piecemode) { order: -1; }
     #chrome #about { display: none; }
 
-    /* The page's name is on the Start screen and in the menu. */
-    #chrome:has(> #start[hidden]) h1 { display: none; }
+    /* The page's name is in the menu. */
+    #chrome h1 { display: none; }
 
     /* The strip, down to what a phone plays with, and one row of it: the
        tempo, speed and clock behind the fold, and a long section's name
@@ -1753,9 +1760,6 @@ body.tiled .panelrows
     {
         #transport:not(.more) { flex-basis: calc(100% - 7.5rem); }
     }
-
-    /* No room for the name beside Start and the mode. */
-    @media (max-width: 24em) { #chrome h1 { display: none; } }
 
     #position
     {
@@ -1797,12 +1801,6 @@ body.tiled .panelrows
     }
 
     #patch, #piece { flex: 1 1 auto; min-width: 0; width: 100%; }
-
-    /* And until Start, which is the one thing to press first, the menu
-       is not in the row: Start has the room it would have taken, and the
-       menu is where it was once Start has gone. */
-    #chrome:has(> #start:not([hidden])) > #patchmode,
-    #chrome:has(> #start:not([hidden])) > #piecemode { display: none; }
 
     /* The keys take the strip they are given, up to a piano's shape
        (keyboard.js), and sit at the bottom of it, where the thumbs are. */

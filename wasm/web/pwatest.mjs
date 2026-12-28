@@ -59,7 +59,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium } from 'playwright';
 
-import { pickMode } from './controls.mjs';
+import { pickMode, started } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -223,10 +223,7 @@ try
     if (!back)
         throw new Error('no page offline, so nothing after it can be checked');
 
-    await page.click('#start');
-    await page.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(page);
     check(true, 'offline, the synth starts: worklet, module and mirror');
 
     /* The sample packs' index is the network's, and offline the worker
@@ -386,10 +383,7 @@ try
      * the synth that is what they were doing gone. So the new version
      * waits for a button instead, and the button is what updates.
      */
-    await page.click('#start');
-    await page.waitForFunction(
-        () => !document.getElementById('loadpiece').disabled,
-        null, { timeout: 60000 });
+    await started(page);
 
     const fourth = 'd'.repeat(old.length);
 
