@@ -57,14 +57,10 @@
  */
 
 #include <cmath>
-#include <cstdlib>
-#include <cstring>
-#include <string>
 #include <vector>
 
 #include "thcomposer.h"
-#include "thPhoneme.h"
-#include "english.h"
+#include "words.h"
 
 enum { P_WORDS, P_LEGATO, P_COUNT };
 
@@ -91,172 +87,6 @@ composer_init (thcComposerInfo *info)
     return 0;
 }
 
-typedef std::vector<unsigned char> Syllable;
-
-/* `phonemes', space-separated ARPAbet, split at its vowels: each vowel
-   takes the consonants before it, and of a run of consonants between two
-   vowels the first stays with the one before. */
-static void syllabify (const std::string &phonemes,
-                       std::vector<Syllable> &out)
-{
-    std::vector<unsigned char> codes;
-    size_t at = 0;
-
-    /* Whitespace between names, any case, and the CMU dictionary's stress
-       digits (AH0, AW1) dropped. */
-    while (at < phonemes.size())
-    {
-        std::string name;
-
-        while (at < phonemes.size() && phonemes[at] != ' ' &&
-               phonemes[at] != '\t' && phonemes[at] != '\n')
-        {
-            const char c = phonemes[at++];
-
-            if (!(c >= '0' && c <= '9'))
-                name += englishUpper(c);
-        }
-
-        const int c = thPhonemeCode(name.c_str());
-
-        if (c > 0)
-            codes.push_back((unsigned char)c);
-
-        at++;
-    }
-
-    std::vector<size_t> vowels;
-
-    for (size_t i = 0; i < codes.size(); i++)
-        if (thPhonemeIsVowel(codes[i]))
-            vowels.push_back(i);
-
-    if (vowels.size() <= 1)
-    {
-        if (!codes.empty())
-            out.push_back(codes);
-        return;
-    }
-
-    size_t from = 0;
-
-    for (size_t v = 0; v + 1 < vowels.size(); v++)
-    {
-        const size_t between = vowels[v + 1] - vowels[v] - 1;
-        const size_t cut = vowels[v] + 1 + (between >= 2 ? 1 : 0);
-
-        out.push_back(Syllable(codes.begin() + from, codes.begin() + cut));
-        from = cut;
-    }
-
-    out.push_back(Syllable(codes.begin() + from, codes.end()));
-}
-
-/* The last vowel of `s', or 0. */
-static unsigned char vowelOf (const Syllable &s)
-{
-    for (size_t i = s.size(); i-- > 0; )
-        if (thPhonemeIsVowel(s[i]))
-            return s[i];
-
-    return 0;
-}
-
-static void parse (const char *text, std::vector<Syllable> &out)
-{
-    const std::string t = text ? text : "";
-    const Syllable pause(1, (unsigned char)thPhonemeCode("_"));
-    size_t i = 0;
-
-    out.clear();
-
-    while (i < t.size())
-    {
-        const char c = t[i];
-
-        if (c == '[')
-        {
-            size_t end = t.find(']', i);
-
-            if (end == std::string::npos)
-                end = t.size();
-
-            /* `-' between syllables; without one, the run is a word and
-               is split at its vowels like any other. */
-            const std::string inside = t.substr(i + 1, end - i - 1);
-
-            if (inside.find('-') == std::string::npos)
-                syllabify(inside, out);
-            else
-            {
-                size_t from = 0;
-
-                while (from <= inside.size())
-                {
-                    size_t dash = inside.find('-', from);
-
-                    if (dash == std::string::npos)
-                        dash = inside.size();
-
-                    std::vector<Syllable> one;
-
-                    syllabify(inside.substr(from, dash - from) + " ", one);
-
-                    Syllable joined;
-
-                    for (const Syllable &s : one)
-                        joined.insert(joined.end(), s.begin(), s.end());
-                    if (!joined.empty())
-                        out.push_back(joined);
-
-                    from = dash + 1;
-                }
-            }
-
-            i = end + 1;
-        }
-        else if (c == '~')
-        {
-            unsigned char v = 0;
-
-            for (size_t k = out.size(); k-- > 0 && !v; )
-                v = vowelOf(out[k]);
-
-            out.push_back(v ? Syllable(1, v) : Syllable());
-            i++;
-        }
-        else if (c == '_')
-        {
-            out.push_back(pause);
-            i++;
-        }
-        else if (englishLetter(c) || c == '\'')
-        {
-            size_t end = i;
-
-            while (end < t.size() &&
-                   (englishLetter(t[end]) || t[end] == '\'' ||
-                    t[end] == '-'))
-                end++;
-
-            std::string word;
-
-            for (size_t k = i; k < end; k++)
-                if (t[k] != '-')
-                    word += t[k];
-
-            syllabify(englishSpell(word) + " ", out);
-            i = end;
-        }
-        else
-        {
-            if (strchr(",.;:!?", c) && !out.empty() && out.back() != pause)
-                out.push_back(pause);
-            i++;
-        }
-    }
-}
-
 struct State {
     const thcParams     *params;
     std::vector<Syllable> syllables;
@@ -275,8 +105,8 @@ composer_create (const thcParams *params)
     st->lastAt = 0;
     st->any = false;
 
-    parse(params->get_string(params->ctx, paramIndex[P_WORDS]),
-          st->syllables);
+    readWords(params->get_string(params->ctx, paramIndex[P_WORDS]),
+              st->syllables);
 
     return st;
 }
@@ -296,7 +126,7 @@ composer_param_changed (void *state, int index)
         return;
 
     /* New words start from their first syllable. */
-    parse(st->params->get_string(st->params->ctx, index), st->syllables);
+    readWords(st->params->get_string(st->params->ctx, index), st->syllables);
     st->next = 0;
     st->any = false;
 }
@@ -327,7 +157,7 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
     st->any = true;
 
     thcEvent copy = *ev;
-    const Syllable &s = st->syllables[take];
+    const std::vector<unsigned char> &s = st->syllables[take].codes;
     size_t k = 0;
 
     for (; k < s.size() && k < THC_NOTE_SAY - 1; k++)
@@ -338,7 +168,8 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
     const size_t after = take + 1;
     const unsigned char pause = (unsigned char)thPhonemeCode("_");
     const auto sounded = [&](size_t i) {
-        return !st->syllables[i].empty() && st->syllables[i][0] != pause;
+        return !st->syllables[i].codes.empty() &&
+               st->syllables[i].codes[0] != pause;
     };
 
     if (copy.u.note.duration > 0 && after < st->syllables.size() &&
