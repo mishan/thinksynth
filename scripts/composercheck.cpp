@@ -164,6 +164,7 @@ public:
     using Composer::doc_;
     using Composer::paramPop_;
     using Composer::structuralReload;
+    using Composer::reloadPending_;
     using Composer::scheduleReload;
     using Composer::workPath_;
     using Composer::status_;
@@ -3489,6 +3490,23 @@ runSession (const std::string &pluginPath)
     win->sched_->halt();
 
     const bool empty = has("cells = \"........\"");
+
+    /* The grid's chain gone from the file, so its notes have nowhere to
+       be written. */
+    {
+        const std::string was = text();
+        std::string without = was;
+
+        without.replace(without.find("chain lead"), 10, "chain gone");
+        std::ofstream(win->workPath_.c_str(), std::ios::trunc) << without;
+        view.say("");
+        click("_Duplicate");
+        check(text() == without && !win->reloadPending_ &&
+              view.said().find("could not be written") != std::string::npos,
+              "notes that cannot be written down refuse the edit, which "
+              "says why");
+        std::ofstream(win->workPath_.c_str(), std::ios::trunc) << was;
+    }
 
     click("_Duplicate");
     check(empty && !has("cells = \"........\"") &&

@@ -4203,12 +4203,12 @@ thcScheduler::setSectionKnob (size_t section, const std::string &name,
     else
         knobs.push_back(std::make_pair(name, value));
 
-    /* Heard now where the section is the one playing, as an adopt's is. */
-    if (set && (int)section == knobSpanSection_)
-    {
-        knobSpanStart_ = -1;
-        knobSpanSection_ = -1;
-    }
+    /* This knob alone: the section's others may have moved since it began. */
+    thArg *a = knob(name);
+
+    if (set && (int)section == knobSpanSection_ &&
+        pieceSets(a, (float)value) && (*a)[0] != (float)value)
+        a->setValue((float)value);
 
     return true;
 }

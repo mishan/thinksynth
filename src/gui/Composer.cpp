@@ -1513,15 +1513,20 @@ knobSized (const thcGenEdit::Stage &stage)
     return false;
 }
 
-void
+bool
 Composer::captureGrids (bool all)
 {
+    bool written = true;
+
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
         for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
             if (doc_.chains[ci].stages[si].plugin == "grid" &&
                 doc_.chains[ci].stages[si].category == "gen" &&
-                (all || !knobSized(doc_.chains[ci].stages[si])))
-                captureStage(ci, si, false);
+                (all || !knobSized(doc_.chains[ci].stages[si])) &&
+                !captureStage(ci, si, false))
+                written = false;
+
+    return written;
 }
 
 /* An instrument arriving on a channel, in the application's terms.
@@ -3000,6 +3005,17 @@ Composer::onSessionEdit (thSessionEdit edit, std::string then, bool confirmed)
         return;
     }
 
+    /* The reload makes every grid again from the file, without what was
+       played into it. */
+    if (edit.kind != thSessionEdit::LEVEL && !reloadPending_ &&
+        !captureGrids(false))
+    {
+        session_.say("what a grid recorded could not be written, so the "
+                     "sections are left as they are");
+        refreshSession();
+        return;
+    }
+
     const thcGenEdit::Result r = sessionModel_.apply(workPath_, edit, why);
 
     if (r != thcGenEdit::OK)
@@ -3011,11 +3027,6 @@ Composer::onSessionEdit (thSessionEdit edit, std::string then, bool confirmed)
 
     if (edit.kind != thSessionEdit::LEVEL)
     {
-        /* The reload makes every grid again from the file, without what
-           was played into it. */
-        if (!reloadPending_)
-            captureGrids(false);
-
         session_.follow(then);
         structuralReload();
         return;
@@ -3673,18 +3684,18 @@ Composer::defaultParams (const thcPlugin *plugin)
     return out;
 }
 
-void
+bool
 Composer::applyParam (size_t ci, size_t si, const std::string &param,
                             const std::string &valueText)
 {
     if (ci >= doc_.chains.size())
-        return;
+        return false;
 
     std::string why;
 
     if (!editOk(thcGenEdit::setParam(workPath_, doc_.chains[ci].name,
                                      (int)si, param, valueText, why), why))
-        return;
+        return false;
 
     setDirty(true);
 
@@ -3749,6 +3760,8 @@ Composer::applyParam (size_t ci, size_t si, const std::string &param,
             return false;
         }, 200);
     }
+
+    return true;
 }
 
 void
@@ -4660,13 +4673,13 @@ Composer::presetChanged (const std::string &preset)
  * Through applyParam, so the splice, the cached doc and the live poke
  * all happen the way they do for a value typed by hand. Writing the file
  * behind thcGenEdit's back would be a second writer, and there is one. */
-void
+bool
 Composer::captureStage (size_t ci, size_t si, bool report)
 {
     thcStage *s = liveStage(ci, si);
 
     if (s == NULL || !s->plugin->hasCapture())
-        return;
+        return true;
 
     int written = 0;
     std::string refused;
@@ -4747,7 +4760,10 @@ Composer::captureStage (size_t ci, size_t si, bool report)
                 continue;
         }
 
-        applyParam(ci, si, info->name, quoted ? "\"" + text + "\"" : text);
+        if (!applyParam(ci, si, info->name,
+                        quoted ? "\"" + text + "\"" : text))
+            return false;
+
         baseline_[key] = text;
         written++;
     }
@@ -4755,12 +4771,12 @@ Composer::captureStage (size_t ci, size_t si, bool report)
     if (!refused.empty())
         status_->set_text("'" + refused + "' cannot be written: a .gen "
                           "string holds no quotes or newlines");
-    else if (!report)
-        return;
-    else if (written)
+    else if (report && written)
         status_->set_text("captured into the piece; Save to keep it");
-    else
+    else if (report)
         status_->set_text("this stage had nothing to capture");
+
+    return refused.empty();
 }
 
 void

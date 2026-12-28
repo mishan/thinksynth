@@ -332,8 +332,9 @@ protected:
 
     /* Every gen::grid in the piece written back into the work file where
        what it plays has moved from what was loaded or last written: see
-       useDocument. Without `all', not one whose size a knob sets. */
-    void captureGrids (bool all);
+       useDocument. Without `all', not one whose size a knob sets. False
+       where one could not be written. */
+    bool captureGrids (bool all);
 
     /* A grid's `rows' after a change of the graph that plays it, and its
        pattern reshaped from the bottom to match. False, with the edit
@@ -416,8 +417,8 @@ protected:
        the definition for why it is a button and not a side effect of
        clicking. `report': say what happened in the status line, which
        the button does and a sequencer track, captured on every gesture,
-       does not. */
-    void captureStage (size_t ci, size_t si, bool report = true);
+       does not. False where the file would not take it. */
+    bool captureStage (size_t ci, size_t si, bool report = true);
 
     /* The selection-driven half, rebuilt whenever the canvas selection
        changes (or the piece reloads under it). */
@@ -478,8 +479,9 @@ protected:
        builds chains in file order. */
     thcStage *liveStage (size_t ci, size_t si);
 
-    /* Splice one param and poke the live store to match. */
-    void applyParam (size_t ci, size_t si, const std::string &param,
+    /* Splice one param and poke the live store to match. False, and the
+       status line says why, where the file would not take it. */
+    bool applyParam (size_t ci, size_t si, const std::string &param,
                      const std::string &valueText);
 
     /* Default (name, valueText) pairs for a freshly added stage: every
