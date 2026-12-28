@@ -357,7 +357,7 @@ pre
 
 #menuclose { background: none; border: 0; color: var(--fg); font-size: 1.4em; }
 
-#menupanes .panedrawer
+:is(#menupanes, #closedpanes) .panedrawer
 {
     display: flex;
     flex-direction: column;
@@ -365,10 +365,10 @@ pre
     margin: 0;
 }
 
-#menupanes .panedrawer[hidden] { display: none; }
-#menupanes .panedrawerlabel { display: none; }
+:is(#menupanes, #closedpanes) .panedrawer[hidden] { display: none; }
+:is(#menupanes, #closedpanes) .panedrawerlabel { display: none; }
 
-#menupanes .paneclosed
+:is(#menupanes, #closedpanes) .paneclosed
 {
     text-align: left;
     padding: 0.5em 0.7em;
@@ -378,9 +378,9 @@ pre
 }
 
 .menunone { display: none; margin: 0; }
-#menupanes:not(:has(.panedrawer:not([hidden]))) .menunone { display: block; }
+:is(#menupanes, #closedpanes):not(:has(.panedrawer:not([hidden]))) .menunone { display: block; }
 
-#menureset { align-self: flex-start; }
+#menureset, #panesreset { align-self: flex-start; }
 
 #menusite { margin-top: auto; }
 #menusite #site { flex-direction: column; align-items: flex-start; }
@@ -468,6 +468,82 @@ kbd
 {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+}
+
+/* The modes, as one strip of tabs: each radio is laid over its own label. */
+#modes
+{
+    display: flex;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ctl-edge);
+    border-radius: 5px;
+    background: var(--ctl);
+}
+
+#modes legend
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+#modes label
+{
+    position: relative;
+    padding: 0.1em 0.7em;
+    border-radius: 4px;
+}
+
+#modes input
+{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+#modes label:has(:checked)
+{
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--dim);
+    font-weight: 600;
+}
+
+#modes label:has(:focus-visible)
+{
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* Room for either word, so the bar stays put as it changes. */
+#transport #play { min-width: 4em; }
+
+#position { font-variant-numeric: tabular-nums; min-width: 3em; }
+
+#panesmenu { position: relative; }
+#panesmenu summary { cursor: pointer; }
+
+.panesmenubox
+{
+    position: absolute;
+    left: 0;
+    top: calc(100% + 0.3em);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6em;
+    min-width: 13em;
+    padding: 0.7em;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--bg);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
 }
 
 /* The one thing to press first, as the thing to press: Start here, and
@@ -745,7 +821,16 @@ details { margin: 0.8em 0; }
     white-space: nowrap;
 }
 
-#about { margin: 0.4em 0; color: var(--dim); }
+#about { color: var(--dim); }
+
+#chrome #about
+{
+    flex: 1 1 10em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 
 #clock { font: 13px ui-monospace, monospace; }
 
@@ -1508,7 +1593,6 @@ button.linkish {
  */
 
 body.tiled h1 { font-size: 1.2em; margin: 0 0 0.2em; }
-body.tiled #about { margin: 0.2em 0; }
 body.tiled .row { margin: 0.4em 0; }
 body.tiled :is(#tuningrow, #nodeoutline, #nodeabout) { margin: 0.2em 0; }
 body.tiled :is(#nodesay, #nodeparams) { margin: 0; }
@@ -1639,6 +1723,12 @@ body.tiled .panelrows
     /* One leaf across, so a pane's minimum (the tiler's, inline) would
        only push it past the screen's edge. */
     .paneleaf { min-width: 0 !important; }
+
+    /* What to play beside the mode, over the strip, and what the piece
+       says left to Browse. */
+    #chrome > :is(#menubutton, h1, #start, #modemenu) { order: -2; }
+    #chrome > :is(#patchmode, #piecemode) { order: -1; }
+    #chrome #about { display: none; }
 
     /* The strip, down to what a phone plays with: the speed and the
        clock behind the fold. */

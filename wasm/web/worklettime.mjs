@@ -50,6 +50,7 @@ import { parseArgs } from 'node:util';
 
 import { chromium, firefox } from 'playwright';
 
+import { pickMode, play as pressPlay } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 /* What host.js's recent load figures span, RECENT_BATCHES at 44.1 kHz and
@@ -169,7 +170,7 @@ try
             await page.goto(url);
             await page.waitForFunction(
                 () => document.getElementById('range').textContent !== '');
-            await page.selectOption('#mode', 'piece');
+            await pickMode(page, 'piece');
             await page.selectOption('#piece', name);
             await page.click('#start');
             await page.waitForFunction(
@@ -183,7 +184,7 @@ try
             await page.waitForFunction(
                 () => !document.getElementById('play').disabled,
                 null, { timeout: 60000 });
-            await page.click('#play');
+            await pressPlay(page);
             await page.waitForFunction(
                 () => window.solo.quanta()?.calls > 0,
                 null, { timeout: 60000 });

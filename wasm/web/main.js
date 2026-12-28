@@ -348,6 +348,10 @@ function tile (phone, forced)
     for (const id of new Set(Object.values(modePanes).flat()))
         $(id).toggleAttribute('data-pane-off', !mine.has(id));
 
+    $('modes').hidden = phone;
+    $('modemenu').hidden = !phone;
+    $('panesmenu').hidden = phone;
+
     panes = createPanes({
         root: $('panes'), catalog: PANES,
         store: sideways ? 'thinksynth:panes:touch-sideways'
@@ -358,19 +362,22 @@ function tile (phone, forced)
 
         /* A way back to the mode's layout that needs no Alt 0: a phone
            has no keys to press it with, and on a desktop it is a chord
-           nobody finds. At the end of the top strip on a desktop; on a
-           phone it is in the menu, with the closed panes (showMenu). */
-        reset: phone ? null : 'Reset layout',
-        drawer: phone ? $('menupanes') : null,
+           nobody finds. It is with the closed panes, in the menu each
+           has (showMenu, showPanesMenu). */
+        reset: null,
+        drawer: phone ? $('menupanes') : $('closedpanes'),
 
-        /* And a divider a finger can take hold of, tabs at their own
-           widths in a row that scrolls, no strip over the keys alone,
-           and a drawer that is where the rest are rather than what was
+        /* Tabs at their own widths, in a row that scrolls: six of them in
+           a column shrink to a letter each. */
+        strip: 'scroll',
+
+        /* And a divider a finger can take hold of, no strip over the keys
+           alone, and a drawer that is where the rest are rather than what was
            shut. Only the keys: a pane somebody moves into a leaf of its
            own keeps its tab, or there is nothing to drag or close it
            by. */
         ...(phone ? { media: forced ? 'all' : PHONE, split: 10,
-                      strip: 'scroll', lone: ['keyboard'],
+                      lone: ['keyboard'],
                       closed: 'More:' } : {}),
         mode: mode(), on: true,
         onShow: (id, on) =>
@@ -395,6 +402,42 @@ function tile (phone, forced)
             else if (id === 'videoview')
                 video.show(on);
         },
+    });
+}
+
+/* A desktop's: the closed panes and the reset, dropped from the header. */
+function showPanesMenu ()
+{
+    const menu = $('panesmenu');
+    const close = () =>
+    {
+        menu.open = false;
+        menu.querySelector('summary').focus();
+    };
+
+    menu.addEventListener('keydown', (e) =>
+    {
+        if (e.key === 'Escape' && menu.open)
+        {
+            e.stopPropagation();
+            close();
+        }
+    });
+    document.addEventListener('pointerdown', (e) =>
+    {
+        if (!menu.contains(e.target))
+            menu.open = false;
+    });
+
+    $('closedpanes').addEventListener('click', (e) =>
+    {
+        if (e.target instanceof Element && e.target.closest('button'))
+            menu.open = false;
+    });
+    $('panesreset').addEventListener('click', () =>
+    {
+        panes.reset();
+        close();
     });
 }
 
@@ -521,6 +564,49 @@ let roll = null;
    fast the clock is turned and where the output has got to. For
    window.solo, at the bottom. */
 let lastTape = null;
+
+/* What Play or Stop last asked for, until a tape says it: the next press is
+   the other one, however soon it comes. Given up on after a while, for a
+   start that was refused. */
+let pressed = null;
+const ASKED_FOR_MS = 1000;
+
+const isPlaying = () => pressed?.running ?? lastTape?.running === true;
+
+function setPlaying (running)
+{
+    playedLoading ||= running && loading > 0;
+    pressed = { running, at: performance.now() };
+    synth.transport(running ? 'start' : 'stop');
+    showPlaying();
+}
+
+function showPlaying ()
+{
+    $('play').textContent = isPlaying() ? 'Stop' : 'Play';
+    $('play').classList.toggle('lead', !isPlaying());
+}
+
+/* The button, and where the transport is: "chorus 5.2", counted from the top
+   of the piece as Next bar counts. */
+function showTransport (m)
+{
+    if (pressed !== null && (pressed.running === m.running ||
+                             performance.now() - pressed.at > ASKED_FOR_MS))
+        pressed = null;
+
+    showPlaying();
+
+    const name = (i) => sessionGrid?.columns[i]?.name;
+    const beat = Math.max(0, Math.floor(m.beat + 1e-6));
+    const next = m.sectionCued >= 0 ? name(m.sectionCued) : undefined;
+
+    $('position').textContent = [
+        name(m.section),
+        `${Math.floor(beat / m.meter) + 1}.${Math.floor(beat % m.meter) + 1}`,
+        next === undefined ? undefined : `then ${next}`,
+    ].filter((s) => s !== undefined).join(' ');
+}
 
 /* And the notes off that tape, for window.solo as well.
  *
@@ -2552,8 +2638,8 @@ const takes = createTakes({
     button: $('bandrecord'), list: $('bandtakes'), synth: () => synth,
     play: () =>
     {
-        if (lastTape?.running !== true)
-            $('play').click();
+        if (!isPlaying())
+            setPlaying(true);
     },
     about: () => ({
         name: piece?.name ?? '',
@@ -2739,14 +2825,14 @@ const band = createBand({
             return false;
 
         pickChannel(listens, { chosen: true });
-        $('play').click();
+        setPlaying(true);
         return true;
     },
     keepPhrase: (p, bars) => freezeChain(p.index, p.name, bars),
     play: () =>
     {
-        if (lastTape?.running !== true)
-            $('play').click();
+        if (!isPlaying())
+            setPlaying(true);
     },
 
     /* A beat, a bass and keys, as the gallery would add them. */
@@ -2993,9 +3079,10 @@ async function followPiece ()
     fitTracks();
 
     $('about').textContent = piece === null ? '' : piece.description;
+    $('about').title = $('about').textContent;
     showAbout();
 
-    for (const id of ['play', 'stop', 'rewind'])
+    for (const id of ['play', 'rewind'])
         $(id).disabled = piece === null;
 
     showTempo();
@@ -4444,8 +4531,7 @@ async function start ()
                                                      m.now, m.sectionStart,
                                                      m.sectionLength);
                                              band.heard(m.events, m.now);
-                                             $('play').classList.toggle(
-                                                 'lead', !m.running);
+                                             showTransport(m);
 
                                              if (m.running)
                                                  playing();
@@ -5557,6 +5643,8 @@ async function pickMode ()
 
     composer?.forgetMix();
 
+    document.querySelector(`#modes [value="${which}"]`).checked = true;
+
     /* For style.css, which has rules for one mode on a phone. */
     document.body.dataset.mode = which;
 
@@ -5979,6 +6067,11 @@ async function init ()
         $('devices').scrollIntoView({ block: 'nearest' });
     });
     $('mode').addEventListener('change', pickMode);
+    $('modes').addEventListener('change', (e) =>
+    {
+        $('mode').value = e.target.value;
+        $('mode').dispatchEvent(new Event('change'));
+    });
 
     $('load').addEventListener('click', () => loadPatch(true));
     $('patch').addEventListener('change', pickPatch);
@@ -6068,12 +6161,7 @@ async function init ()
        picture rather than the one that sounds. */
     setInterval(() => composer?.pollParams(), 250);
 
-    $('play').addEventListener('click', () =>
-    {
-        playedLoading ||= loading > 0;
-        synth.transport('start');
-    });
-    $('stop').addEventListener('click', () => synth.transport('stop'));
+    $('play').addEventListener('click', () => setPlaying(!isPlaying()));
     $('rewind').addEventListener('click', () => synth.transport('rewind'));
 
     /* `change' and not `input': a number box fires input on every
@@ -6149,8 +6237,23 @@ async function init ()
 
     tile(phone, forced);
 
+    /* A wheel has no sideways. */
+    $('panes').addEventListener('wheel', (e) =>
+    {
+        const tabs = e.target.closest('.panetabs');
+
+        if (tabs !== null && e.deltaX === 0 && !e.ctrlKey &&
+            tabs.scrollWidth > tabs.clientWidth)
+        {
+            e.preventDefault();
+            tabs.scrollLeft += e.deltaY;
+        }
+    }, { passive: false });
+
     if (phone)
         showMenu();
+    else
+        showPanesMenu();
 
     /* And the mode the select is showing, applied to what has just been
        built. The markup cannot be the answer: it is one arrangement and

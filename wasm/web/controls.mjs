@@ -1,0 +1,42 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+/* The solo page's bar, as a person uses it, for the page tests. */
+
+/* A mode, from the tabs, or from the menu a phone has in their place. */
+export async function pickMode (page, mode)
+{
+    await page.locator('#modes, #modemenu').filter({ visible: true })
+        .waitFor();
+
+    if (await page.isVisible('#modes'))
+        await page.check(`#modes input[value="${mode}"]`);
+    else
+        await page.selectOption('#mode', mode);
+}
+
+/* Play and Stop are one button, so each is pressed only where the button
+   says it. */
+async function press (page, says)
+{
+    if (await page.textContent('#play') === says)
+        await page.click('#play');
+}
+
+export const play = (page) => press(page, 'Play');
+export const stop = (page) => press(page, 'Stop');

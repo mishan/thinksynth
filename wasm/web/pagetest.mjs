@@ -68,6 +68,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium, firefox } from 'playwright';
 
 import { axeFindings } from './a11y.mjs';
+import { pickMode, play, stop } from './controls.mjs';
 import { serve } from './serve.mjs';
 import { decode as decodeShare, encode as encodeShare } from './share.js';
 
@@ -339,7 +340,7 @@ try
 
     const liveBefore = await liveShown();
 
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.selectOption('#piece', 'voice.gen');
     await page.waitForFunction(
         () => document.getElementById('livein').checkVisibility(),
@@ -348,7 +349,7 @@ try
     const liveVoice = await liveShown();
 
     await page.selectOption('#piece', 'ebb.gen');
-    await page.selectOption('#mode', 'seq');
+    await pickMode(page, 'seq');
     await page.waitForFunction(
         () => !document.getElementById('livein').checkVisibility(),
         null, { timeout: 30000 }).catch(() => {});
@@ -784,7 +785,7 @@ try
        piece must load the piece the menu names rather than the sequence
        still in the box -- or the menu says ebb.gen over the sequence, and
        choosing ebb.gen does nothing because the menu already says so. */
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.evaluate(() => window.solo.settled());
 
     check(await page.evaluate(() =>
@@ -802,7 +803,7 @@ try
     await page.selectOption('#piece', 'scratch.gen');
     await page.evaluate(() => window.solo.settled());
 
-    await page.selectOption('#mode', 'seq');
+    await pickMode(page, 'seq');
     await page.evaluate(() => window.solo.settled());
     await page.waitForFunction(() => window.solo.tracks().length > 0,
                                null, { timeout: 60000 });
@@ -888,7 +889,7 @@ try
 
     const asked = await page.textContent('#status');
 
-    await page.click('#play');
+    await play(page);
 
     const fast = await beat();
 
@@ -901,12 +902,39 @@ try
           'and the status line stops asking for Play once it plays: ' +
           `"${asked}", then "${await page.textContent('#status')}"`);
 
-    await page.click('#stop');
+    /* One button for both, and the next press is the other one before any
+       tape has said the first was heard. */
+    const twice = await page.evaluate(() =>
+    {
+        const button = document.getElementById('play');
+        const said = [button.textContent];
+
+        for (let i = 0; i < 2; i++)
+        {
+            button.click();
+            said.push(button.textContent);
+        }
+
+        return said.join(' ');
+    });
+    const barAt = await page.textContent('#position');
+
+    await page.waitForFunction(
+        (was) => document.getElementById('position').textContent !== was,
+        barAt, { timeout: 5000 });
+
+    const barNow = await page.textContent('#position');
+
+    check(twice === 'Stop Play Stop' && /\d+\.\d+$/.test(barNow),
+          `Play and Stop are one button (${twice}), and the bar and beat ` +
+          `move while it plays: ${barAt} -> ${barNow}`);
+
+    await stop(page);
     await page.click('#rewind');
     await page.fill('#tempo', '56');
     await page.dispatchEvent('#tempo', 'change');
     await page.evaluate(() => window.solo.settled());
-    await page.click('#play');
+    await play(page);
 
     const slow = await beat();
 
@@ -914,7 +942,7 @@ try
           `half the tempo is twice the beat: ${slow.toFixed(3)}s, 60/56 ` +
           `is ${(60 / 56).toFixed(3)}`);
 
-    await page.click('#stop');
+    await stop(page);
 
     /* And it is written down. A tempo that moved what was playing and
        left the document saying something else would come back at the
@@ -924,14 +952,14 @@ try
               await page.$eval('#gen', (e) => e.value)),
           'and the piece\'s own text says so');
 
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.evaluate(() => window.solo.settled());
 
     check(await page.evaluate(
               () => document.getElementById('tempo').disabled),
           'a patch has no tempo, and the control says so');
 
-    await page.selectOption('#mode', 'seq');
+    await pickMode(page, 'seq');
     await page.evaluate(() => window.solo.settled());
 
     check(await page.evaluate(
@@ -972,7 +1000,7 @@ try
        which is most of the corpus. Offered where it means something and
        dimmed where it does not, the way the desktop's spinner has always
        been (ComposerWindow.cpp). */
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.selectOption('#piece', 'ebb.gen');
     await page.evaluate(() => window.solo.settled());
 
@@ -1026,7 +1054,7 @@ try
         return (await clock() - a) / 1.5;
     };
 
-    await page.click('#play');
+    await play(page);
 
     const atOne = await advance(1);
     const atTwo = await advance(2);
@@ -1097,7 +1125,7 @@ try
           `${((line.frame - line.origin) * line.speed /
               line.rate).toFixed(2)}, now is ${line.now.toFixed(2)}`);
 
-    await page.click('#stop');
+    await stop(page);
 
     /* It belongs to the listener rather than to the piece: no statement
        writes it, nothing reads it back out of a file, and choosing
@@ -1114,7 +1142,7 @@ try
     await page.fill('#speed', '1');
     await page.dispatchEvent('#speed', 'input');
 
-    await page.selectOption('#mode', 'seq');
+    await pickMode(page, 'seq');
     await page.evaluate(() => window.solo.settled());
 
     /* ---- the instrument's parameters ---- */
@@ -1285,7 +1313,7 @@ try
           risen.box < 0.02 * time.hi,
           `and the arrow keys leave its foot: ${JSON.stringify(risen)}`);
 
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.selectOption('#piece', PIECE);
 
     /* There are three loads on the way here, and every one of them ends
@@ -1864,7 +1892,7 @@ try
     {
         const modeWas = await page.$eval('#mode', (e) => e.value);
 
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
 
         const was = await page.$eval('#gen', (e) => e.value);
@@ -1997,7 +2025,7 @@ try
             await page.waitForFunction(
                 () => (window.solo.transport()?.now ?? 1) < 0.2, null,
                 { polling: 20, timeout: 10000 });
-            await page.click('#play');
+            await play(page);
             await page.waitForFunction(
                 () => (window.solo.transport()?.now ?? 0) > 0.3, null,
                 { polling: 20, timeout: 10000 });
@@ -2012,6 +2040,7 @@ try
             const shown = await page.waitForFunction(
                 () => document.querySelector('#sessiongrid th.cued') !== null,
                 null, { timeout: 5000 }).then(() => true, () => false);
+            const barSays = await page.textContent('#position');
             const at = await page.waitForFunction(() =>
             {
                 const t = window.solo.transport();
@@ -2026,10 +2055,10 @@ try
 
             const said = await page.textContent('#sessionsaid');
 
-            await page.click('#stop');
+            await stop(page);
             await settled();
 
-            return { cued, shown, at: +at.toFixed(1), said,
+            return { cued, shown, at: +at.toFixed(1), said, barSays,
                      bar: Math.ceil(clicked / 2) * 2 };
         };
         const end = await lands(false);
@@ -2038,7 +2067,8 @@ try
         check(seeked === 1 && end.cued && end.shown && end.at >= 5.9 &&
               end.at < 6.5 && bar.cued && bar.at >= bar.bar - 0.1 &&
               bar.at < bar.bar + 0.5 && bar.bar < 6 &&
-              end.said === 'chorus starts',
+              end.said === 'chorus starts' &&
+              /^intro 1\.[1-4] then chorus$/.test(end.barSays),
               'a heading cues its section, for the end of the one playing ' +
               'or with Shift the next bar, and stopped goes there: ' +
               JSON.stringify({ seeked, end, bar }));
@@ -2049,7 +2079,7 @@ try
         await page.waitForFunction(
             () => (window.solo.transport()?.now ?? 1) < 0.2, null,
             { polling: 20, timeout: 10000 });
-        await page.click('#play');
+        await play(page);
         await page.click(cell(2, 3));
         await page.keyboard.type('0.4');
         await page.waitForFunction(
@@ -2057,7 +2087,7 @@ try
             { polling: 20, timeout: 10000 });
         await page.keyboard.press('Enter');
         await settled();
-        await page.click('#stop');
+        await stop(page);
         await settled();
 
         const across = await line('chorus');
@@ -2303,7 +2333,7 @@ try
         await page.click('#rewind');
         await load(was);
         await page.selectOption('#keychan', keysWere);
-        await page.selectOption('#mode', modeWas);
+        await pickMode(page, modeWas);
         await settled();
     }
 
@@ -3023,7 +3053,7 @@ try
     /* What the lights are drawn from: played, some chain's first stage
        has emitted, and been heard, within the last second or so of the
        mirror's transport. */
-    await page.click('#play');
+    await play(page);
 
     const lit = await until(
         () => page.evaluate(() => window.solo.activity()),
@@ -3035,7 +3065,7 @@ try
           `a playing chain's stage lights follow what it emits: ` +
           JSON.stringify(lit));
 
-    await page.click('#stop');
+    await stop(page);
     await new Promise((r) => setTimeout(r, 500));
 
     /* And the roll by chain, which stripes each chain's name on the
@@ -3148,7 +3178,7 @@ try
         /* F on a chain that has been playing: the hats, which the intro
            keeps. What they played comes back as a new chain with a grid,
            the text says so, and the hats themselves come back muted. */
-        await page.click('#play');
+        await play(page);
         await new Promise((r) => setTimeout(r, 5000));
 
         const freezeLoads = await page.evaluate(() => window.solo.pieces());
@@ -3188,7 +3218,7 @@ try
               'F freezes what the hats played into hats_frozen, a grid at ' +
               'the hats\' levels in the arrangement, and mutes the hats');
 
-        await page.click('#stop');
+        await stop(page);
 
         /* The piece's effect, chosen from the menu: written into the text
            in place of the one it had, and loaded. */
@@ -3237,7 +3267,7 @@ try
             await page.click('#redo');
             const redone = await has('fx/space.dsp');
 
-            await page.click('#play');
+            await play(page);
             await page.waitForTimeout(3000);
 
             const before = await clock();
@@ -3249,7 +3279,7 @@ try
             await page.waitForTimeout(1000);
             const after = await clock();
 
-            await page.click('#stop');
+            await stop(page);
             await page.evaluate(() => window.solo.settled());
 
             check(undone && redone && live && after >= before && before > 1,
@@ -3383,7 +3413,7 @@ try
 
         /* The `full' block, pressed while playing: the transport is there
            -- intro, groove and break later -- and plays on from it. */
-        await page.click('#play');
+        await play(page);
         await new Promise((r) => setTimeout(r, 1000));
 
         const heads = (await lane()).heads;
@@ -3405,7 +3435,7 @@ try
               `a section's block moves the transport to it and plays on: ` +
               `${jumped.now.toFixed(1)} s, then ${later.now.toFixed(1)} s`);
 
-        await page.click('#stop');
+        await stop(page);
 
         const colonyLoads = await page.evaluate(() => window.solo.pieces());
 
@@ -3423,9 +3453,9 @@ try
         /* Played, and stopped: what the stage let out is kept, and with
            the transport still nothing else moves the picture, so what the
            press changes is the probe. */
-        await page.click('#play');
+        await play(page);
         await new Promise((r) => setTimeout(r, 3000));
-        await page.click('#stop');
+        await stop(page);
         await new Promise((r) => setTimeout(r, 800));
 
         const arrow = { chain: 0, stage: 0 };
@@ -3511,7 +3541,7 @@ try
 
     /* A few seconds of the piece, so there is history to scrub through
        and a future to have been drawn ahead of the now-line. */
-    await page.click('#play');
+    await play(page);
     await new Promise((r) => setTimeout(r, 2500));
 
     const live = await page.evaluate(() => window.solo.roll());
@@ -3577,7 +3607,7 @@ try
           `and the wheel is time: ${spanBefore.toFixed(1)}s of history -> ` +
           `${spanAfter.toFixed(1)}s`);
 
-    await page.click('#stop');
+    await stop(page);
 
     /* ---- a channel the piece left for the page to aim ---- */
 
@@ -3588,7 +3618,7 @@ try
      * is checked here is that a choice arrives, which is the one part of that
      * path no headless gate walks.
      */
-    await page.selectOption('#mode', 'piece');
+    await pickMode(page, 'piece');
     await page.selectOption('#piece', AIMED_PIECE);
     await page.waitForSelector('#channels select', { timeout: 60000 });
     await page.evaluate(() => window.solo.settled());
@@ -3967,9 +3997,9 @@ try
         };
         const status = () => page.$eval('#status', (e) => e.textContent);
         await page.evaluate(() => window.solo.forgetKeyChoices());
-        await page.selectOption('#mode', 'seq');
+        await pickMode(page, 'seq');
         await settled();
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await settled();
         await load('hands.gen');
         await page.evaluate(() =>
@@ -4082,7 +4112,7 @@ try
         const graphBefore = await page.inputValue('#nodefile');
         const voiceOn = await page.evaluate(() => window.solo.node()?.channel);
 
-        await page.click('#play');
+        await play(page);
 
         const swapped = await page.waitForFunction(
             () => document.querySelector('#channels .channel .own')
@@ -4092,7 +4122,7 @@ try
         const graphAfter = await page.inputValue('#nodefile');
         const graphOn = await page.evaluate(() => window.solo.node()?.channel);
 
-        await page.click('#stop');
+        await stop(page);
         await settled();
 
         check(before === 'voice' && swapped,
@@ -4114,7 +4144,7 @@ try
        files are whatever the page is playing, and an edit rewrites the
        .dsp in the text box and reloads it -- the canvas and the box being
        two views of one text, as they are in the desktop's editor. */
-    await page.selectOption('#mode', 'patch');
+    await pickMode(page, 'patch');
     await page.evaluate(() =>
     {
         document.getElementById('nodeview').open = true;
@@ -4442,7 +4472,7 @@ try
         /* A piece with no graph of its own, chosen from inside a use of
            the last: no bar is left over the empty pane to go back into a
            patch that is gone. */
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.selectOption('#piece', 'pearl.gen');
         await page.evaluate(() => window.solo.settled());
         await page.waitForFunction(() =>
@@ -4484,7 +4514,7 @@ try
               'a piece with no graph, chosen from inside a use, takes its ' +
               `bar: ${inUse} | ${emptied} | ${await bar()}`);
 
-        await page.selectOption('#mode', 'patch');
+        await pickMode(page, 'patch');
         await page.selectOption('#patch', was);
         await page.evaluate(() => window.solo.settled());
     }
@@ -5931,7 +5961,7 @@ try
             ' rows = 1; cells = "x"; period = 1 beats; hold = 0.5 beats; };\n' +
             '    sink { instrument = ext; }; };\n';
 
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate((text) =>
         {
@@ -5968,7 +5998,7 @@ try
         await page.fill('#midioutdelay', '100');
         await page.dispatchEvent('#midioutdelay', 'change');
         await page.evaluate(() => { window.midiSent.length = 0; });
-        await page.click('#play');
+        await play(page);
         await page.waitForTimeout(2600);
 
         const sent = await page.evaluate(() => window.midiSent);
@@ -5999,7 +6029,7 @@ try
                   `scheduled a beat apart at 60 bpm: ${gap.toFixed(1)} ms`);
         }
 
-        await page.click('#stop');
+        await stop(page);
         await page.waitForTimeout(300);
 
         const after = await page.evaluate(() => window.midiSent);
@@ -6017,11 +6047,11 @@ try
         await page.fill('#midioutdelay', '200');
         await page.dispatchEvent('#midioutdelay', 'change');
         await page.evaluate(() => { window.midiSent.length = 0; });
-        await page.click('#play');
+        await play(page);
         await page.waitForFunction(
             () => window.midiSent.some((m) => m.bytes[0] === 0x92),
             null, { timeout: 5000 }).catch(() => {});
-        await page.click('#stop');
+        await stop(page);
         await page.waitForTimeout(1500);
 
         const delayed = await page.evaluate(() => window.midiSent);
@@ -6059,9 +6089,9 @@ try
               'a check per output turns MIDI clock on for it');
         await page.evaluate(() => { window.midiSent.length = 0; });
         await page.click('#rewind');
-        await page.click('#play');
+        await play(page);
         await page.waitForTimeout(1100);
-        await page.click('#stop');
+        await stop(page);
         await page.waitForTimeout(300);
 
         const clocked = await page.evaluate(
@@ -6091,7 +6121,7 @@ try
      * and downloaded. One whose arrangement ends is exported to its end,
      * and the file has a track for its chain, named for it. */
     {
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate((text) =>
         {
@@ -6181,7 +6211,7 @@ try
         await fresh.click('#start');
         await fresh.waitForFunction(() => window.solo?.settled, null,
                                     { timeout: 20000 });
-        await fresh.selectOption('#mode', 'piece');
+        await pickMode(fresh, 'piece');
         await fresh.evaluate(() => window.solo.settled());
         await fresh.evaluate((text) =>
         {
@@ -6196,9 +6226,9 @@ try
         const before = await fresh.evaluate(() => window.solo.tapeDiff());
 
         await fresh.click('#rewind');
-        await fresh.click('#play');
+        await play(fresh);
         await fresh.waitForTimeout(2500);
-        await fresh.click('#stop');
+        await stop(fresh);
         await fresh.waitForTimeout(500);
 
         const after = await fresh.evaluate(() => window.solo.tapeDiff());
@@ -6261,7 +6291,7 @@ try
             await pg.waitForFunction(() => window.solo?.settled &&
                                      !('unstarted' in document.body.dataset),
                                      null, { timeout: 20000, polling: 100 });
-            await pg.selectOption('#mode', 'patch');
+            await pickMode(pg, 'patch');
             await pg.evaluate(() => window.solo.settled());
             await pg.selectOption('#patch', 'sampled_drums.dsp');
             await pg.evaluate(() => window.solo.settled());
@@ -6377,7 +6407,7 @@ try
             'chain g { stage s gen::grow { every = 1 s; depth = 2; shrink = 0; };\n' +
             '    sink { instrument = pad; }; };\n';
 
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate((text) =>
         {
@@ -6385,13 +6415,13 @@ try
         }, GROW_PIECE);
         await page.click('#loadpiece');
         await page.evaluate(() => window.solo.settled());
-        await page.click('#play');
+        await play(page);
 
         const grown = await until(
             () => page.evaluate(() => window.solo.grownText('pad')),
             (t) => t !== '');
 
-        await page.click('#stop');
+        await stop(page);
 
         check(grown.includes('ionode') && grown !== GROW_PIECE,
               'gen::grow grows the graph the worklet plays, grown by the ' +
@@ -6465,13 +6495,13 @@ try
         }, piece(aim ?? body, 'aim'));
         await page.click('#loadpiece');
         await page.evaluate(() => window.solo.settled());
-        await page.click('#play');
+        await play(page);
 
         const reached = await until(
             () => page.evaluate(() => window.solo.grownText('pad')),
             (t) => t !== '');
 
-        await page.click('#stop');
+        await stop(page);
 
         check(aim !== undefined && reached === aim,
               'gen::grow toward a target hears its edits in the page\'s ' +
@@ -6503,11 +6533,11 @@ try
             page.evaluate(() => window.solo.grownText('pad'));
         const grow = async () =>
         {
-            await page.click('#play');
+            await play(page);
 
             const grown = await until(grownText, (t) => t !== '');
 
-            await page.click('#stop');
+            await stop(page);
 
             return grown;
         };
@@ -6658,7 +6688,7 @@ try
         }, PIECE);
         await page.click('#loadpiece');
         await page.evaluate(() => window.solo.settled());
-        await page.click('#play');
+        await play(page);
 
         let bred = '';
 
@@ -6668,7 +6698,7 @@ try
             await new Promise((r) => setTimeout(r, 200));
         }
 
-        await page.click('#stop');
+        await stop(page);
         check(bred.includes('ionode'),
               'gen::graft breeds an instrument written with a library, ' +
               'the ear worker given the library');
@@ -6698,7 +6728,7 @@ try
         const box = () => page.evaluate(
             () => document.getElementById('dsp').value);
 
-        await page.selectOption('#mode', 'grow');
+        await pickMode(page, 'grow');
         await page.selectOption('#patch', 'ladder.dsp');
         await page.evaluate(() => window.solo.settled());
         await until(rows, (r) => r.length === 1 && r[0] === 'ladder.dsp');
@@ -6794,7 +6824,7 @@ try
         });
         const card = page.locator('.player[data-chain="kick"]');
 
-        await page.selectOption('#mode', 'band');
+        await pickMode(page, 'band');
         await page.selectOption('#piece', 'pulse.gen');
         await page.evaluate(() => window.solo.settled());
 
@@ -6806,7 +6836,7 @@ try
 
         const tapesBefore = await page.evaluate(() => window.solo.tapeDiff());
 
-        await page.click('#play');
+        await play(page);
 
         /* The page test's window is short: the pad has to be on it. */
         await card.locator('.bandpad').scrollIntoViewIfNeeded();
@@ -6835,7 +6865,7 @@ try
         await page.waitForTimeout(1500);
         const tapes = await page.evaluate(() => window.solo.tapeDiff());
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(/stage take xform::vary/.test(varied) && /seed \d+;/.test(varied),
@@ -6882,7 +6912,7 @@ try
             return t.slice(at, t.indexOf('chain', at + 5));
         });
 
-        await page.click('#play');
+        await play(page);
         await card.locator('button', { hasText: 'Vary' }).click();
 
         const varied = await until(chainOf, (t) => /seed \d+;/.test(t));
@@ -6893,7 +6923,7 @@ try
 
         const back = await until(chainOf, (t) => !/seed \d+;/.test(t));
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(/seed \d+;/.test(varied) && seeds === 1 && !/seed/.test(back),
@@ -6926,7 +6956,7 @@ try
             page.waitForEvent('download'),
             row.locator('button', { hasText: 'Save MIDI' }).click()]);
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         const w = fs.readFileSync(await wav.path());
@@ -7033,7 +7063,7 @@ try
 
         await page.click('#bandscenes .scene >> nth=0');
         await page.click('#rewind');
-        await page.click('#play');
+        await play(page);
         await until(lit, (l) => l.startsWith('*scene'));
 
         /* Just past the second bar line, so the piece is surely playing,
@@ -7056,7 +7086,7 @@ try
             () => window.solo.transport()?.sectionCued === -1, null,
             { polling: 20, timeout: 5000 }).then(() => true, () => false);
 
-        await page.click('#stop');
+        await stop(page);
         await page.click('#rewind');
         await page.evaluate(() => window.solo.settled());
 
@@ -7102,7 +7132,7 @@ try
            a load does not rewind, so the next piece would go on from
            here. */
         await page.waitForSelector('#bandphrasebox', { state: 'hidden' });
-        await page.click('#stop');
+        await stop(page);
         await page.click('#rewind');
         await page.evaluate(() => window.solo.settled());
 
@@ -7197,7 +7227,7 @@ try
         const cells = /cells *= *"[^"]*"/.exec(await chainOf())?.[0];
         const pad = page.locator('.player[data-chain="keys"] .bandpad');
 
-        await page.click('#play');
+        await play(page);
         await pad.scrollIntoViewIfNeeded();
         const at = await pad.boundingBox();
 
@@ -7210,7 +7240,7 @@ try
             /xform::ratchet[^}]*prob = 0\.[1-9]/.test(t) &&
             /xform::vary[^}]*leap = 0\.[1-9]/.test(t));
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(/stage thin xform::chance/.test(keys) &&
@@ -7292,7 +7322,7 @@ try
             p.map((e) => `${e.dataset.chain}:${e.className.split(' ')[1]}`)
                 .join(' '));
 
-        await page.selectOption('#mode', 'band');
+        await pickMode(page, 'band');
 
         /* The piece before it was changed, so New asks first. */
         let asked = false;
@@ -7392,10 +7422,10 @@ try
 
         /* Another piece chosen after this one stopped partway is played
            from its top, not from where this one stopped. */
-        await page.selectOption('#mode', 'band');
-        await page.click('#play');
+        await pickMode(page, 'band');
+        await play(page);
         await page.waitForTimeout(1500);
-        await page.click('#stop');
+        await stop(page);
         await page.selectOption('#piece', 'mirrorball.gen');
         await page.evaluate(() => window.solo.settled());
 
@@ -7404,7 +7434,7 @@ try
 
         check(top.startsWith('0:00.0'),
               `a piece chosen after another stopped starts at the top: ${top}`);
-        await page.click('#play');
+        await play(page);
         const lit = await until(scenes, (s) => s.startsWith('*intro'));
         const sounding = await (await page.waitForFunction(() =>
             document.querySelector('.player.sounding')?.dataset.chain,
@@ -7424,7 +7454,7 @@ try
         const rested = await until(text,
             (t) => /guitar\s*=\s*0;/.test(block(t, 'full')));
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(lit.startsWith('*intro') && jumped.includes('*full') &&
@@ -7503,7 +7533,7 @@ try
         const last = () => page.evaluate(() =>
             window.solo.notes().at(-1)?.at ?? 0);
 
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate((text) =>
         {
@@ -7511,7 +7541,7 @@ try
         }, SEEK_PIECE);
         await page.click('#loadpiece');
         await page.evaluate(() => window.solo.settled());
-        await page.click('#play');
+        await play(page);
         await until(latest, (t) => t > 0.5);
         await page.evaluate(() => window.solo.pane('present', 'composerview'));
         await page.locator('#composerscroll').scrollIntoViewIfNeeded();
@@ -7532,7 +7562,7 @@ try
         await page.waitForTimeout(1500);
         const tapes = await page.evaluate(() => window.solo.tapeDiff());
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(landed >= 3000 && landed < 3010,
@@ -7575,7 +7605,7 @@ try
         const heard = () => page.evaluate(() => window.solo.transport());
         const knob = '#knobs .panelrow input[type="range"]';
 
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
         await page.evaluate((text) =>
         {
@@ -7583,7 +7613,7 @@ try
         }, KNOB_PIECE);
         await page.click('#loadpiece');
         await page.evaluate(() => window.solo.settled());
-        await page.click('#play');
+        await play(page);
         await until(heard, (t) => t !== null && t.now > 0.5);
 
         await page.locator('#composerscroll').scrollIntoViewIfNeeded();
@@ -7612,7 +7642,7 @@ try
 
         const tapes = await page.evaluate(() => window.solo.tapeDiff());
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate(() => window.solo.settled());
 
         check(there.now > 3000 && Number(now) === Number(was) + 1,
@@ -7649,7 +7679,7 @@ try
             'sink { instrument = i20; }; };',
         ].join('\n');
 
-        await page.click('#stop');
+        await stop(page);
         await page.evaluate((text) =>
         {
             document.getElementById('gen').value = text;
@@ -7665,9 +7695,9 @@ try
               `the keys reach all twenty of a piece's channels: ${offered}`);
 
         await page.selectOption('#keychan', { value: '19' });
-        await page.selectOption('#mode', 'seq');
+        await pickMode(page, 'seq');
         await page.evaluate(() => window.solo.settled());
-        await page.selectOption('#mode', 'piece');
+        await pickMode(page, 'piece');
         await page.evaluate(() => window.solo.settled());
 
         const kept = await page.inputValue('#keychan');
@@ -8174,7 +8204,7 @@ try
                     break;
                 }
                 await v.waitForFunction(() => document.body.classList.contains('tiled'));
-                await v.selectOption('#mode', 'piece');
+                await pickMode(v, 'piece');
                 await v.selectOption('#piece', 'belfry.gen');
                 await v.click('#start');
                 await v.waitForFunction(() => !document.getElementById('loadpiece').disabled,
@@ -8183,7 +8213,7 @@ try
                 await v.evaluate(() => window.solo.settled());
                 await v.evaluate(() => window.solo.pane('present', 'videoview'));
                 await v.selectOption('#videofx', fx);
-                await v.click('#play');
+                await play(v);
 
                 const light = () => v.evaluate(() =>
                 {
@@ -8272,7 +8302,7 @@ try
             break growing;
         }
         await v.waitForFunction(() => document.body.classList.contains('tiled'));
-        await v.selectOption('#mode', 'piece');
+        await pickMode(v, 'piece');
         await v.selectOption('#piece', 'belfry.gen');
         await v.click('#start');
         await v.waitForFunction(() => !document.getElementById('loadpiece').disabled,
@@ -8280,7 +8310,7 @@ try
         await v.click('#loadpiece');
         await v.evaluate(() => window.solo.settled());
         await v.evaluate(() => window.solo.pane('present', 'videoview'));
-        await v.click('#play');
+        await play(v);
         await v.waitForTimeout(2000);
 
         const leader = v.workers().filter((w) => w.url().includes('videoworker')).at(-1);
@@ -8347,7 +8377,7 @@ try
            kept here sends the channel to 9 instead. */
         const routedOn = async () =>
         {
-            await pr.selectOption('#mode', 'piece');
+            await pickMode(pr, 'piece');
             await pr.evaluate(() => window.solo.settled());
             await pr.evaluate(() =>
             {
@@ -8496,6 +8526,11 @@ try
             await pg.selectOption(select, value);
             await settle(pg);
         };
+        const chooseMode = async (pg, value) =>
+        {
+            await pickMode(pg, value);
+            await settle(pg);
+        };
         /* The .gen box's text set, and typed at, which is what tells the
            page it is not what was loaded. */
         const setText = async (pg, text) =>
@@ -8551,7 +8586,7 @@ try
         const notes = async (pg) =>
         {
             await pg.click('#rewind');
-            await pg.click('#play');
+            await play(pg);
             await pg.waitForFunction(
                 () => window.solo.notes().filter((n) => n.at < 4).length > 0 &&
                       window.solo.transport().now > 5, null,
@@ -8562,7 +8597,7 @@ try
                 .map((n) => `${n.at.toFixed(4)} ${n.note} ${n.channel}`)
                 .sort());
 
-            await pg.click('#stop');
+            await stop(pg);
             return got;
         };
         const sound = async (pg, channel) =>
@@ -8591,7 +8626,7 @@ try
             ['an unseeded shipped piece with a graph chosen', 'piece',
              async (pg) =>
             {
-                await choose(pg, '#mode', 'piece');
+                await chooseMode(pg, 'piece');
                 await choose(pg, '#piece', AIMED_PIECE);
                 await choose(pg, '[aria-label="Channel 3"]', 'organ0.dsp');
                 /* One the piece's sinks do not name, which stays here. */
@@ -8684,7 +8719,7 @@ try
                   [fresh, chosen, undone, redone].map(said).join(', '));
 
             /* While it plays, without a stop. */
-            await pg.click('#play');
+            await play(pg);
             await pg.waitForFunction(() => window.solo.transport().now > 1,
                                      null, { timeout: 30000, polling: 100 });
 
@@ -8702,7 +8737,7 @@ try
                 .then(() => true, () => false);
             const after = await pg.evaluate(() => window.solo.transport());
 
-            await pg.click('#stop');
+            await stop(pg);
             check(on(live, 'juno.dsp') && running,
                   `and one chosen while it plays goes on: ${said(live)}, ` +
                   `${before.now} s then ${after.now} s`);
@@ -8733,7 +8768,7 @@ try
             /* A saved one is opened as a sequence from any mode. */
             await pg.click('#newsequence');
             await settle(pg);
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.setInputFiles('#openfile', {
                 name: 'mine.gen', mimeType: 'text/plain',
                 buffer: Buffer.from(live.text) });
@@ -8750,7 +8785,7 @@ try
             /* And one with something written above its first line. */
             const noted = '# mine\n' + live.text;
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.setInputFiles('#openfile', {
                 name: 'noted.gen', mimeType: 'text/plain',
                 buffer: Buffer.from(noted) });
@@ -8830,7 +8865,7 @@ try
 
             await pg.click('#newsequence');
             await settle(pg);
-            await pg.click('#play');
+            await play(pg);
             await pg.waitForFunction(() => window.solo.transport().now > 0.5,
                                      null, { polling: 100 });
             await pg.click('#undo');
@@ -8839,7 +8874,7 @@ try
 
             const oldBack = (await holds(pg)).slice(0, 5).join();
 
-            await pg.click('#stop');
+            await stop(pg);
             check(!/^instrument/m.test(old) && await genOf(pg) === old && oldOn === oldBack &&
                   !/^,|,,|,$/.test(oldBack),
                   'an older sequence is played as it was, and after an ' +
@@ -8978,7 +9013,7 @@ try
         {
             const pg = await visit(url);
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
 
             const was = await genOf(pg);
             const said = [];
@@ -9076,7 +9111,7 @@ try
         {
             const from = await visit(url);
 
-            await choose(from, '#mode', 'piece');
+            await chooseMode(from, 'piece');
             await choose(from, '#piece', 'ebb.gen');
             const [first, ...rest] = (await genOf(from)).split('\n');
 
@@ -9138,8 +9173,8 @@ try
         {
             const pg = await visit(url, { session: mine });
 
-            await choose(pg, '#mode', 'piece');
-            await choose(pg, '#mode', 'seq');
+            await chooseMode(pg, 'piece');
+            await chooseMode(pg, 'seq');
             await follow(pg, theirs);
             await settle(pg);
             await pg.waitForTimeout(1500);
@@ -9159,7 +9194,7 @@ try
             const pg = await visit(await linkTo(theirs),
                                    { start: false, session: mine });
 
-            await choose(pg, '#mode', 'seq');
+            await chooseMode(pg, 'seq');
             await begin(pg);
             await follow(pg, { ...theirs,
                                text: theirs.text.replace('Theirs', 'Second') });
@@ -9178,17 +9213,18 @@ try
 
         /* What is chosen while a link is changing the mode: a piece is kept,
            and the mode is the link's. */
-        for (const [what, from, to, select, value] of [
-            ['a piece', 'seq', 'piece', '#piece', 'ebb.gen'],
-            ['the mode before', 'piece', 'seq', '#mode', 'piece'],
+        for (const [what, from, to, choice] of [
+            ['a piece', 'seq', 'piece',
+             (pg) => pg.selectOption('#piece', 'ebb.gen')],
+            ['the mode before', 'piece', 'seq', (pg) => pickMode(pg, 'piece')],
         ])
         {
             const pg = await visit(url);
             const text = to === 'piece' ? theirs.text
                                         : await genOf(pg) + '# theirs\n';
 
-            await choose(pg, '#mode', 'piece');
-            await choose(pg, '#mode', from);
+            await chooseMode(pg, 'piece');
+            await chooseMode(pg, from);
 
             const mine = await genOf(pg);
 
@@ -9196,7 +9232,7 @@ try
             await follow(pg, { ...theirs, mode: to, text });
             await pg.waitForFunction(() => window.solo.aimHeld(), null,
                                      { polling: 100 });
-            await pg.selectOption(select, value);
+            await choice(pg);
             await pg.evaluate(() => window.solo.releaseAim());
             await settle(pg);
 
@@ -9204,12 +9240,12 @@ try
             const now = [await pg.inputValue('#mode'),
                          await pg.inputValue('#piece')];
 
-            await choose(pg, '#mode', from);
+            await chooseMode(pg, from);
 
             const intact = await genOf(pg) === mine;
 
             check(now[0] === to && intact && !pg.url().includes('#') &&
-                  (select === '#piece' ? !took && now[1] === value : took),
+                  (to === 'piece' ? !took && now[1] === 'ebb.gen' : took),
                   `${what} chosen while a link changes the mode: ` +
                   JSON.stringify({ now, took, intact }));
             await pg.context().close();
@@ -9223,7 +9259,7 @@ try
             let release;
             const gate = new Promise((go) => { release = go; });
 
-            await choose(pg, '#mode', 'patch');
+            await chooseMode(pg, 'patch');
             await pg.route(held, async (r) =>
             {
                 await gate;
@@ -9236,7 +9272,7 @@ try
             await asked;
             await follow(pg, theirs);
             await pg.waitForTimeout(100);
-            await pg.selectOption('#mode', 'piece');
+            await pickMode(pg, 'piece');
             await pg.selectOption('#piece', 'ebb.gen');
             await pg.waitForFunction(
                 () => /name "Ebb"/.test(window.solo.genText()), null,
@@ -9281,7 +9317,7 @@ try
                 };
             });
             await begin(pg);
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.route(held, async (r) =>
             {
                 await gate;
@@ -9314,7 +9350,7 @@ try
             const unstarted = await state();
 
             await begin(pg);
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
 
             const loaded = await state();
 
@@ -9383,7 +9419,7 @@ try
                 asked.push(d.message());
                 return answer ? d.accept() : d.dismiss();
             });
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
 
             if (changed)
             {
@@ -9488,7 +9524,7 @@ try
                 pg.$eval(`[aria-label="Channel ${c}"]`, (s) => s.value)));
             const third = async () => (await holds(pg))[2];
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await choose(pg, '#piece', AIMED_PIECE);
             await choose(pg, '[aria-label="Channel 3"]', 'organ0.dsp');
             await choose(pg, '[aria-label="Channel 4"]', 'organ0.dsp');
@@ -9507,11 +9543,11 @@ try
             await choose(pg, '[aria-label="Channel 4"]', 'ladder.dsp');
             const sent = (await read(await share(pg))).voices;
 
-            await choose(pg, '#mode', 'seq');
+            await chooseMode(pg, 'seq');
 
             const away = await third();
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
 
             const back = await rows();
 
@@ -9536,7 +9572,7 @@ try
         {
             const pg = await visit(url, { refuse: true });
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await share(pg);
 
             const told = await statusOf(pg);
@@ -9573,7 +9609,7 @@ try
                 viewport: { width: 400, height: 800 }, hasTouch: true,
                 isMobile: true });
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.evaluate(() =>
             {
                 navigator.share = async (data) =>
@@ -9613,7 +9649,7 @@ try
                 asked++;
                 return d.dismiss();
             });
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
 
             if (typed)
                 await type(pg, '# typed');
@@ -9623,13 +9659,13 @@ try
             const before = await genOf(pg);
 
             if (away)
-                await choose(pg, '#mode', 'seq');
+                await chooseMode(pg, 'seq');
 
             await follow(pg, theirs);
             await settle(pg);
 
             if (away && asked > 0)
-                await choose(pg, '#mode', 'piece');
+                await chooseMode(pg, 'piece');
 
             const after = await genOf(pg);
 
@@ -9649,7 +9685,7 @@ try
         {
             const pg = await visit(url);
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.evaluate(() => window.solo.holdAim());
             await follow(pg, theirs);
             await pg.waitForFunction(() => window.solo.aimHeld(), null,
@@ -9695,7 +9731,7 @@ try
                                      written.slice(written.indexOf('\n')))],
                 ['a marked text held as a piece', async () =>
                 {
-                    await choose(from, '#mode', 'piece');
+                    await chooseMode(from, 'piece');
                     await setText(from, written);
                 }],
             ])
@@ -9724,7 +9760,7 @@ try
         {
             const pg = await visit(url);
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await setText(pg, theirs.text);
             await editGraph(pg);
             await choose(pg, '#piece', AIMED_PIECE);
@@ -9749,7 +9785,7 @@ try
         {
             const pg = await visit(url);
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await pg.evaluate(() =>
             {
                 document.getElementById('composerview').open = true;
@@ -9812,7 +9848,7 @@ try
              async (pg) =>
             {
                 await begin(pg);
-                await choose(pg, '#mode', 'piece');
+                await chooseMode(pg, 'piece');
             },
              (pg) => pg.selectOption('#piece', 'airports.gen')],
         ])
@@ -9861,7 +9897,7 @@ try
                 mode: 'seq', text: await genOf(from), voices: {} }),
                                    { start: false });
 
-            await choose(pg, '#mode', 'piece');
+            await chooseMode(pg, 'piece');
             await choose(pg, '#piece', 'airports.gen');
 
             const chosen = await genOf(pg);
@@ -9882,9 +9918,9 @@ try
 
             pg.on('dialog', (d) => d.accept());
             await setText(pg, (await genOf(pg)) + '# mine\n');
-            await pg.click('#play');
+            await play(pg);
             await pg.waitForTimeout(1500);
-            await pg.click('#stop');
+            await stop(pg);
             await pg.waitForTimeout(300);
 
             const at = () => pg.evaluate(() => window.solo.transport().now);
@@ -9915,7 +9951,7 @@ try
         {
             const source = await visit(url);
 
-            await choose(source, '#mode', 'piece');
+            await chooseMode(source, 'piece');
             await choose(source, '#piece', AIMED_PIECE);
 
             const fern = await genOf(source);

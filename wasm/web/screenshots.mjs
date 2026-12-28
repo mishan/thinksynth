@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { sealed } from 'shotbox';
 
+import { pickMode, play as pressPlay, stop } from './controls.mjs';
 import { serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,9 +101,9 @@ async function open (options, query = '')
    while the picture is taken. */
 async function play (page)
 {
-    await page.click('#play');
+    await pressPlay(page);
     await page.waitForTimeout(PLAY_MS);
-    await page.click('#stop');
+    await stop(page);
     await page.evaluate(() => window.solo.settled());
 }
 
@@ -118,7 +119,7 @@ try
 {
     const desk = await open({ viewport: { width: 1440, height: 900 } });
 
-    await desk.selectOption('#mode', 'piece');
+    await pickMode(desk, 'piece');
     await desk.selectOption('#piece', PIECE);
     await desk.evaluate(() => window.solo.settled());
 
@@ -130,7 +131,7 @@ try
 
     /* The band with two players moved off where they were written, so
        the picture shows what the band is for. */
-    await desk.selectOption('#mode', 'band');
+    await pickMode(desk, 'band');
     await desk.selectOption('#piece', BAND);
     await desk.evaluate(() => window.solo.settled());
     await desk.locator('.player[data-chain="tune"] button',
@@ -148,7 +149,7 @@ try
         viewport: { width: 412, height: 915 }, isMobile: true,
         hasTouch: true, deviceScaleFactor: 2 }, '?phone=1');
 
-    await phone.selectOption('#mode', 'piece');
+    await pickMode(phone, 'piece');
     await phone.selectOption('#piece', PIECE);
     await phone.evaluate(() => window.solo.settled());
     await play(phone);

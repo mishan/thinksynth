@@ -199,8 +199,8 @@ a recording's. Each graph lands in a list, and the keys play whichever row
 you pick, so any two can be compared by ear; **Hear target** plays what it
 is evolving toward. **Keep** downloads the chosen graph as a `.dsp`.
 
-Switch **Mode** to *Piece* for the other half: pick one of the shipped
-`.gen` files, **Load**, **Play**. The sliders are whatever knobs the piece
+Switch to *Piece* for the other half: pick one of the shipped `.gen` files
+and press **Play**. The sliders are whatever knobs the piece
 declared and move it as it runs; the roll is what the scheduler has
 delivered, a color per channel. The keyboard still plays, into whatever
 chains the piece routed `input midi` to.
