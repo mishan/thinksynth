@@ -376,15 +376,16 @@
        (.kbm). Saved with the patch; a piece's channel has the piece's.
        Buttons and not a select of actions: arrowing through a select
        would do each action on the way past. -->
-  <div class="row" id="tuningrow" role="group" aria-labelledby="tuningnow"
-       hidden>
-    <span id="tuningnow"></span>
-    <button id="tuning12">12-TET</button>
-    <button id="tuningscl">Scale (.scl)&hellip;</button>
-    <button id="tuningkbm">Keyboard map (.kbm)&hellip;</button>
-    <button id="tuningnokbm">No keyboard map</button>
-    <input type="file" id="tuningfile" accept=".scl,.kbm" hidden>
-  </div>
+  <details id="tuningrow" hidden>
+    <summary id="tuningnow"></summary>
+    <div class="row">
+      <button id="tuning12">12-TET</button>
+      <button id="tuningscl">Scale (.scl)&hellip;</button>
+      <button id="tuningkbm">Keyboard map (.kbm)&hellip;</button>
+      <button id="tuningnokbm">No keyboard map</button>
+      <input type="file" id="tuningfile" accept=".scl,.kbm" hidden>
+    </div>
+  </details>
 
   <div id="params"></div>
 </details>
@@ -456,7 +457,7 @@
      main.js says how many octaves that comes to. -->
 <section id="keyboard"
          data-pane data-pane-title="Keys" data-pane-min="280">
-  <div class="row">
+  <div class="row keystrip">
     <button id="down" class="octave" aria-label="An octave down">&#9664;</button>
     <span id="range"></span>
     <button id="up" class="octave" aria-label="An octave up">&#9654;</button>
@@ -467,6 +468,18 @@
          word, and a line that is always there is one nobody reads. -->
     <span id="keysstate" class="hint" aria-live="polite"></span>
 
+    <button id="showdevices"
+            title="MIDI, phone, camera and controllers">Devices</button>
+    <span class="hint"><kbd>Z</kbd>&ndash;<kbd>/</kbd> and
+      <kbd>Q</kbd>&ndash;<kbd>P</kbd> play too</span>
+  </div>
+  <svg id="keys" role="application" aria-label="Keyboard"></svg>
+</section>
+
+<!-- What else plays the keys, and what the piece plays out to. -->
+<section id="devices"
+         data-pane data-pane-title="Devices" data-pane-min="280">
+  <div class="row">
     <!-- A MIDI keyboard onto the same keys, on the same channel (midi.js).
          Offered once the synth has started. -->
     <button id="midi" disabled>MIDI in</button>
@@ -592,7 +605,6 @@
          status beside the button cannot move it. -->
     <div id="midiclock"></div>
   </div>
-  <svg id="keys" role="application" aria-label="Keyboard"></svg>
   <p class="hint">
     Touch or click the keys. From a computer keyboard,
     <kbd>Z</kbd>&ndash;<kbd>/</kbd> is an octave and a bit from C with the

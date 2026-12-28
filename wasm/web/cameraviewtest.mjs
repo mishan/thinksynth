@@ -143,6 +143,8 @@ try
     await page.addInitScript(fake);
     await page.goto(url);
     await page.click('#start');
+    await page.waitForFunction(() => !('unstarted' in document.body.dataset));
+    await page.click('#showdevices');
     await page.waitForFunction(() => !document.getElementById('loadpiece').disabled,
                                null, { timeout: 60000 });
     check(await off(), 'with no camera the Camera pane is not offered');

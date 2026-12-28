@@ -672,6 +672,7 @@ try
         });
         await page.selectOption('#paramchan', { value: '4' });
         await settle();
+        await page.click('#tuningnow');
         await page.click('#tuningscl');
         await (await chooser).setFiles({
             name: 'half.scl', mimeType: 'text/plain',
@@ -3636,6 +3637,9 @@ try
         const scl = `19-EDO test\n19\n${cents.join('\n')}\n2/1\n`;
         const kbm = '2\n0\n127\n60\n60\n261.6255653005986\n1\n0\nx\n';
         const shown = () => page.textContent('#tuningnow');
+
+        await page.$eval('#tuningrow', (d) => { d.open = true; });
+
         /* Until the row says something new: the answer comes from the
            module, after the file has been read. */
         const after = (was) => page.waitForFunction(
@@ -4098,6 +4102,7 @@ try
 
         const shownAtFirst = !(await page.$eval('#tuningrow', (r) => r.hidden));
 
+        await page.$eval('#tuningrow', (d) => { d.open = true; });
         await page.click('#tuningscl');
         await (await chooser).setFiles({ name: 'edo19.scl', mimeType: 'text/plain',
                                          buffer: Buffer.from(scl) });
@@ -4598,6 +4603,12 @@ try
 
         const author = page.locator(
             '#nodeparams .panelrow[data-row="author"] input');
+        const folded = !(await author.isVisible());
+
+        await page.click('#nodeabout summary');
+        check(folded && await author.isVisible(),
+              'who wrote a patch is folded away until it is asked for');
+
         const by = await author.count() === 1 ? await author.inputValue()
                                               : null;
 
@@ -8809,6 +8820,7 @@ try
 
             const chooser = pg.waitForEvent('filechooser');
 
+            await pg.click('#tuningnow');
             await pg.click('#tuningscl');
             await (await chooser).setFiles({
                 name: 'half.scl', mimeType: 'text/plain',

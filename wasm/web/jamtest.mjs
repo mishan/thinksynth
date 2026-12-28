@@ -119,11 +119,14 @@ import { librariesOf } from './uses.js';
 /* A document socket the relay refuses, as the browser logs it: one
    reconnecting in the moment between the relay cutting its room socket,
    which takes its tickets with it, and the page hearing so and stopping
-   it. Expected whenever a test cuts a room socket. */
+   it. Expected whenever a test cuts a room socket. And one that Firefox
+   says a page left open when it was reloaded or left. */
 const REFUSED_DOC = new RegExp(
     "/doc/[^ ']+\\?ticket=[^ ']+' failed: Error during WebSocket " +
     'handshake: Unexpected response code: 403' +
-    "|can[’']t establish a connection to the server at \\S+/doc/\\S+\\?ticket=");
+    "|can[’']t establish a connection to the server at \\S+/doc/\\S+\\?ticket=" +
+    '|connection to \\S+/doc/\\S+\\?ticket=\\S+ was interrupted while the ' +
+    'page was loading');
 
 /* How often the late joiner joins again for an id another page's sorts
    before, which makes that page the one to offer. The others' ids are
