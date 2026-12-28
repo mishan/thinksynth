@@ -2129,6 +2129,10 @@ struct CanvasSection
 
 std::vector<CanvasSection> canvasSections_;
 
+/* The cell last pressed to be shown in Session, or -1. */
+int openSection_ = -1, openChain_ = -1;
+bool laneSteps_ = false;
+
 /* A stage box dropped at another place in its chain, in the document's
    numbering, which is what the splice is in. One at a time: a drop is a
    release. */
@@ -5366,6 +5370,7 @@ EMSCRIPTEN_KEEPALIVE int tw_canvas_show (void)
     if (canvas_ == NULL)
     {
         canvas_ = new WebComposerCanvas();
+        canvas_->setLaneSteps(laneSteps_);
 
         /* A gesture on an enlarged picture does not reach the plugin from
            here. It leaves as a command, is stamped, goes round the mesh
@@ -5417,6 +5422,13 @@ EMSCRIPTEN_KEEPALIVE int tw_canvas_show (void)
                                                  commit });
                         break;
                     }
+            });
+
+        canvas_->sigOpenCell.connect(
+            [](size_t section, size_t chain)
+            {
+                openSection_ = (int)section;
+                openChain_ = (int)chain;
             });
 
         canvas_->sigSectionLevel.connect(
@@ -5707,6 +5719,29 @@ EMSCRIPTEN_KEEPALIVE int tw_canvas_knob_commit (int k)
 EMSCRIPTEN_KEEPALIVE void tw_canvas_knobs_clear (void)
 {
     canvasKnobs_.clear();
+}
+
+/* The arrangement cell to show in Session, or -1. */
+EMSCRIPTEN_KEEPALIVE int tw_canvas_open_section (void)
+{
+    return openSection_;
+}
+
+EMSCRIPTEN_KEEPALIVE int tw_canvas_open_chain (void)
+{
+    return openChain_;
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_canvas_open_clear (void)
+{
+    openSection_ = openChain_ = -1;
+}
+
+/* A press on an arrangement cell steps its level, on a page with no
+   Session. Asked for before the canvas is made. */
+EMSCRIPTEN_KEEPALIVE void tw_canvas_lane_steps (int on)
+{
+    laneSteps_ = on != 0;
 }
 
 /* The arrangement cells pressed, drained the same way. */

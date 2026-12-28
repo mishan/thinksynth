@@ -2477,13 +2477,20 @@ ComposerCanvas::onPressed (int nPress, double sx, double sy, int button)
         }
     }
 
-    /* A cell of the arrangement: that chain in that section, its level
-       stepped round as written (1), silent (0) and half (0.5). */
+    /* A cell of the arrangement: that chain in that section. */
     if (button == 1 && enlarged_.kind == Selection::NONE && sched_ != NULL)
         for (const LaneCell &c : cells_)
             if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h &&
                 c.chain < doc_->chains.size())
             {
+                if (!laneSteps_)
+                {
+                    if (nPress == 1)
+                        sigOpenCell.emit(c.section, c.chain);
+
+                    return;
+                }
+
                 /* Round as written (1), silent, half -- and back to the
                    level the file had, where it had one of its own, so a
                    click never loses what somebody wrote. */

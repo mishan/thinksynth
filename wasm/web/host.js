@@ -40,7 +40,8 @@
  * request for a frame -- goes through `toMirror'. `mirrorScript' puts
  * another worker in its place that is fed the same way: the SDK's
  * look-ahead (lookahead.js), which steps ahead of the frame rather than
- * to it.
+ * to it. With `laneSteps' a press on a level in the canvas's lane steps
+ * it, for a page with no Session to edit it in.
  *
  * The tee is here and not at each call site on purpose: "the mirror is fed
  * the messages the worklet is fed" is then a property of one function
@@ -131,6 +132,7 @@ export async function createSynth (ctx, { windowlen = 128,
                                           onRecorded = () => {},
                                           onLibrary = () => {},
                                           onMirror = null,
+                                          laneSteps = false,
                                           mirrorScript = 'mirror.js' } = {})
 {
     /* A browser offers the worklet only in a secure context: https, or
@@ -555,7 +557,7 @@ export async function createSynth (ctx, { windowlen = 128,
     {
         const forMirror = bytes.slice(0);
 
-        mirror.postMessage({ type: 'start', bytes: forMirror,
+        mirror.postMessage({ type: 'start', bytes: forMirror, laneSteps,
                              windowlen: info.windowlen,
                              sampleRate: info.sampleRate }, [forMirror]);
     }

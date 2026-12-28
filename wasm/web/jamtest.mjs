@@ -1362,6 +1362,74 @@ async function sectionsTogether (pages, browser)
             fail(`${r.label}'s tape on ${SECTIONS_PIECE} differs from ` +
                  `genwav's: ${firstDifference(want, tape)}`);
     }
+
+    await laneStepped(pages);
+}
+
+/* A level in the canvas's lane, pressed in the room sectionsTogether left
+ * stopped: a room has no Session to edit it in, so it steps, for both. */
+async function laneStepped (pages)
+{
+    const [A, B] = pages;
+    const lane = () => A.page.evaluate(() => window.jam.lane());
+    const chain = (await lane()).levels[0].indexOf(0);
+    const name = await A.page.evaluate(([c, n]) =>
+        [...window.jam.file(n).matchAll(/^chain (\w+)/gm)][c][1],
+    [chain, SECTIONS_PIECE]);
+
+    await A.page.locator('#composerscroll').scrollIntoViewIfNeeded();
+
+    const box = await A.page.$eval('#composer', (c) =>
+    {
+        const r = c.getBoundingClientRect();
+
+        return { x: r.x, y: r.y };
+    });
+    const press = async () =>
+    {
+        const at = (await lane()).cells[0][chain];
+
+        await A.page.mouse.click(box.x + at.x, box.y + at.y);
+    };
+    /* Polled from here: waitForFunction takes an async answer for a yes. */
+    const became = async (level) =>
+    {
+        const there = ({ page }) => page.evaluate(async ([c, v, n, written]) =>
+        {
+            const dusk = /section dusk[^}]*/.exec(window.jam.file(n));
+
+            return (await window.jam.lane()).levels[0][c] === v &&
+                   dusk?.[0].includes(written);
+        }, [chain, level, SECTIONS_PIECE, ` ${name} = ${level};`]);
+
+        for (let i = 0; i < 75; i++)
+        {
+            if ((await Promise.all(pages.map(there))).every((v) => v))
+                return true;
+
+            await new Promise((r) => setTimeout(r, 200));
+        }
+
+        return false;
+    };
+
+    await press();
+
+    const half = await became(0.5);
+
+    /* Two faster than a command comes back: the second reads the first. */
+    await press();
+    await press();
+
+    if (half && await became(0))
+        ok(`${A.label}'s presses on a level in the lane step it on both ` +
+           'pages and in the document');
+    else
+        fail(`${A.label}'s press on a level in the lane did not reach both ` +
+             `pages: ${half ? 'the quick two' : 'the first'}, ` +
+             JSON.stringify([await lane(),
+                 await B.page.evaluate(() => window.jam.lane())]
+                 .map((l) => l.levels[0])));
 }
 
 /* Two switches at once while the room plays: A to ebb.gen and B to

@@ -205,10 +205,14 @@ public:
        the page, which splices its text. */
     sigc::signal<void (size_t)> sigFreeze;
 
-    /* A cell of the arrangement lane was pressed: which section, which
-       chain, and the level it asks that chain to have there. The window
-       writes it into the file and pokes the running piece; the browser
-       sends it as a command. */
+    /* A cell of the arrangement lane was pressed: which section and which
+       chain, for the host to show where that level is edited. */
+    sigc::signal<void (size_t, size_t)> sigOpenCell;
+
+    /* A host with nowhere else to edit a level has a press step it
+       instead: sigSectionLevel, with the level asked for, and no
+       sigOpenCell. */
+    void setLaneSteps (bool on) { laneSteps_ = on; }
     sigc::signal<void (size_t, size_t, double)> sigSectionLevel;
 
     /* The probe: which stage's output a probe is showing (kind STAGE),
@@ -457,6 +461,7 @@ private:
     /* The arrangement's length the lane was laid out for, and the levels
        the file wrote that a click would otherwise lose. */
     double laneTotal_ = 0;
+    bool laneSteps_ = false;
     std::map<std::pair<size_t, std::string>, double> laneWritten_;
 
     /* The chains collapsed, by name. */

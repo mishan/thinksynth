@@ -71,6 +71,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
     let cued = -1;
     let marks = '';
 
+    /* What gives the pane the pointer back (open). */
+    let untouched = null;
+
     /* A grid that came while a value was being typed, drawn after. */
     let typing = false;
     let waiting = null;
@@ -517,6 +520,20 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
     return {
         draw,
+
+        /* The keyboard to a chain's cell in a section, both by number, from
+           a press elsewhere. The pane may have come up under the pointer,
+           where the rest of a double-click or a tap would edit it. */
+        open: (section, chain) =>
+        {
+            const pane = root.parentElement;
+
+            pane.style.pointerEvents = 'none';
+            clearTimeout(untouched);
+            untouched = setTimeout(() => { pane.style.pointerEvents = ''; },
+                                   500);
+            go(chain + 1, section + 1);
+        },
 
         /* The section the keyboard goes to when the grid next comes. */
         follow: (section) => { follow = section ?? null; },

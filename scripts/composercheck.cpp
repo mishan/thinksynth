@@ -3247,6 +3247,34 @@ runSession (const std::string &pluginPath)
           "the session has a column per section and a row per chain and "
           "knob, each cell saying what is written there");
 
+    /* The canvas's lane shows the levels, and sends a press here. */
+    {
+        const std::string was = text();
+        const bool dirty = win->dirty_;
+        int shown = 0;
+        double x, y;
+        sigc::connection asked = win->signal_show_session().connect(
+            [&shown] { shown++; });
+
+        win->dirty_ = false;
+
+        if (!win->canvas_->sectionCell(1, 0, x, y))
+            fail("the canvas has no cell for lead in verse");
+        else
+        {
+            win->canvas_->pressAt(x, y, 1, 1);
+            pump(3);
+            check(shown == 1 && view.cell(1, 2)->is_focus() &&
+                  text() == was && !win->dirty_ &&
+                  win->sched_->sectionLevelOf(1, "lead") == 1,
+                  "a level pressed on the canvas asks for the session, at "
+                  "that cell, and changes nothing");
+        }
+
+        win->dirty_ = dirty;
+        asked.disconnect();
+    }
+
     /* Levels and values, with the piece playing on. */
     win->sched_->start();
     win->sched_->stepTransport(0.5);

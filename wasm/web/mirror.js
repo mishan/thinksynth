@@ -86,6 +86,7 @@ async function start (m)
     M = await createSilent(m, log);
 
     epoch = M._tw_epoch();
+    M._tw_canvas_lane_steps(m.laneSteps ? 1 : 0);
     post({ type: 'ready' });
 
     for (const m of early.splice(0))
@@ -225,7 +226,16 @@ function sendGestures ()
 
     M._tw_canvas_knobs_clear();
 
-    /* An arrangement cell: a `section' command on the page. */
+    /* An arrangement cell to show in Session, */
+    const cell = M._tw_canvas_open_section();
+
+    if (cell >= 0)
+        post({ type: 'canvasopencell', section: cell,
+               chain: M._tw_canvas_open_chain() });
+
+    M._tw_canvas_open_clear();
+
+    /* or one stepped: a `section' command on the page. */
     for (let k = 0; k < M._tw_canvas_section_count(); k++)
         post({
             type: 'canvassection',

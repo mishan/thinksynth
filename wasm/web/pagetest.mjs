@@ -3082,9 +3082,8 @@ try
 
     await page.uncheck('#rollbychain');
 
-    /* The arrangement lane, on a piece that has one: a cell pressed steps
-       that chain's level in that section, the running piece hears it, and
-       the text says it. Then colony again, for what follows. */
+    /* The arrangement lane, on a piece that has one. Then colony again, for
+       what follows. */
     {
         const pieceLoads = await page.evaluate(() => window.solo.pieces());
 
@@ -3126,54 +3125,69 @@ try
 
         const lane = () => page.evaluate(() => window.solo.lane());
         const before = await lane();
-        /* The whole statement, which runs over more than one line. */
-        const introKick = () =>
-            page.evaluate(() =>
-            {
-                const t = window.solo.genText();
-                const a = t.indexOf('section intro');
 
-                return a < 0 ? '' : t.slice(a, t.indexOf('};', a) + 2);
-            });
-
-        const cellPress = async () =>
+        /* How long after the cell takes the keyboard a click there would
+           land on it. */
+        await page.evaluate(() =>
         {
-            const at = (await lane()).cells[0][0];
+            document.getElementById('sessiongrid').addEventListener('focusin',
+                ({ target }) =>
+                {
+                    const from = performance.now();
+                    const look = () =>
+                    {
+                        const r = target.getBoundingClientRect();
+                        const hit = document.elementFromPoint(
+                            r.x + r.width / 2, r.y + r.height / 2);
+
+                        if (target.contains(hit))
+                            window.clickableMs = performance.now() - from;
+                        else
+                            setTimeout(look, 20);
+                    };
+
+                    look();
+                }, { once: true });
+        });
+
+        const textBefore = await page.evaluate(() => window.solo.genText());
+
+        {
+            const at = before.cells[1][2];
             const where = await scroller();
 
             await page.mouse.click(where.x + at.x, where.y + at.y);
-        };
-
-        if (before.levels.length === 0 || before.levels[0][0] !== 0)
-            check(false, 'mirrorball\'s intro should start with the kick ' +
-                         `silent: ${JSON.stringify(before.levels[0])}`);
-        else
-        {
-            await cellPress();
-
-            const half = await until(lane, (l) => l.levels[0][0] === 0.5);
-            const text = await until(introKick,
-                                     (t) => /kick = 0\.5/.test(t));
-
-            check(half.levels[0][0] === 0.5 && /kick = 0\.5/.test(text),
-                  `an arrangement cell steps the kick's level in the ` +
-                  `intro, and the text follows: ${text}`);
-
-            /* Round again, two presses faster than a command comes back:
-               the cell answers with what it asked for, so the second
-               reads the first -- as written, then silent -- and the text
-               ends where the second left it. */
-            await cellPress();
-            await cellPress();
-
-            const back = await until(lane, (l) => l.levels[0][0] === 0);
-            const again = await until(introKick,
-                                      (t) => /kick = 0;/.test(t));
-
-            check(back.levels[0][0] === 0 && /kick = 0;/.test(again),
-                  'two quick presses step it twice, through as written ' +
-                  `to silent: ${again}`);
         }
+
+        const there = await until(
+            () => page.evaluate(() =>
+            {
+                const { r, c } = document.activeElement.dataset;
+
+                return { r, c, shown: document.getElementById('sessiongrid')
+                    .contains(document.activeElement) };
+            }), (t) => t.shown);
+
+        await page.evaluate(() => window.solo.settled());
+
+        const levels = (await lane()).levels;
+
+        check(there.shown && there.r === '3' && there.c === '2' &&
+              await page.isVisible('#sessiongrid') &&
+              JSON.stringify(levels) === JSON.stringify(before.levels) &&
+              await page.evaluate(() => window.solo.genText()) === textBefore,
+              'a level pressed on the canvas opens Session at that cell, ' +
+              `and changes nothing: ${JSON.stringify(there)}`);
+
+        const clickableMs = await until(
+            () => page.evaluate(() => window.clickableMs),
+            (ms) => ms !== undefined);
+
+        check(clickableMs > 400,
+              'the second click of a double-click there does not reach ' +
+              `Session, and a later one does: ${clickableMs} ms`);
+
+        await page.evaluate(() => window.solo.pane('present', 'composerview'));
 
         /* F on a chain that has been playing: the hats, which the intro
            keeps. What they played comes back as a new chain with a grid,

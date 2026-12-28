@@ -68,6 +68,9 @@ public:
     /* The section the keyboard is in once the next grid comes. */
     void follow (const std::string &section) { follow_ = section; }
 
+    /* The keyboard to a chain's cell in a section, from a press elsewhere. */
+    void open (size_t section, size_t chain);
+
     /* The scheduler's sections and whether it plays: the headings marked,
        and the one cued said as it starts. */
     void at (int playing, int cued, bool running);
@@ -114,6 +117,7 @@ protected:
     void fill (void);               /* and what each says                */
     void fillHeading (int c);
     void go (int r, int c, bool focus);
+    bool takePointer (void);
     void act (int r, int c, bool shift, bool enter);
 
     /* The section the keyboard is in, or -1. */
@@ -132,6 +136,7 @@ protected:
     int r_ = 1, c_ = 1;
     bool running_ = false;
     std::string follow_;
+    sigc::connection untouched_;    /* gives back the pointer (open)     */
 
     Gtk::Box who_{Gtk::Orientation::HORIZONTAL, 6};
     Gtk::Box does_{Gtk::Orientation::HORIZONTAL, 6};
