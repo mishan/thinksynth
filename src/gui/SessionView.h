@@ -68,6 +68,9 @@ public:
     /* The section the keyboard is in once the next grid comes. */
     void follow (const std::string &section) { follow_ = section; }
 
+    /* The keyboard to a chain's cell in a section, from a press elsewhere. */
+    void open (size_t section, size_t chain);
+
     /* The scheduler's sections and whether it plays: the headings marked,
        and the one cued said as it starts. */
     void at (int playing, int cued, bool running);

@@ -438,6 +438,13 @@ void MainSynthWindow::buildPanes (void)
     kbPanel_->signal_channel_picked().connect(
         sigc::mem_fun(*this, &MainSynthWindow::selectChannel));
 
+    composer_->signal_show_session().connect(
+        [this]
+        {
+            if (panes_ != NULL)
+                panes_->present("sessionview", true);
+        });
+
     /* A stage picked on the canvas is edited in Selection, so it comes to
        the front -- without the focus, which stays on the canvas. Unless it
        was closed: that is somebody saying they do not want it, and a click

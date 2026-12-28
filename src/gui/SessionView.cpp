@@ -542,6 +542,19 @@ SessionView::fill (void)
 }
 
 void
+SessionView::open (size_t section, size_t chain)
+{
+    /* The pane may have come up under the pointer, where the second click
+       of a double-click would edit it. */
+    set_can_target(false);
+    Glib::signal_timeout().connect_once(
+        sigc::bind(sigc::mem_fun(*this, &SessionView::set_can_target), true),
+        get_settings()->property_gtk_double_click_time());
+
+    go((int)chain + 1, (int)section + 1, true);
+}
+
+void
 SessionView::go (int r, int c, bool focus)
 {
     r = std::clamp(r, 0, rows());

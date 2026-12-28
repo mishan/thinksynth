@@ -1473,9 +1473,11 @@ one, exactly as un-muting does. Which section an event belongs to is decided by
 the event's own time and not by when it was emitted, so a grammar that emits
 eight bars in one tick is gated bar by bar.
 
-The composer view draws the sections as a lane above the chains, and a click
-on a chain's cell in a section steps its level there (1, 0, 0.5); the edit is
-written into the section as `chain = level;`, or taken out of it at 1.
+The composer view draws the sections as a lane above the chains, with each
+chain's level in each. A click on a level opens Session there, where levels are
+edited; a level is written into the section as `chain = level;`. A room has no
+Session yet, so there a click steps the level (1, 0, 0.5), and 1 takes it out
+of the section.
 
 A section may also set a piece knob as it begins: `section chorus 8 bars {
 @energy = 0.8; };`. It is set at the section's start however the piece got

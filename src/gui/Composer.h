@@ -194,6 +194,9 @@ public:
         return showSelection_;
     }
 
+    /* The session is wanted: the host brings its pane up. */
+    sigc::signal<void ()> &signal_show_session (void) { return showSession_; }
+
     /* A menu command wants the piece before anything has shown it: the
        host puts the canvas in view. start() follows either way. */
     sigc::signal<void ()> &signal_wanted (void) { return wanted_; }
@@ -455,7 +458,6 @@ protected:
                            CanvasRect at);
     void onCanvasMute (size_t chain, bool on);
     void onCanvasSolo (size_t chain, bool on);
-    void onCanvasSectionLevel (size_t section, size_t chain, double level);
     void onCanvasFreeze (size_t chain);
 
     /* The session's grid read from the work file, while it is in view. */
@@ -600,6 +602,7 @@ protected:
     bool canvasShown_ = false;
     bool seqShown_ = false;
     sigc::signal<void ()> showSelection_;
+    sigc::signal<void ()> showSession_;
     sigc::signal<void (int)> channelPicked_;
     sigc::signal<void ()> wanted_;
     sigc::signal<void ()> startedSig_;

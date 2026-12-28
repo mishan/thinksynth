@@ -5217,10 +5217,12 @@ function showComposer (on)
 
         onMove: moveStage,
 
-        /* An arrangement cell: for the next window, and written into the
-           box by the param edits' path when it comes back. */
-        onSection: (section, chain, level) =>
-            synth?.section({ at: -1, section, chain, level }),
+        /* A level in the lane: Session, at its cell. */
+        onOpenCell: (section, chain) =>
+        {
+            panes.present('sessionview');
+            session.open(section, chain);
+        },
 
         onFreeze: freezeChain,
         onGrowBack: (channel, depth) => synth?.growBack({ channel, depth }),

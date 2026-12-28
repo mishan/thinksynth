@@ -80,6 +80,7 @@ sigNoteOff   m_sigKbdNoteOff;
    hand out. */
 struct ComposerPeek {
     static thcScheduler *sched (Composer *c) { return c->sched_; }
+    static ComposerCanvas *canvas (Composer *c) { return c->canvas_; }
     static void loadPiece (Composer *c) { c->loadPiece(); }
     static void open (Composer *c, const std::string &path)
     {
@@ -1884,6 +1885,48 @@ run (const std::string &pluginPath, const std::string &dsp)
               "a chain's name in the session makes its channel the current "
               "one, and is marked");
         checkAccessible(win, "the session");
+
+        activate(win, "pane-composerview");
+        pump(4);
+
+        double x, y;
+        const bool behind = !win->panes_->isVisible("sessionview");
+
+        if (!ComposerPeek::canvas(win->composer_)->sectionCell(1, 0, x, y))
+            fail("the canvas has no cell for c in b");
+        else
+        {
+            ComposerPeek::canvas(win->composer_)->pressAt(x, y, 1, 1);
+            pump(4);
+            check(behind && win->panes_->isVisible("sessionview") &&
+                  session.cell(1, 2)->is_focus(),
+                  "a level pressed on the canvas brings the session up, the "
+                  "keyboard at that cell");
+
+            /* What a click at that cell would land on. */
+            auto lands = [win, &session]
+            {
+                Gtk::Widget *cell = session.cell(1, 2);
+                auto at = cell->compute_point(*win, Gdk::Graphene::Point(5, 5));
+                Gtk::Widget *hit = at ? win->pick(at->get_x(), at->get_y())
+                                      : NULL;
+
+                return hit != NULL &&
+                       (hit == cell || hit->is_ancestor(*cell));
+            };
+            const bool early = lands();
+
+            for (int i = 0; i < 300 && !lands(); i++)
+            {
+                Glib::usleep(10000);
+                pump(1);
+            }
+
+            check(!early && lands(),
+                  "the second click of a double-click there does not reach "
+                  "the session, and a later one does");
+        }
+
         win->selectChannel(0);
         ComposerPeek::reloadAs(win->composer_, was);
         pump(8);

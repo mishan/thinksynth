@@ -41,8 +41,8 @@ import { showPanel } from './panel.js';
 
 export function createComposerView ({ root = document, toMirror,
                                       onGesture, onParamEdit, onMix,
-                                      onKnob, onMove, onSection, onFreeze,
-                                      onSeek, onGrowBack, onKeep,
+                                      onKnob, onMove, onSection, onOpenCell,
+                                      onFreeze, onSeek, onGrowBack, onKeep,
                                       pickSerial = () => 0,
                                       onPick = () => {},
                                       keepMix = false })
@@ -303,7 +303,11 @@ export function createComposerView ({ root = document, toMirror,
                 onFreeze?.(m.chain, m.chainName);
                 return true;
 
-            /* An arrangement cell pressed: a `section' command. */
+            /* An arrangement cell pressed: a page with a Session goes
+               there, and one without steps the level. */
+            case 'canvasopencell':
+                onOpenCell?.(m.section, m.chain);
+                return true;
             case 'canvassection':
                 onSection?.(m.section, m.chain, m.level);
                 return true;

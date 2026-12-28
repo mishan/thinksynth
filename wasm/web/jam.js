@@ -2770,7 +2770,8 @@ async function start ()
                                          onMidiState: (list) =>
                                              midiOutUI.state(list),
                                          onEdited: edited,
-                                         onMirror: fromMirror });
+                                         onMirror: fromMirror,
+                                         laneSteps: true });
         roomSynth = {
             ...synth,
             edit: (at, text, files, tie) =>
@@ -3214,6 +3215,7 @@ function init ()
            makes asking it the only honest way. */
         handleOf: (chain, stage) => composer?.handleOf(chain, stage),
         params: () => composer?.params() ?? [],
+        lane: () => composer?.lane(),
 
         /* The instrument canvas: where its boxes are, so a harness can
            press on one rather than at a guess, and what it has selected. */
