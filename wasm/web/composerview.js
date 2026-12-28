@@ -510,7 +510,11 @@ export function createComposerView ({ root = document, toMirror,
         canvas.width = w;
         canvas.height = h;
         canvas.className = 'growthplot';
-        cx.fillStyle = '#14161a';
+        canvas.log = log;
+
+        const style = getComputedStyle(document.documentElement);
+
+        cx.fillStyle = style.getPropertyValue('--canvas');
         cx.fillRect(0, 0, w, h);
 
         for (const s of log)
@@ -535,12 +539,12 @@ export function createComposerView ({ root = document, toMirror,
 
                 if (i === s.taken)
                 {
-                    cx.fillStyle = '#59a6ff';
+                    cx.fillStyle = style.getPropertyValue('--canvas-mark');
                     cx.fill();
                 }
                 else
                 {
-                    cx.strokeStyle = 'rgba(204, 204, 204, 0.5)';
+                    cx.strokeStyle = style.getPropertyValue('--canvas-dim');
                     cx.stroke();
                 }
             });
@@ -571,12 +575,18 @@ export function createComposerView ({ root = document, toMirror,
                 down = false;
         }
 
-        cx.strokeStyle = '#e6e6e6';
+        cx.strokeStyle = style.getPropertyValue('--canvas-line');
         cx.lineWidth = 1.5;
         cx.stroke();
 
         return canvas;
     };
+
+    /* A canvas keeps the colors it was drawn in: a new one for the new
+       theme. */
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () =>
+        $('composerparams').querySelectorAll('canvas.growthplot')
+            .forEach((c) => c.replaceWith(growthPlot(c.log))));
 
     /* The rows into the popover, replacing whatever was there. `panel' is
        null for a stage with nothing to show -- a dsp node run at control

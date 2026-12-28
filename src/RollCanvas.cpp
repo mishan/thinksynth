@@ -50,6 +50,11 @@ channelColor (const Cairo::RefPtr<Cairo::Context> &cr, int chan,
     double r, g, b;
 
     gthChannelColor(chan, r, g, b);
+
+    /* A faint ink is lost on a light ground. */
+    if (gthCanvasLight())
+        alpha = 0.75 + 0.25 * alpha;
+
     cr->set_source_rgba(r, g, b, alpha);
 }
 
@@ -469,7 +474,10 @@ RollCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
         return EDIT_LANE + rollH - (n - loShown_) * laneH;
     };
 
-    cr->set_source_rgb(0.09, 0.09, 0.11);
+    double bgR, bgG, bgB;
+
+    gthGround(bgR, bgG, bgB);
+    cr->set_source_rgb(bgR, bgG, bgB);
     cr->paint();
 
     /* Octave shading and C gridlines -- the black-key rows get a slightly
@@ -489,14 +497,14 @@ RollCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
 
         if (black)
         {
-            cr->set_source_rgba(1, 1, 1, 0.04);
+            gthInk(cr, 0.04);
             cr->rectangle(0, noteY(n + 1), width, laneH);
             cr->fill();
         }
 
         if (pc == 0)
         {
-            cr->set_source_rgba(1, 1, 1, 0.10);
+            gthInk(cr, 0.10);
             cr->move_to(0, noteY(n));
             cr->line_to(width, noteY(n));
             cr->set_line_width(1);
@@ -529,7 +537,7 @@ RollCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
         if (n.played)
         {
             cr->fill_preserve();
-            cr->set_source_rgba(1, 1, 1, 0.85);
+            gthInk(cr, 0.85);
             cr->set_line_width(1.5);
             cr->stroke();
         }
@@ -615,10 +623,10 @@ RollCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
     /* the now-line, and a dimming wash over the not-yet half */
     double nowX = timeToX(viewNow_, width);
 
-    cr->set_source_rgba(0, 0, 0, 0.25);
+    cr->set_source_rgba(0, 0, 0, gthCanvasLight() ? 0.05 : 0.25);
     cr->rectangle(nowX, 0, width - nowX, height);
     cr->fill();
-    cr->set_source_rgba(1.0, 0.85, 0.3, following_ ? 0.9 : 0.5);
+    gthMark(cr, following_ ? 0.9 : 0.5, following_ ? 1.0 : 0.85);
     cr->set_line_width(1);
     cr->move_to(nowX, 0);
     cr->line_to(nowX, height);

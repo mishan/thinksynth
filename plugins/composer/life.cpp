@@ -80,6 +80,7 @@
 
 #include "thcomposer.h"
 #include "thcMode.h"
+#include "thcdraw.h"
 
 enum { P_BOARD, P_WIDTH, P_HEIGHT, P_SCATTER, P_TRIGGER, P_WRAP,
        P_NOTES, P_PERIOD, P_HOLD, P_VEL, P_LISTEN, P_PASS, P_MODE, P_COUNT };
@@ -789,9 +790,11 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             if (st->cells[idx(st, x, y)])
             {
                 if (st->born[idx(st, x, y)])
-                    cairo_set_source_rgba(cr, 0.65, 0.95, 0.7, 0.95);
+                    thcColor(cr, 0.65, 0.95, 0.7, 0.95,
+                             0.03, 0.30, 0.12);
                 else
-                    cairo_set_source_rgba(cr, 0.45, 0.62, 0.5, 0.6);
+                    thcColor(cr, 0.45, 0.62, 0.5, 0.6,
+                             0.32, 0.56, 0.40, 1);
 
                 cairo_rectangle(cr, px + 0.5, py + 0.5,
                                 cell - 1, cell - 1);
@@ -799,7 +802,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             }
             else if (grid)
             {
-                cairo_set_source_rgba(cr, 1, 1, 1, 0.07);
+                thcInk(cr, 0.07);
                 cairo_rectangle(cr, px + 0.5, py + 0.5,
                                 cell - 1, cell - 1);
                 cairo_stroke(cr);

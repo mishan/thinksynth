@@ -51,6 +51,7 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcdraw.h"
 
 enum { P_ORDER, P_PASS, P_PERIOD, P_HOLD, P_VEL, P_COUNT };
 
@@ -285,8 +286,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             if (count == 0)
                 continue;
 
-            cairo_set_source_rgba(cr, 1.0, 0.85, 0.3,
-                                  0.15 + 0.75 * count / maxCount);
+            thcMark(cr, 0.15 + 0.75 * count / maxCount);
             cairo_rectangle(cr, ox + ti * cell + 0.5,
                             oy + fi * cell + 0.5, cell - 1, cell - 1);
             cairo_fill(cr);
@@ -295,7 +295,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     for (size_t fi = 0; fi < seen.size(); fi++)
         if (seen[fi] == st->emitPrev)
         {
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.7);
+            thcInk(cr, 0.7);
             cairo_set_line_width(cr, 1);
             cairo_rectangle(cr, ox + 0.5, oy + fi * cell + 0.5,
                             cell * seen.size() - 1, cell - 1);

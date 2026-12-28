@@ -28,7 +28,7 @@
 thcPlugin::thcPlugin (const string &path)
     : path_(path), state_(NOTLOADED), handle_(NULL), flags_(0),
       create_(NULL), tick_(NULL), receive_(NULL), paramChanged_(NULL),
-      draw_(NULL), input_(NULL), capture_(NULL), destroy_(NULL)
+      draw_(NULL), light_(NULL), input_(NULL), capture_(NULL), destroy_(NULL)
 {
     /* The name a chain will refer to this by is the filename with the
        suffix off -- "eno_line", not ".../composer/eno_line.so". The ABI
@@ -101,6 +101,7 @@ thcPlugin::moduleLoad (void)
     paramChanged_ = (ComposerParamChanged)
         thDynLib::symbol(handle_, "composer_param_changed");
     draw_ = (ComposerDraw) thDynLib::symbol(handle_, "composer_draw");
+    light_ = (ComposerLight) thDynLib::symbol(handle_, "composer_light");
 
     /* Both optional, and looked up the same way everything optional here
        is: absent means the feature is simply not offered, which is what
@@ -206,6 +207,7 @@ thcPlugin::moduleUnload (void)
     receive_ = NULL;
     paramChanged_ = NULL;
     draw_ = NULL;
+    light_ = NULL;
     input_ = NULL;
     capture_ = NULL;
     destroy_ = NULL;
@@ -321,8 +323,13 @@ thcPlugin::paramChanged (void *state, int index)
 void
 thcPlugin::draw (void *state, cairo_t *cr, double w, double h)
 {
-    if (draw_ != NULL && state != NULL && cr != NULL)
-        draw_(state, cr, w, h);
+    if (draw_ == NULL || state == NULL || cr == NULL)
+        return;
+
+    if (light_ != NULL)
+        light_(light);
+
+    draw_(state, cr, w, h);
 }
 
 void

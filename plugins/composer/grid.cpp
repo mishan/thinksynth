@@ -93,6 +93,7 @@
 
 #include "thcomposer.h"
 #include "thcMode.h"
+#include "thcdraw.h"
 
 enum { P_CELLS, P_STEPS, P_ROWS, P_NOTES, P_PERIOD, P_HOLD, P_VEL,
        P_ACCENT, P_LISTEN, P_PASS, P_MODE, P_COUNT };
@@ -978,7 +979,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
                 if (outline)
                 {
                     cairo_save(cr);
-                    cairo_set_source_rgba(cr, 1, 1, 1, 0.07);
+                    thcInk(cr, 0.07);
                     cairo_rectangle(cr, px + 0.5, py + 0.5,
                                     cw - 1, ch - 1);
                     cairo_stroke(cr);
@@ -1046,7 +1047,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         if (!bar && !(beat && cw >= 3))
             continue;
 
-        cairo_set_source_rgba(cr, 1, 1, 1, bar ? 0.55 : 0.2);
+        thcInk(cr, bar ? 0.55 : 0.2);
         cairo_set_line_width(cr, bar ? 1.5 : 1);
         cairo_move_to(cr, x * cw + 0.5, 0);
         cairo_line_to(cr, x * cw + 0.5, h);
@@ -1055,14 +1056,14 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
 
     /* The playhead, at the left of the column about to sound -- pos has
        already moved past the step that just did -- white with a dark edge,
-       which no cell or line is, so it cannot be read as part of the
-       pattern. */
+       or the reverse on a light ground, which no cell or line is, so it
+       cannot be read as part of the pattern. */
     for (const bool edge : { true, false })
     {
         if (edge)
-            cairo_set_source_rgba(cr, 0, 0, 0, 0.9);
+            thcColor(cr, 0, 0, 0, 0.9, 1, 1, 1, 0.9);
         else
-            cairo_set_source_rgba(cr, 1, 1, 1, 1);
+            thcInk(cr, 1);
 
         cairo_set_line_width(cr, edge ? 5 : 2);
         cairo_move_to(cr, st->pos * cw + 1, 0);

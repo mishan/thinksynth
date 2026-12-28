@@ -41,8 +41,10 @@ export function drawTrail (canvas, run)
     const cx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height, pad = 6;
 
+    const style = getComputedStyle(canvas);
+
     canvas.hidden = trail.length === 0;
-    cx.fillStyle = '#14161a';
+    cx.fillStyle = style.getPropertyValue('--canvas');
     cx.fillRect(0, 0, w, h);
 
     if (trail.length === 0)
@@ -68,7 +70,7 @@ export function drawTrail (canvas, run)
     }
 
     cx.lineTo(x(end), y(held));
-    cx.strokeStyle = '#59a6ff';
+    cx.strokeStyle = style.getPropertyValue('--canvas-mark');
     cx.lineWidth = 1.5;
     cx.stroke();
 }
@@ -144,6 +146,9 @@ export function createEvolve ({ synth, piece, loading, put, keep,
     }
 
     const draw = () => drawTrail($('evolveplot'), evolving);
+
+    matchMedia('(prefers-color-scheme: dark)')
+        .addEventListener('change', draw);
 
     /* `found' on the instrument's channel, in place of what this search
        put there last; `strict', as Listen is, refused once the channel has

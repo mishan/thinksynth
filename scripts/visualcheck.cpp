@@ -557,6 +557,23 @@ void checkOne (const string &path)
         visual.close(b);
     }
 
+    /* The ground is the host's to choose. */
+    if (void *inst = visual.open(44100))
+    {
+        vector<unsigned char> px;
+
+        for (const bool light : { true, false })
+        {
+            thVisual::light = light;
+            render(visual, inst, 128, 24, px);
+
+            ok(light ? px[0] > 200 : px[0] < 60, "%s draws on a %s ground",
+               visual.name().c_str(), light ? "light" : "dark");
+        }
+
+        visual.close(inst);
+    }
+
     /* The ABI's return values, which the host only reports once each -- so
        this is the thing that makes them a gate. A module that refuses every
        frame would otherwise be one line in a log nobody reads. */

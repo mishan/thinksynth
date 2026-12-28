@@ -903,6 +903,10 @@ function act (m)
             draw();
             break;
 
+        case 'light':
+            M._tw_canvas_light(m.on ? 1 : 0);
+            break;
+
         /* One stage's own picture, at the size the asker will replay it
          * at. The canvas's draw is a whole piece laid out as rows; this
          * is what a view wants that has already decided where a stage

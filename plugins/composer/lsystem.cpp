@@ -70,6 +70,7 @@
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
 #include "thMath.h"
+#include "thcdraw.h"
 
 enum { P_AXIOM, P_RULES, P_DEPTH, P_NOTES, P_STEP, P_HOLD, P_VEL,
        P_ACCENT, P_MODE, P_COUNT };
@@ -452,7 +453,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     double mx = 6, my = 6;
     double iw = w - 2 * mx, ih = h - 2 * my;
 
-    cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, 0.85);
+    thcMark(cr, 0.85);
 
     for (size_t i = 0; i < st->phrase.size(); i++)
     {

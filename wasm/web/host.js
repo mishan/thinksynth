@@ -181,6 +181,16 @@ export async function createSynth (ctx, { windowlen = 128,
         ? new Worker(new URL(mirrorScript, import.meta.url), { type: 'module' })
         : null;
 
+    if (mirror !== null)
+    {
+        const dark = matchMedia('(prefers-color-scheme: dark)');
+        const tell = () =>
+            mirror.postMessage({ type: 'light', on: !dark.matches });
+
+        tell();
+        dark.addEventListener('change', tell);
+    }
+
     /* The ear worker (ear.js), made the first time either realm asks to
        hear: one that never listens never has it. It needs the module's
        bytes and the sound files, so both are kept for it.

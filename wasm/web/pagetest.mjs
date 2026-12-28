@@ -2479,8 +2479,11 @@ try
                    .data;
         let sum = 0;
 
+        /* Away from the ground, which the corner is: darker on a light
+           one, lighter on a dark. */
         for (let i = 0; i < d.length; i += 4)
-            sum += d[i] + d[i + 1] + d[i + 2];
+            sum += Math.abs(d[i] - d[0]) + Math.abs(d[i + 1] - d[1]) +
+                   Math.abs(d[i + 2] - d[2]);
 
         return sum;
     });
@@ -5899,6 +5902,22 @@ try
                 return 0;
             }).catch(() => 0);
 
+            const grounds = [];
+
+            for (const colorScheme of ['light', 'dark'])
+            {
+                await page.emulateMedia({ colorScheme });
+                await page.waitForTimeout(500);
+                grounds.push(await page.$eval('#nodeprobebig canvas', (c) =>
+                    c.getContext('2d').getImageData(1, 1, 1, 1).data[0])
+                    .catch(() => -1));
+            }
+
+            await page.emulateMedia({ colorScheme: null });
+            check(grounds[0] > 200 && grounds[1] >= 0 && grounds[1] < 60,
+                  'an open scope takes the page\'s theme and changes with ' +
+                  `it: ${grounds}`);
+
             await page.keyboard.press('Escape');
 
             /* A dialog's close event, which takes it away, is a task of its
@@ -9059,6 +9078,89 @@ try
             await pg.context().close();
         }
 
+        /* The canvases take the page's theme, and change with it while
+           it is open. */
+        {
+            const pg = await visit(url, {
+                colorScheme: 'light', viewport: { width: 1300, height: 900 } });
+
+            await chooseMode(pg, 'piece');
+            await setText(pg,
+                'name "Theme";\ninstrument org { dsp "organ0.dsp"; };\n' +
+                'chain t1 { stage s gen::grid { notes = "C4"; steps = 4; ' +
+                'rows = 1; cells = "x..."; period = 0.25 beats; }; ' +
+                'sink { instrument = org; }; };\n');
+            await pg.evaluate(() =>
+            {
+                document.getElementById('nodeview').open = true;
+            });
+
+            /* How much of what is seen is light, and how much dark: each
+               pixel over whatever is behind the canvas. */
+            const shades = (selector) => pg.$eval(selector, (c) =>
+            {
+                const rgba = (e) =>
+                    getComputedStyle(e).backgroundColor.match(/[\d.]+/g)
+                        .map(Number);
+                let e = c;
+
+                while (rgba(e)[3] === 0 && e.parentElement !== null)
+                    e = e.parentElement;
+
+                const under = rgba(e);
+                const d = c.getContext('2d')
+                    .getImageData(0, 0, c.width, c.height).data;
+                let light = 0, dark = 0;
+
+                for (let i = 0; i < d.length; i += 4)
+                {
+                    const a = d[i + 3] / 255;
+                    const [r, g, b] = [0, 1, 2].map((k) =>
+                        d[i + k] * a + under[k] * (1 - a));
+                    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+                    light += y > 200;
+                    dark += y < 60;
+                }
+
+                return { light: light * 4 / d.length,
+                         dark: dark * 4 / d.length };
+            });
+
+            for (const scheme of ['light', 'dark'])
+            {
+                await pg.emulateMedia({ colorScheme: scheme });
+
+                const seen = {};
+
+                for (const [what, selector] of [
+                    ['composer', '#composer'], ['roll', '#rollcanvas'],
+                    ['graph', '#nodecanvas'],
+                    ['track', '#tracks .trackgrid']])
+                {
+                    /* Drawn only while on the screen. */
+                    await pg.$eval(selector, (c) =>
+                        c.scrollIntoView({ block: 'center' }));
+
+                    for (let k = 0; k < 50; k++)
+                    {
+                        await pg.waitForTimeout(100);
+                        seen[what] = await shades(selector);
+
+                        if (seen[what][scheme] > 0.6)
+                            break;
+                    }
+                }
+
+                check(Object.values(seen).every((s) => s[scheme] > 0.6),
+                      `in ${scheme}, the canvases are ${scheme}: ` +
+                      Object.entries(seen).map(([what, s]) =>
+                          `${what} ${s[scheme].toFixed(2)}`).join(', '));
+            }
+
+            await pg.context().close();
+        }
+
         /* A channel wears one color, in the canvases' list and in the
            page's: thirteen tracks, the last back at the first's. */
         {
@@ -9091,21 +9193,26 @@ try
                              row: getComputedStyle(row).borderLeftColor };
                 }));
 
-            let colors = [];
-
-            for (let k = 0; k < 50 && !(colors.length === 13 && colors.every(
-                (c) => c.cell !== 'rgb(0, 0, 0)')); k++)
+            for (const scheme of ['light', 'dark'])
             {
-                await pg.waitForTimeout(100);
-                colors = await read();
-            }
+                await pg.emulateMedia({ colorScheme: scheme });
 
-            check(colors.length === 13 &&
-                  colors.every((c) => c.cell === c.row) &&
-                  new Set(colors.map((c) => c.row)).size === 12 &&
-                  colors[12].row === colors[0].row,
-                  'a track\'s cells and its row are its channel\'s color: ' +
-                  JSON.stringify(colors));
+                let colors = [];
+
+                for (let k = 0; k < 50 && !(colors.length === 13 &&
+                    colors.every((c) => c.cell === c.row)); k++)
+                {
+                    await pg.waitForTimeout(100);
+                    colors = await read();
+                }
+
+                check(colors.length === 13 &&
+                      colors.every((c) => c.cell === c.row) &&
+                      new Set(colors.map((c) => c.row)).size === 12 &&
+                      colors[12].row === colors[0].row,
+                      'a track\'s cells and its row are its channel\'s ' +
+                      `color in ${scheme}: ${JSON.stringify(colors)}`);
+            }
 
             /* What shows the current channel follows it. */
             const shown = () => pg.evaluate(() =>

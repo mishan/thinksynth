@@ -153,6 +153,10 @@ extern "C" {
        the context. w or h may be zero or one. */
     THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int h);
 
+    /* Optional: called before a draw with the ground the host draws on, a
+       light one or a dark. */
+    THINK_PLUGIN_API void visual_light (int light);
+
     THINK_PLUGIN_API void visual_close (void *inst);
 
     /* Once per module, at unload. Optional. */
@@ -177,6 +181,7 @@ public:
     typedef void *(*VisualOpen)    (thVisual *, unsigned int);
     typedef int   (*VisualFeed)    (void *, const float *, unsigned int);
     typedef int   (*VisualDraw)    (void *, cairo_t *, int, int);
+    typedef void  (*VisualLight)   (int);
     typedef void  (*VisualClose)   (void *);
     typedef void  (*VisualCleanup) (thVisual *);
 
@@ -201,6 +206,10 @@ public:
 
     int preferredWidth (void) const { return prefW_; }
     int preferredHeight (void) const { return prefH_; }
+
+    /* The ground every draw() is made on: a light one or, by default, a
+       dark. */
+    inline static bool light = false;
 
     /* ---- instances ---- */
 
@@ -246,6 +255,7 @@ private:
     VisualOpen open_;
     VisualFeed feed_;
     VisualDraw draw_;
+    VisualLight light_;
     VisualClose close_;
     VisualCleanup cleanup_;
 };

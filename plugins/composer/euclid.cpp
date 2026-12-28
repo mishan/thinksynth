@@ -46,6 +46,7 @@
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
 #include "thMath.h"
+#include "thcdraw.h"
 
 /* THE POOL IS A SEQUENCER. With `fills' equal to `steps' every step is
  * an onset and the pool is simply played in order, one note per step,
@@ -376,7 +377,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     if (radius < 4)
         return;
 
-    cairo_set_source_rgba(cr, 1, 1, 1, 0.15);
+    thcInk(cr, 0.15);
     cairo_set_line_width(cr, 1);
     cairo_arc(cr, cx, cy, radius, 0, 2 * M_PI);
     cairo_stroke(cr);
@@ -398,15 +399,15 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
                onsets and the notes on them are not, and the picture
                should not claim otherwise. */
             if (st->filling())
-                cairo_set_source_rgba(cr, 0.45, 0.8, 1.0, 0.9);
+                thcColor(cr, 0.45, 0.8, 1.0, 0.9, 0.05, 0.38, 0.66);
             else
-                cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, 0.9);
+                thcMark(cr, 0.9);
             cairo_arc(cr, x, y, dot, 0, 2 * M_PI);
             cairo_fill(cr);
         }
         else
         {
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.35);
+            thcInk(cr, 0.35, 0.55);
             cairo_arc(cr, x, y, dot * 0.6, 0, 2 * M_PI);
             cairo_stroke(cr);
         }
@@ -421,7 +422,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
            lasts. */
         if (!ahead && i == st->pos)
         {
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.8);
+            thcInk(cr, 0.8);
             cairo_arc(cr, x, y, dot + 2.5, 0, 2 * M_PI);
             cairo_stroke(cr);
         }
@@ -440,7 +441,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
                                CAIRO_FONT_WEIGHT_NORMAL);
         cairo_set_font_size(cr, radius / 3.5 < 9 ? 9 : radius / 3.5);
         cairo_text_extents(cr, t, &ext);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
+        thcInk(cr, 0.45, 0.68);
         cairo_move_to(cr, cx - ext.width / 2 - ext.x_bearing,
                       cy - ext.height / 2 - ext.y_bearing);
         cairo_show_text(cr, t);

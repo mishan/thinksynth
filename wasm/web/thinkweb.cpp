@@ -90,6 +90,7 @@
 #include "thcMidiExport.h"
 #include "thcMidiRouter.h"
 #include "thcPlugin.h"
+#include "thVisual.h"
 #include "thcScheduler.h"
 
 #include "thDynLib.h"
@@ -5245,6 +5246,12 @@ EMSCRIPTEN_KEEPALIVE const char *tw_chain_name (int chain)
     const thcChain *c = sched_->chain((size_t)chain);
 
     return c != NULL ? c->name.c_str() : "";
+}
+
+/* The ground the canvases draw on, a light one or a dark. */
+EMSCRIPTEN_KEEPALIVE void tw_canvas_light (int light)
+{
+    gthCanvasLight() = thcPlugin::light = thVisual::light = light != 0;
 }
 
 /* The channel a chain plays, in the engine's numbering, or -1.

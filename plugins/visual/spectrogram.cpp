@@ -40,6 +40,7 @@
 #include <new>
 
 #include "thVisual.h"
+#include "thvdraw.h"
 #include "thFFT.h"
 
 namespace {
@@ -239,7 +240,8 @@ void drawText (cairo_t *cr, double x, double y, const char *s, double size)
     cairo_show_text(cr, s);
 }
 
-/* dB to colour: black, blue, magenta, orange, white.
+/* dB to colour: black, blue, magenta, orange, white, or on a light ground
+ * white, blue, magenta, red, black.
  *
  * A ramp through hue rather than through brightness alone. On a 56-pixel panel
  * a greyscale spectrogram is a smudge -- the eye reads maybe five levels of
@@ -247,44 +249,26 @@ void drawText (cairo_t *cr, double x, double y, const char *s, double size)
  * differences in level. */
 void colourFor (double db, double &r, double &g, double &b)
 {
+    static const double DARK[5][3] = {
+        { 0.07, 0.08, 0.10 }, { 0.10, 0.10, 0.45 }, { 0.55, 0.10, 0.60 },
+        { 0.95, 0.50, 0.20 }, { 1.00, 0.98, 0.92 } };
+    static const double LIGHT[5][3] = {
+        { 0.97, 0.97, 0.98 }, { 0.62, 0.74, 0.95 }, { 0.70, 0.35, 0.75 },
+        { 0.72, 0.16, 0.10 }, { 0.15, 0.03, 0.03 } };
     double t = (db - FLOOR_DB) / (0.0 - FLOOR_DB);
 
     if (t < 0.0) t = 0.0;
     if (t > 1.0) t = 1.0;
 
     /* Four segments, linear within each. */
-    if (t < 0.25)
-    {
-        const double u = t / 0.25;
+    const int i = t < 0.25 ? 0 : t < 0.5 ? 1 : t < 0.75 ? 2 : 3;
+    const double u = (t - i * 0.25) / 0.25;
+    const double *from = (thvLight ? LIGHT : DARK)[i];
+    const double *to = (thvLight ? LIGHT : DARK)[i + 1];
 
-        r = 0.07 * (1 - u) + 0.10 * u;
-        g = 0.08 * (1 - u) + 0.10 * u;
-        b = 0.10 * (1 - u) + 0.45 * u;
-    }
-    else if (t < 0.5)
-    {
-        const double u = (t - 0.25) / 0.25;
-
-        r = 0.10 * (1 - u) + 0.55 * u;
-        g = 0.10 * (1 - u) + 0.10 * u;
-        b = 0.45 * (1 - u) + 0.60 * u;
-    }
-    else if (t < 0.75)
-    {
-        const double u = (t - 0.5) / 0.25;
-
-        r = 0.55 * (1 - u) + 0.95 * u;
-        g = 0.10 * (1 - u) + 0.50 * u;
-        b = 0.60 * (1 - u) + 0.20 * u;
-    }
-    else
-    {
-        const double u = (t - 0.75) / 0.25;
-
-        r = 0.95 * (1 - u) + 1.00 * u;
-        g = 0.50 * (1 - u) + 0.98 * u;
-        b = 0.20 * (1 - u) + 0.92 * u;
-    }
+    r = from[0] * (1 - u) + to[0] * u;
+    g = from[1] * (1 - u) + to[1] * u;
+    b = from[2] * (1 - u) + to[2] * u;
 }
 
 } /* namespace */
@@ -379,7 +363,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     if (g == NULL || !g->ok())
         return 0;
 
-    cairo_set_source_rgb(cr, 0.07, 0.08, 0.10);
+    thvColor(cr, 0.07, 0.08, 0.10, 0.97, 0.97, 0.98);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
@@ -388,7 +372,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     if (g->filled == 0)
     {
-        cairo_set_source_rgb(cr, 0.55, 0.57, 0.62);
+        thvDim(cr);
         drawText(cr, 4.0, h - 4.0, "--", 8.0);
         return 0;
     }
@@ -462,7 +446,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     if (g->sawNonFinite)
     {
-        cairo_set_source_rgb(cr, 0.95, 0.35, 0.35);
+        thvAlarm(cr);
         drawText(cr, 4.0, 10.0, "NOT FINITE", 8.0);
     }
 

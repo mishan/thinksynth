@@ -32,6 +32,7 @@
 #include "NodeCanvas.h"
 #include "NodeLayout.h"
 #include "PanelModel.h"
+#include "gui-util.h"
 
 /* Palette. Kept flat and low-contrast so the wires stay the loudest thing on
    screen -- in a signal-flow diagram the connections are the content. Not
@@ -39,36 +40,39 @@
    dimmed text 4.5:1 on what it is drawn on -- COL_DIM on a body, a strip
    or a probe, COL_HEAD_DIM on a title bar -- as WCAG asks of an outline
    and of text. */
-#define COL_BG        0.16, 0.17, 0.19
-#define COL_BOX       0.24, 0.25, 0.28
-#define COL_BOX_EDGE  0.46, 0.48, 0.52
-#define COL_HEAD      0.30, 0.32, 0.36
-#define COL_IO_HEAD   0.24, 0.36, 0.44
-#define COL_TEXT      0.88, 0.89, 0.91
-#define COL_DIM       0.68, 0.70, 0.74
-#define COL_HEAD_DIM  0.84, 0.86, 0.89
-#define COL_WIRE      0.55, 0.72, 0.85
-#define COL_FEEDBACK  0.88, 0.55, 0.40
-#define COL_PORT_IN   0.60, 0.75, 0.55
-#define COL_PORT_OUT  0.80, 0.72, 0.50
-#define COL_SELECT    0.95, 0.85, 0.45
-#define COL_GROWN_HEAD 0.18, 0.40, 0.26
-#define COL_ATTACH    0.27, 0.25, 0.33
-#define COL_CUT       0.90, 0.42, 0.38
-#define COL_CTL_HEAD  0.34, 0.30, 0.44
+/* A value for the dark ground and one for a light one. */
+#define LD(dark, light) (gthCanvasLight() ? (light) : (dark))
+
+#define COL_BG           LD(0.16, 0.97), LD(0.17, 0.97), LD(0.19, 0.98)
+#define COL_BOX          LD(0.24, 1.00), LD(0.25, 1.00), LD(0.28, 1.00)
+#define COL_BOX_EDGE     LD(0.46, 0.52), LD(0.48, 0.53), LD(0.52, 0.57)
+#define COL_HEAD         LD(0.30, 0.86), LD(0.32, 0.87), LD(0.36, 0.90)
+#define COL_IO_HEAD      LD(0.24, 0.76), LD(0.36, 0.87), LD(0.44, 0.95)
+#define COL_TEXT         LD(0.88, 0.10), LD(0.89, 0.10), LD(0.91, 0.13)
+#define COL_DIM          LD(0.68, 0.34), LD(0.70, 0.35), LD(0.74, 0.39)
+#define COL_HEAD_DIM     LD(0.84, 0.22), LD(0.86, 0.23), LD(0.89, 0.27)
+#define COL_WIRE         LD(0.55, 0.15), LD(0.72, 0.42), LD(0.85, 0.62)
+#define COL_FEEDBACK     LD(0.88, 0.70), LD(0.55, 0.30), LD(0.40, 0.10)
+#define COL_PORT_IN      LD(0.60, 0.25), LD(0.75, 0.48), LD(0.55, 0.18)
+#define COL_PORT_OUT     LD(0.80, 0.55), LD(0.72, 0.40), LD(0.50, 0.05)
+#define COL_SELECT       LD(0.95, 0.60), LD(0.85, 0.40), LD(0.45, 0.00)
+#define COL_GROWN_HEAD   LD(0.18, 0.64), LD(0.40, 0.89), LD(0.26, 0.70)
+#define COL_ATTACH       LD(0.27, 0.92), LD(0.25, 0.90), LD(0.33, 0.97)
+#define COL_CUT          LD(0.90, 0.75), LD(0.42, 0.15), LD(0.38, 0.12)
+#define COL_CTL_HEAD     LD(0.34, 0.86), LD(0.30, 0.82), LD(0.44, 0.96)
 
 /* An expression's head, distinct from a node's and from a control's. It is
    neither: the box is not in the file as a node, and there is nothing on it
    to turn. */
-#define COL_EXPR_HEAD 0.30, 0.38, 0.32
-#define COL_TRACK     0.16, 0.17, 0.19
-#define COL_FILL      0.62, 0.55, 0.82
-#define COL_HANDLE    0.86, 0.83, 0.94
+#define COL_EXPR_HEAD    LD(0.30, 0.83), LD(0.38, 0.89), LD(0.32, 0.82)
+#define COL_TRACK        LD(0.16, 0.76), LD(0.17, 0.77), LD(0.19, 0.81)
+#define COL_FILL         LD(0.62, 0.45), LD(0.55, 0.36), LD(0.82, 0.70)
+#define COL_HANDLE       LD(0.86, 0.30), LD(0.83, 0.24), LD(0.94, 0.52)
 
 /* A probe panel. Cooler and darker than a control strip (COL_ATTACH), because
    the two sit in the same stack on the same node and the eye needs to tell a
    thing you watch from a thing you turn without reading either. */
-#define COL_PROBE     0.20, 0.26, 0.30
+#define COL_PROBE        LD(0.20, 0.87), LD(0.26, 0.93), LD(0.30, 0.96)
 
 #define PORT_R  3.5
 

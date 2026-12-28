@@ -60,6 +60,7 @@
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
 #include "thMath.h"
+#include "thcdraw.h"
 
 enum { P_FROM, P_TO, P_TIME, P_STEPS, P_CURVE, P_MODE, P_RETRIGGER,
        P_COUNT };
@@ -449,12 +450,12 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         const Component &c = st->comps[i];
         const double y = pad + lane * (i + 0.5);
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
+        thcInk(cr, 0.45, 0.68);
         cairo_move_to(cr, pad, y + 3);
         cairo_show_text(cr, c.name.c_str());
 
         /* The track. */
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.18);
+        thcInk(cr, 0.18);
         cairo_move_to(cr, x0, y);
         cairo_line_to(cr, x1, y);
         cairo_stroke(cr);
@@ -462,17 +463,17 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         /* Travelled so far, so the lane fills as the sweep proceeds. */
         const double x = x0 + (x1 - x0) * k;
 
-        cairo_set_source_rgba(cr, 0.45, 0.75, 1.0, 0.75);
+        thcColor(cr, 0.45, 0.75, 1.0, 0.75, 0.05, 0.38, 0.66);
         cairo_move_to(cr, x0, y);
         cairo_line_to(cr, x, y);
         cairo_stroke(cr);
 
         /* Where the value is now, and -- faintly -- where it is headed. */
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.20);
+        thcInk(cr, 0.20, 0.4);
         cairo_arc(cr, x1, y, 2.0, 0, 2 * M_PI);
         cairo_fill(cr);
 
-        cairo_set_source_rgba(cr, 0.6, 0.85, 1.0, 0.95);
+        thcColor(cr, 0.6, 0.85, 1.0, 0.95, 0.03, 0.28, 0.52);
         cairo_arc(cr, x, y, 3.0, 0, 2 * M_PI);
         cairo_fill(cr);
     }

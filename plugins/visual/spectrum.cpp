@@ -33,6 +33,7 @@
 #include <new>
 
 #include "thVisual.h"
+#include "thvdraw.h"
 #include "thFFT.h"
 
 namespace {
@@ -232,7 +233,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     if (s == NULL || !s->ok())
         return 0;
 
-    cairo_set_source_rgb(cr, 0.11, 0.12, 0.14);
+    thvGround(cr);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
@@ -289,7 +290,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     /* Octave rules, so the axis is readable without labels on a 128-pixel
        panel. Every octave from 100Hz: 100, 200, 400, 800... */
-    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.07);
+    thvColor(cr, 1.0, 1.0, 1.0, 0.10, 0.10, 0.13, 0.07, 0.10);
     cairo_set_line_width(cr, 1.0);
 
     for (double f = 100.0; f < nyquist; f *= 2.0)
@@ -304,7 +305,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     if (s->seen == 0)
     {
-        cairo_set_source_rgb(cr, 0.55, 0.57, 0.62);
+        thvDim(cr);
         drawText(cr, 4.0, h - 4.0, "--", 8.0);
         return 0;
     }
@@ -355,16 +356,16 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     cairo_line_to(cr, w, h);
     cairo_close_path(cr);
 
-    cairo_set_source_rgba(cr, 0.45, 0.65, 0.85, 0.55);
+    thvColor(cr, 0.45, 0.65, 0.85, 0.05, 0.38, 0.66, 0.55, 0.45);
     cairo_fill_preserve(cr);
 
-    cairo_set_source_rgb(cr, 0.60, 0.80, 0.95);
+    thvColor(cr, 0.60, 0.80, 0.95, 0.03, 0.28, 0.52);
     cairo_set_line_width(cr, 1.0);
     cairo_stroke(cr);
 
     if (s->sawNonFinite)
     {
-        cairo_set_source_rgb(cr, 0.95, 0.35, 0.35);
+        thvAlarm(cr);
         drawText(cr, 4.0, 10.0, "NOT FINITE", 8.0);
     }
 

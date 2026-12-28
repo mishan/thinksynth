@@ -58,13 +58,14 @@ is commented for exactly this purpose.
 
 ### The ABI
 
-Declared in `src/thVisual.h`. Six entry points, `extern "C"`:
+Declared in `src/thVisual.h`. The entry points, `extern "C"`:
 
 ```c
 int   visual_init    (thVisual *v);
 void *visual_open    (thVisual *v, unsigned int samplerate);
 int   visual_feed    (void *inst, const float *samples, unsigned int n);
 int   visual_draw    (void *inst, cairo_t *cr, int w, int h);
+void  visual_light   (int light);              /* optional */
 void  visual_close   (void *inst);
 void  visual_cleanup (thVisual *v);      /* optional */
 ```
@@ -79,6 +80,9 @@ row in a menu is worse than an absent one. It may call `setPreferredSize()`.
 box at the origin. Both return 0 on success — the host reports the first
 non-zero from each to stderr and then leaves you alone, so a module that refuses
 every frame does not flood the log.
+
+`visual_light` is called before each draw: nonzero when the host's ground is a
+light one. `plugins/visual/thvdraw.h` has it, with the colors the modules share.
 
 ### Building it
 
