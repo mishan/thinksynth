@@ -19,7 +19,7 @@
  *
  * No module, no page: share.js's round trip over every shipped piece and
  * over random text, and what it refuses. What the page does with a link is
- * pagetest.mjs.
+ * linkpagetest.mjs.
  *
  * Exit status is the number of failures.
  */

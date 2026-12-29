@@ -165,7 +165,9 @@ which the page then loads as an HTML error page and fails to parse.
 - `wasm/web/browsertest.mjs` runs both of those through the worklet in
   Chromium and Firefox.
 - `wasm/web/pagetest.mjs` drives the solo page's own keys and knobs in
-  Chromium.
+  Chromium, `linkpagetest.mjs` its Share and the links it makes, and
+  `picturetest.mjs` its video picture. `npm run pagetest` in `wasm/web` runs
+  the three at once, through `suites.mjs`.
 - `wasm/web/pwatest.mjs` installs the page, plays it offline and updates it.
 - `wasm/web/bench.mjs` reports what one 128-frame quantum costs with a piece
   running and a chord held down.
