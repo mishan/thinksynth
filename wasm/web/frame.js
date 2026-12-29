@@ -27,8 +27,12 @@
  * is told exactly when an element comes into or leaves view, so that its
  * work can stop while nobody sees it.
  *
- * On a window too narrow for it the elements go back where the document
- * had them, and are then in view as far as the scroll says.
+ * Where `fold' matches, the same table takes a small screen's shape: the
+ * columns share one sheet over a row of buttons, the bottom strip is one of
+ * them, and everything starts shut.
+ *
+ * Where the frame is not wanted the elements stay where the document has
+ * them, and are in view as far as the scroll says.
  */
 
 const OFF = 'data-pane-off';
@@ -41,6 +45,15 @@ const STEP_PX = 16;
 /* How far outside the window an element in the document still counts as
    on the screen. */
 const NEAR_PX = 100;
+
+/* A folded sheet at its least, and the stage's least share of the window,
+   upright and `short', where the sheet and the keys shut each other. */
+const SHEET_PX = 90;
+const SHARE = 0.25;
+const SHORT_SHARE = 0.4;
+/* What upright keeps for the view, and for each open strip over it. */
+const VIEW_PX = 90;
+const STRIP_PX = 110;
 
 /* Where Escape is the box's own. */
 const TYPING = 'input:not([type="checkbox"], [type="radio"], ' +
@@ -57,19 +70,25 @@ const make = (tag, className) =>
 export function createFrame ({ root, catalog, areas, strips = [],
                                drawers = [], modes, mode, store,
                                onShow = () => {}, onView = () => {},
-                               onTiled = () => {}, on = false,
-                               media = '(min-width: 58rem)', menu = null,
+                               onShape = () => {}, on = false,
+                               fold = null, folded: forced = false,
+                               short = '(max-height: 30em)', menu = null,
+                               foldMenu = null, foldOpener = null,
                                param = 'panes' })
 {
     const items = new Map();
     const shown = new Map();
     const inView = new Map();
-    const screen = matchMedia(media);
+    const narrow = fold === null ? null : matchMedia(fold);
+    const low = matchMedia(short);
     const asked = new URLSearchParams(location.search).get(param);
     const wanted = asked === null ? on : asked !== '0';
 
     let where = mode;
-    let tiled = false;
+    const tiled = wanted;       /* or the document, as it was written */
+    let folded = false;
+    let sheet = null;           /* the folded area that is up */
+    let keys = false;           /* and whether the bottom strip is */
     let head = null;            /* the view chosen */
     let guest = null;           /* on the stage in its place */
     let raised = null;          /* put under either for somebody to read */
@@ -93,8 +112,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         const item = {
             id, el, summary,
             title: el.dataset.paneTitle ?? summary?.textContent.trim() ?? id,
-            slot: document.createElement('template'),
-            host: null, wasOpen: true,
+            host: null,
         };
 
         summary && el.addEventListener('toggle', () => settle());
@@ -122,6 +140,10 @@ export function createFrame ({ root, catalog, areas, strips = [],
         {
             /* No storage, or not JSON: the defaults. */
         }
+
+        if (Number.isFinite(was?.sizes?.sheet) && was.sizes.sheet >= SHEET_PX &&
+            was.sizes.sheet < 10000)
+            kept.sizes.sheet = was.sizes.sheet;
 
         for (const { id, min } of areas)
         {
@@ -216,35 +238,17 @@ export function createFrame ({ root, catalog, areas, strips = [],
         p.host.id = `pane-${p.id}`;
         p.host.tabIndex = -1;
         p.host.setAttribute('aria-label', p.title);
-        p.el.replaceWith(p.slot);
         body.append(p.el);
         p.host.append(body);
 
-        /* The fold is the frame's to open while it has the element. */
+        /* The fold is the frame's to open. */
         if (p.summary !== null)
         {
-            p.wasOpen = p.el.open;
             p.el.open = true;
             p.summary.hidden = true;
         }
 
         return p.host;
-    };
-
-    const restore = (p) =>
-    {
-        if (p.host === null)
-            return;
-
-        if (p.summary !== null)
-        {
-            p.el.open = p.wasOpen;
-            p.summary.hidden = false;
-        }
-
-        p.slot.replaceWith(p.el);
-        p.host.remove();
-        p.host = null;
     };
 
     /* ---- the areas ---- */
@@ -298,8 +302,42 @@ export function createFrame ({ root, catalog, areas, strips = [],
         boxes.set(a.id, el);
         seps.set(a.id, sep);
         box.append(el, sep);
-        drag(a, sep);
+        drag(sep, {
+            id: a.id, flat, sign: a.side === 'left' ? 1 : -1,
+            size: () => sizeOf(a).px,
+            resize: (px) => resize(a.id, a.min, sizeOf(a).most, px),
+        });
     }
+
+    /* Folded: the sheet's handle, and a button for each area. */
+    const handle = make('div', 'framesep framesep-sheet');
+    const buttons = make('div', 'framefolds');
+    let sheetSize = { px: 0, most: 0 };
+
+    handle.id = 'framesep-sheet';
+    handle.tabIndex = 0;
+    handle.setAttribute('role', 'separator');
+    handle.setAttribute('aria-label', 'Sheet height');
+    handle.setAttribute('aria-orientation', 'horizontal');
+    drag(handle, {
+        id: 'sheet', flat: true, sign: -1, size: () => sheetSize.px,
+        resize: (px) => resize('sheet', SHEET_PX, sheetSize.most, px),
+    });
+
+    for (const a of areas)
+    {
+        const b = make('button', 'framefold');
+
+        b.type = 'button';
+        b.id = `framefold-${a.id}`;
+        b.textContent = a.name;
+        b.setAttribute('aria-controls', `frame-${a.id}`);
+        b.addEventListener('click',
+                           () => unfoldArea(a, b.ariaExpanded !== 'true'));
+        buttons.append(b);
+    }
+
+    box.append(handle, buttons);
 
     for (const d of drawers)
     {
@@ -329,8 +367,11 @@ export function createFrame ({ root, catalog, areas, strips = [],
         d.opener?.setAttribute('aria-expanded', 'false');
     }
 
-    const areaOf = (id) => areas.find(
-        (a) => a.holds.includes(id) && !modes[where]?.without?.includes(a.id));
+    /* Folded, a mode goes without nothing: the sheet costs it no room. */
+    const areaOf = (id) => areas.find((a) => a.holds.includes(id) &&
+        (folded || !modes[where]?.without?.includes(a.id)));
+    const empty = (a) => a.holds.every(
+        (id) => !playable(id) || areaOf(id) !== a);
     const stripOf = (id) => strips.find((t) => t.holds.includes(id));
     const drawerOf = (id) => drawers.find((d) => d.holds.includes(id));
     const onStage = (id) => areaOf(id) === undefined &&
@@ -360,8 +401,46 @@ export function createFrame ({ root, catalog, areas, strips = [],
         return { px: Math.min(most, saved.sizes[a.id] ?? a.size), most };
     };
 
+    /* Folded, the keys and then the sheet take what the stage's share
+       leaves. */
+    const measureFolded = () =>
+    {
+        const keyed = areas.find((a) => a.side === 'bottom');
+        const up = sheet !== null && !boxes.get(sheet).hidden;
+        /* Upright, the stage also has room for what is in it: a strip that
+           is open, and some of the view over it. */
+        const needs = low.matches ? 0 : bar.offsetHeight + VIEW_PX +
+            STRIP_PX * strips.filter((t) => saved.open.has(t.id) &&
+                                            t.holds.some(playable)).length;
+        /* What lies between the stage, the handle, the sheet, the keys
+           and the buttons. */
+        const gaps = (parseFloat(getComputedStyle(box).rowGap) || 0) *
+                     (1 + (up ? 2 : 0) + (keys ? 1 : 0));
+        const room = box.clientHeight - gaps - buttons.offsetHeight -
+            Math.max(needs, Math.ceil(innerHeight *
+                (low.matches ? SHORT_SHARE : SHARE)));
+        const under = up ? handle.offsetHeight + SHEET_PX : 0;
+        const strip = keys && keyed !== undefined
+            ? Math.max(0, Math.min(keyed.size, room - under))
+            : 0;
+        const most = Math.max(SHEET_PX,
+                              room - strip - handle.offsetHeight);
+        const px = Math.min(most, saved.sizes.sheet ??
+                                  Math.round(innerHeight * 0.4));
+
+        sheetSize = { px: up ? px : 0, most };
+        box.style.setProperty('--frame-keys', `${strip}px`);
+        box.style.setProperty('--frame-sheet', `${sheetSize.px}px`);
+        handle.setAttribute('aria-valuemin', String(SHEET_PX));
+        handle.setAttribute('aria-valuemax', String(most));
+        handle.setAttribute('aria-valuenow', String(px));
+    };
+
     const measure = () =>
     {
+        if (folded)
+            return measureFolded();
+
         for (const a of areas)
         {
             const sep = seps.get(a.id);
@@ -375,19 +454,18 @@ export function createFrame ({ root, catalog, areas, strips = [],
         }
     };
 
-    function resize (a, px)
+    function resize (id, min, most, px)
     {
-        saved.sizes[a.id] = Math.round(
-            Math.max(a.min, Math.min(sizeOf(a).most, px)));
+        saved.sizes[id] = Math.round(Math.max(min, Math.min(most, px)));
         keep();
         measure();
     }
 
-    function drag (a, sep)
+    /* A separator's pointer and keys. `sign' is the way that makes what it
+       sizes bigger. */
+    function drag (sep, { id, flat, sign, size, resize })
     {
-        /* Toward the stage is bigger. */
-        const sign = a.side === 'left' ? 1 : -1;
-        const along = (e) => (a.side === 'bottom' ? e.clientY : e.clientX);
+        const along = (e) => (flat ? e.clientY : e.clientX);
         let from = null;
 
         sep.addEventListener('pointerdown', (e) =>
@@ -397,31 +475,30 @@ export function createFrame ({ root, catalog, areas, strips = [],
 
             e.preventDefault();
             sep.setPointerCapture(e.pointerId);
-            from = { at: along(e), px: sizeOf(a).px };
+            from = { at: along(e), px: size() };
         });
         sep.addEventListener('pointermove', (e) =>
         {
             if (from !== null)
-                resize(a, from.px + sign * (along(e) - from.at));
+                resize(from.px + sign * (along(e) - from.at));
         });
         sep.addEventListener('lostpointercapture', () => { from = null; });
         sep.addEventListener('dblclick', () =>
         {
-            delete saved.sizes[a.id];
+            delete saved.sizes[id];
             keep();
             measure();
         });
         sep.addEventListener('keydown', (e) =>
         {
-            const keys = a.side === 'bottom' ? ['ArrowUp', 'ArrowDown']
-                                             : ['ArrowLeft', 'ArrowRight'];
-            const way = keys.indexOf(e.key);
+            const way = (flat ? ['ArrowUp', 'ArrowDown']
+                              : ['ArrowLeft', 'ArrowRight']).indexOf(e.key);
 
             if (way < 0)
                 return;
 
             e.preventDefault();
-            resize(a, sizeOf(a).px + sign * (way === 1 ? STEP_PX : -STEP_PX));
+            resize(size() + sign * (way === 1 ? STEP_PX : -STEP_PX));
         });
     }
 
@@ -496,6 +573,18 @@ export function createFrame ({ root, catalog, areas, strips = [],
         backTo.hidden = !away && !up.includes(raised);
         backTo.textContent = `Back to ${modes[where]?.name}`;
         bar.hidden = choices.hidden && backTo.hidden;
+
+        /* Where they scroll, the one chosen stays in sight. */
+        const on = choices.querySelector(':checked')?.parentElement;
+
+        if (on && choices.scrollWidth > choices.clientWidth)
+        {
+            const at = on.getBoundingClientRect();
+            const of = choices.getBoundingClientRect();
+
+            choices.scrollLeft += Math.min(0, at.left - of.left) +
+                                  Math.max(0, at.right - of.right);
+        }
     }
 
     function render ()
@@ -531,16 +620,30 @@ export function createFrame ({ root, catalog, areas, strips = [],
                 before.after(host);
         }
 
+        box.classList.toggle('folded', folded);
+
+        if (low.matches && keys && sheet !== null)
+            sheet = null;
+
         for (const a of areas)
         {
-            const gone = saved.hidden.has(a.id) || a.holds.every(
-                (id) => !playable(id) || areaOf(id) !== a);
+            const flat = a.side === 'bottom';
+            const wantedUp = folded ? (flat ? keys : sheet === a.id)
+                                    : !saved.hidden.has(a.id);
+            const gone = !wantedUp || empty(a);
+            const button = buttons.querySelector(`#framefold-${a.id}`);
 
-            boxes.get(a.id).hidden = seps.get(a.id).hidden = gone;
+            boxes.get(a.id).hidden = gone;
+            seps.get(a.id).hidden = folded || gone;
+            button.hidden = empty(a);
+            button.setAttribute('aria-expanded', String(!gone));
 
             if (!gone)
                 a.holds.filter(playable).forEach((id) => onScreen.add(id));
         }
+
+        buttons.hidden = !folded;
+        handle.hidden = !folded || sheet === null || boxes.get(sheet).hidden;
 
         for (const t of strips)
         {
@@ -548,7 +651,8 @@ export function createFrame ({ root, catalog, areas, strips = [],
             const toggle = row.querySelector(':scope > button');
             const is = saved.open.has(t.id);
 
-            row.hidden = !t.holds.some(playable);
+            /* Folded, a strip not asked for is only in the menu. */
+            row.hidden = !t.holds.some(playable) || (folded && !is);
             toggle.setAttribute('aria-expanded', String(is));
             toggle.setAttribute('aria-controls', `pane-${t.holds[0]}`);
 
@@ -590,14 +694,25 @@ export function createFrame ({ root, catalog, areas, strips = [],
 
     /* ---- the menu: what to show, then the mode's guests ---- */
 
+    const menus = [menu, foldMenu].filter((m) => m !== null);
+    const unlist = (m) =>
+    {
+        m.querySelector(':scope > .framechecks')?.remove();
+        m.querySelector(':scope > .panedrawer')?.remove();
+    };
+
     function list ()
     {
-        if (menu === null)
+        const into = folded ? foldMenu : menu;
+
+        menus.filter((m) => m !== into).forEach(unlist);
+
+        if (into === null)
             return;
 
         const checks = make('div', 'framechecks');
         const rest = make('div', 'panedrawer');
-        const was = menu.contains(document.activeElement)
+        const was = into.contains(document.activeElement)
             ? document.activeElement.id : null;
         const add = (id, name, checked, disabled, set) =>
         {
@@ -613,21 +728,22 @@ export function createFrame ({ root, catalog, areas, strips = [],
             checks.append(label);
         };
 
-        for (const a of areas)
-            add(a.id, a.name, !saved.hidden.has(a.id),
-                a.holds.every((id) => !playable(id) || areaOf(id) !== a),
-                (on) =>
-                {
-                    saved.hidden[on ? 'delete' : 'add'](a.id);
-                    keep();
-                    render();
-                });
+        /* Folded, the areas have their buttons. */
+        for (const a of folded ? [] : areas)
+            add(a.id, a.name, !saved.hidden.has(a.id), empty(a), (on) =>
+            {
+                saved.hidden[on ? 'delete' : 'add'](a.id);
+                keep();
+                render();
+            });
 
         for (const t of strips)
             add(t.id, t.name, saved.open.has(t.id), !t.holds.some(playable),
                 (on) => unfold(t.id, on));
 
-        for (const id of guests())
+        /* And a drawer, whose opener may be in an area that is shut. */
+        for (const id of [...guests(), ...(folded ? drawers.map(
+            (d) => d.holds[0]).filter(playable) : [])])
         {
             const b = make('button', 'paneclosed');
 
@@ -639,15 +755,32 @@ export function createFrame ({ root, catalog, areas, strips = [],
         }
 
         rest.hidden = rest.childElementCount === 0;
-        menu.querySelector(':scope > .framechecks')?.remove();
-        menu.querySelector(':scope > .panedrawer')?.remove();
-        menu.prepend(checks, rest);
+        unlist(into);
+        into.prepend(checks, rest);
 
         if (was)
             document.getElementById(was)?.focus();
     }
 
     /* ---- the verbs ---- */
+
+    function unfoldArea (a, on)
+    {
+        if (a.side === 'bottom')
+            keys = on;
+        else
+            sheet = on ? a.id : null;
+
+        if (on && low.matches)
+        {
+            if (a.side === 'bottom')
+                sheet = null;
+            else
+                keys = false;
+        }
+
+        render();
+    }
 
     function unfold (id, on)
     {
@@ -677,7 +810,9 @@ export function createFrame ({ root, catalog, areas, strips = [],
         const t = stripOf(id);
         const d = drawerOf(id);
 
-        if (a)
+        if (a && folded)
+            unfoldArea(a, true);
+        else if (a)
         {
             saved.hidden.delete(a.id);
             keep();
@@ -704,8 +839,12 @@ export function createFrame ({ root, catalog, areas, strips = [],
                 const at = document.activeElement;
 
                 /* The menu shuts behind a pick, and the body is no place. */
-                opener = at === document.body || menu?.contains(at)
-                    ? menu?.closest('details')?.querySelector('summary') : at;
+                opener = at === document.body ||
+                    menus.some((m) => m.contains(at))
+                    ? (folded ? foldOpener
+                              : menu?.closest('details')
+                                    ?.querySelector('summary'))
+                    : at;
             }
 
             guest = id;
@@ -731,17 +870,29 @@ export function createFrame ({ root, catalog, areas, strips = [],
             items.get(stack()[0])?.host.focus();
     }
 
-    /* Last to hear it, so that whatever wanted the key has had it. */
+    /* Last to hear it, so that whatever wanted the key has had it. The
+       sheet goes first, then what is on the stage. */
     document.addEventListener('keydown', (e) =>
     {
+        const up = folded && sheet !== null && !handle.hidden;
+
         if (!tiled || e.key !== 'Escape' || e.defaultPrevented ||
-            (guest === null && raised === null) ||
-            (e.target !== document.body && !stage.contains(e.target)) ||
+            (!up && guest === null && raised === null) ||
+            (e.target !== document.body && e.target !== foldOpener &&
+             !root.contains(e.target)) ||
             e.target.closest(TYPING))
             return;
 
         e.preventDefault();
-        back();
+
+        if (!up)
+            return back();
+
+        const button = buttons.querySelector(`#framefold-${sheet}`);
+
+        sheet = null;
+        render();
+        button.focus();
     });
 
     function dismiss (id)
@@ -761,47 +912,39 @@ export function createFrame ({ root, catalog, areas, strips = [],
         return true;
     }
 
-    const apply = () =>
+    /* Wide or folded, as the window is now. */
+    const shape = () =>
     {
-        const want = wanted && screen.matches;
+        const small = tiled && (forced || (narrow?.matches ?? false));
 
-        if (want !== tiled)
-        {
-            tiled = want;
-            document.body.classList.toggle('tiled', tiled);
-            sight.disconnect();
-            inView.clear();
+        if (small === folded)
+            return;
 
-            if (tiled)
-                root.append(box);
-            else
-            {
-                items.forEach(restore);
-                box.remove();
-                menu?.querySelector(':scope > .framechecks')?.remove();
-                menu?.querySelector(':scope > .panedrawer')?.remove();
-                open = guest = raised = front = null;
-                drawers.forEach(
-                    (d) => d.opener?.setAttribute('aria-expanded', 'false'));
-                items.forEach((p) => sight.observe(p.el));
-            }
-        }
-
+        folded = small;
+        sheet = null;
+        keys = false;
+        document.body.classList.toggle('folded', folded);
         render();
 
         if (ready)
-            onTiled(tiled);
+            onShape();
     };
 
-    screen.addEventListener('change', apply);
+    narrow?.addEventListener('change', shape);
+    low.addEventListener('change', () => tiled && render());
     document.addEventListener('visibilitychange', settle);
     new ResizeObserver(() => tiled && measure()).observe(box);
 
-    /* apply() does nothing to a document that stays one. */
-    if (!(wanted && screen.matches))
+    if (tiled)
+    {
+        document.body.classList.add('tiled');
+        root.append(box);
+        shape();
+        render();
+    }
+    else
         items.forEach((p) => sight.observe(p.el));
 
-    apply();
     ready = true;
 
     return {
@@ -826,6 +969,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         refresh: () => render(),
 
         framed: () => tiled,
+        folded: () => folded,
 
         /* The view kept for a mode. */
         viewOf: (name) => saved.views[name],
@@ -835,8 +979,9 @@ export function createFrame ({ root, catalog, areas, strips = [],
             modes: Object.keys(modes),
             views: offered().map((v) => v.id),
             guests: guests(),
-            areas: areas.filter((a) => a.holds.some(
-                (id) => playable(id) && areaOf(id) === a)).map((a) => a.id),
+            areas: areas.filter((a) => !empty(a)).map((a) => a.id),
+            drawers: drawers.filter((d) => d.holds.some(playable))
+                .map((d) => d.id),
             strips: strips.filter((t) => t.holds.some(playable))
                 .map((t) => t.id),
         }),
@@ -855,7 +1000,8 @@ export function createFrame ({ root, catalog, areas, strips = [],
         {
             saved = { sizes: {}, hidden: new Set(), open: new Set(),
                       views: {} };
-            head = guest = raised = open = null;
+            head = guest = raised = open = sheet = null;
+            keys = false;
             keep();
             render();
         },
@@ -874,7 +1020,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         },
 
         layout: () => (!tiled ? null : {
-            mode: where, stage: stack(), drawer: open,
+            mode: where, stage: stack(), drawer: open, folded, sheet, keys,
             sizes: { ...saved.sizes }, hidden: [...saved.hidden],
             open: [...saved.open], views: { ...saved.views },
         }),

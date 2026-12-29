@@ -224,7 +224,92 @@
 .framedrawer > .pane { flex: 0 0 auto; }
 .framedrawerclose { align-self: flex-end; }
 
-.framechecks { display: flex; flex-direction: column; gap: 0.3em; margin-bottom: 0.6em; }
+.framechecks
+{
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+    margin-bottom: 0.6em;
+}
+
+/* ---- folded ----
+ *
+ * One column: the stage, the sheet under its handle, the bottom strip and
+ * the buttons, the sheet and the strip at the heights frame.js gives.
+ */
+.frame.folded
+{
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.frame.folded .framestage { order: 1; flex: 1 1 0; }
+.frame.folded .framesep-sheet { order: 2; }
+.frame.folded :is(.frame-left, .frame-right)
+{
+    order: 3;
+    flex: none;
+    height: var(--frame-sheet);
+}
+.frame.folded .frame-bottom
+{
+    order: 4;
+    flex: none;
+    height: var(--frame-keys);
+}
+.framefolds { order: 5; display: flex; gap: 4px; }
+.framefolds > button
+{
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.framefolds > button[aria-expanded="true"]
+{
+    border-color: var(--dim);
+    font-weight: 600;
+}
+
+.framesep-sheet { height: 20px; cursor: row-resize; }
+.framesep-sheet::after { inset: 8px 40%; border-radius: 2px; }
+
+/* Above the buttons, and the keys where they are up. */
+.frame.folded .framedrawer
+{
+    --under: calc(52px + var(--frame-keys, 0px));
+
+    position: absolute;
+    inset: auto 0 var(--under);
+    max-height: calc(100% - var(--under));
+}
+
+.frame.folded .framedrawerclose { min-height: 44px; }
+
+/* The roll gives way before the view does, and nothing of the stage runs
+   under the sheet. */
+.frame.folded .framestage { overflow: hidden; }
+.frame.folded .framestrip { flex: 0 1 auto; min-height: 0; }
+.frame.folded .framestrip > .pane { flex: 0 1 9rem; min-height: 0; }
+.frame.folded .framebody { min-height: min(5rem, 100%); }
+.frame.folded .framestripname { min-height: 44px; }
+
+/* One row of views, scrolled where they do not fit. */
+.folded .framehead { flex-wrap: nowrap; }
+.folded .frameviews { min-width: 0; overflow-x: auto; }
+.folded .frameviews label
+{
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+.folded .frameback { min-height: 44px; }
 
 .paneoverlay
 {

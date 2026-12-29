@@ -147,8 +147,11 @@ try
         hasTouch: true, deviceScaleFactor: 2 }, '?phone=1');
 
     await pickMode(phone, 'piece');
-    await phone.selectOption('#piece', PIECE);
+    /* In the shut menu, which is where a phone's pickers are. */
+    await phone.selectOption('#piece', PIECE, { force: true });
     await phone.evaluate(() => window.solo.settled());
+    await phone.tap('#menubutton');
+    await phone.tap('#frameshow-roll');
     await play(phone);
     await shoot(phone, 'web-phone.png');
 }

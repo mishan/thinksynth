@@ -40,6 +40,7 @@ const build = path.resolve(process.argv[2] ??
                            path.join(here, '..', '..', 'build-web'));
 const WIDE = { width: 1200, height: 700 };
 const NARROW = { width: 700, height: 700 };
+const SHORT = { width: 700, height: 460 };
 
 /* `a', `b' and `c' are views of one mode, `c' only while the page has it;
    another has `a' alone, with `b' under it. `l' and `r' sit beside the
@@ -56,6 +57,8 @@ body.tiled { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 <link rel="stylesheet" href="frame.css">
 <button id="opener">Drawer</button>
 <div id="menu"></div>
+<button id="burger">Menu</button>
+<div id="foldmenu"></div>
 <div id="root"></div>
 <div id="doc">
   <section id="a" data-pane-title="A">
@@ -76,6 +79,7 @@ body.tiled { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 import { createFrame } from './frame.js';
 
 window.told = [];
+window.shapes = [];
 window.fronts = [];
 window.has = true;
 document.addEventListener('keydown', (e) =>
@@ -107,6 +111,11 @@ window.frame = createFrame({
     },
     mode: 'one', store: 'check:frame', on: true,
     menu: document.getElementById('menu'),
+    fold: '(max-width: 800px)',
+    folded: location.search.includes('phone=1'),
+    foldMenu: document.getElementById('foldmenu'),
+    foldOpener: document.getElementById('burger'),
+    onShape: () => window.shapes.push(window.frame.folded()),
     onShow: (id, on) => window.told.push([id, on]),
     onView: (mode, view) => window.fronts.push(mode + ' ' + view),
 });
@@ -198,10 +207,10 @@ const size = (page, id) => page.$eval(`#frame-${id}`, (e) =>
 
 try
 {
-    for (const [query, viewport] of [['?panes=0', WIDE], ['', NARROW]])
+    for (const viewport of [WIDE, NARROW])
     {
         const context = await browser.newContext();
-        const page = await open(context, query, viewport);
+        const page = await open(context, '?panes=0', viewport);
         const got = await page.evaluate(() =>
         {
             window.frame.present('g');
@@ -216,8 +225,8 @@ try
         });
 
         check(JSON.stringify(got) === '[null,0,"doc",true,false]',
-              `${query || 'a narrow window'} is the document, and the verbs ` +
-              `are quiet there: ${JSON.stringify(got)}`);
+              `?panes=0 is the document at ${viewport.width} wide, and the ` +
+              `verbs are quiet there: ${JSON.stringify(got)}`);
         await context.close();
     }
 
@@ -345,7 +354,7 @@ try
     check(await page.evaluate(() => JSON.stringify(window.frame.offers())) ===
           JSON.stringify({ modes: ['one', 'two'], views: ['a', 'b', 'c'],
                            guests: ['g'], areas: ['lft', 'rgt', 'bot'],
-                           strips: ['str'] }),
+                           drawers: ['dr'], strips: ['str'] }),
           'the frame says what there is to look at');
     await page.reload();
     await page.waitForFunction(() => window.frame !== undefined);
@@ -463,23 +472,110 @@ try
               `a kept ${value} means the defaults: ${got}`);
     }
 
-    /* ---- and back to the document ---- */
+    /* ---- folded ---- */
 
     const shape = () => page.evaluate(() =>
-        [...document.getElementById('doc').querySelectorAll('[id]')]
-            .map((e) => `${e.id}${e.open === undefined ? '' : `:${e.open}`}`)
+        [...document.querySelectorAll('.frame [id]')].map((e) => e.id)
+            .filter((id) => /^(kept|ask|ind|typed|eats)$/.test(id)).sort()
             .join(' '));
+    const folds = () => page.$$eval('.framefold', (all) =>
+        all.filter((b) => b.checkVisibility()).map((b) =>
+            `${b.textContent}:${b.getAttribute('aria-expanded')}`).join(' '));
+    const tall = (id) => page.$eval(`#frame-${id}`,
+        (e) => Math.round(e.getBoundingClientRect().height));
+
+    await page.evaluate(() => { window.shapes.length = 0; });
+    await page.fill('#kept', 'typed');
+
+    const ids = await shape();
 
     await page.setViewportSize(NARROW);
-    await page.waitForFunction(
-        () => !document.body.classList.contains('tiled'));
-    check(await shape() === 'a kept ask b:false c t l r k d ind g typed eats',
-          `a window made narrow is the document again, folded as it was: ${
-              await shape()}`);
+    await page.waitForFunction(() => window.frame.folded());
+    check(await seen(page) === 'a' &&
+          await folds() === 'Left:false Right:false Bottom:false' &&
+          await shape() === ids && await page.inputValue('#kept') === 'typed',
+          'a window made narrow folds: the stage over three shut buttons, ' +
+          `with nothing moved out or lost: ${await seen(page)}; ${
+              await folds()}`);
+    await agrees(page, 'folding');
+
+    await page.click('#framefold-lft');
+    await page.click('#framefold-bot');
+    check(await seen(page) === 'a l k', `a sheet and the bottom strip are ` +
+          `up together: ${await seen(page)}`);
+    await page.click('#framefold-rgt');
+    check(await seen(page) === 'a r k' &&
+          await folds() === 'Left:false Right:true Bottom:true',
+          `one sheet at a time: ${await seen(page)}; ${await folds()}`);
+    await agrees(page, 'opening sheets');
+
+    await page.click('#framefold-bot');
+
+    const was = await tall('rgt');
+
+    await page.focus('#framesep-sheet');
+    await page.keyboard.press('ArrowUp');
+
+    const up = await tall('rgt');
+
+    await page.reload();
+    await page.waitForFunction(() => window.frame !== undefined);
+
+    const shut = await seen(page);
+
+    await page.click('#framefold-rgt');
+    check(up > was && shut === 'a' && await tall('rgt') === up,
+          'the handle sizes the sheet by the keyboard, and a reload keeps ' +
+          `the height, shut: ${was}, ${up}, ${await tall('rgt')}`);
+
+    await page.focus('#framesep-sheet');
+    await page.keyboard.press('Escape');
+    check(await seen(page) === 'a' && await page.evaluate(
+              () => document.activeElement.id) === 'framefold-rgt',
+          `Escape shuts the sheet and gives its button the focus: ${
+              await seen(page)}`);
+
+    check(await page.$$eval('#foldmenu .paneclosed',
+              (all) => all.map((b) => b.textContent).join()) === 'G,D' &&
+          await page.$('#menu .framechecks, #menu .panedrawer') === null &&
+          await page.$('#frameshow-lft') === null &&
+          await page.$('#frameshow-str') !== null,
+          'the other menu lists, with the drawer and no check for an area');
+    await page.click('#panereopen-d');
+    check(await page.isVisible('#frame-dr #d'),
+          'and the drawer opens from there, over the stage');
+    await page.click('#frame-dr .framedrawerclose');
+
+    await page.setViewportSize(SHORT);
+    await page.click('#framefold-lft');
+    await page.click('#framefold-bot');
+
+    const first = await seen(page);
+
+    await page.click('#framefold-lft');
+    check(first === 'a k' && await seen(page) === 'a l',
+          'in a short window the sheet and the strip shut each other: ' +
+          `${first}; ${await seen(page)}`);
+
+    const room = await page.$eval('.framestage',
+        (e) => e.getBoundingClientRect().height);
+
+    check(room >= 0.4 * SHORT.height - 1,
+          `and the stage keeps its share: ${room}`);
+    await agrees(page, 'a short window');
+
     await page.setViewportSize(WIDE);
-    await page.waitForFunction(
-        () => document.body.classList.contains('tiled'));
-    check(await seen(page) === 'a l r k', 'and wide again is the frame');
+    await page.waitForFunction(() => !window.frame.folded());
+    check(await seen(page) === 'a l r k' && await shape() === ids &&
+          await page.$('#foldmenu .panedrawer') === null &&
+          JSON.stringify(await page.evaluate(() => window.shapes))
+              === '[false]',
+          `and wide again is the frame, told of it: ${await seen(page)}`);
+
+    const phone = await open(context, '?phone=1');
+
+    check(await phone.evaluate(() => window.frame.folded()),
+          'a page asked to fold does, however wide');
 
     await context.close();
 

@@ -21,9 +21,7 @@
      the status sits beside the controls rather than over them. It is what a
      Gtk::HeaderBar is on the desktop. -->
 <header class="row" id="chrome">
-  <!-- A phone's menu: what the header and the row of closed panes over
-       the layout would take height for, a tap away (the dialog below).
-       Shown only on a phone (main.js). -->
+  <!-- The folded header's menu (the dialog below). -->
   <button id="menubutton" hidden aria-label="Menu" aria-haspopup="dialog"
           aria-controls="menu">&#9776;</button>
 
@@ -56,7 +54,14 @@
     <label><input type="radio" name="mode" value="grow">Grow</label>
     <label><input type="radio" name="mode" value="piece">Piece</label>
   </fieldset>
-  <label id="modemenu" hidden><span class="say">Mode</span> <select id="mode">
+  <!-- `modefold' is the folded frame's, with Grow among a patch's views. -->
+  <label id="modemenu" hidden><span class="say">Mode</span> <select id="modefold"
+      aria-label="Mode" hidden>
+    <option value="seq">Sequence</option>
+    <option value="band">Band</option>
+    <option value="patch">Patch</option>
+    <option value="piece">Piece</option>
+  </select><select id="mode" aria-label="Mode">
     <option value="seq">Sequence</option>
     <option value="band">Band</option>
     <option value="patch">Patch</option>
@@ -183,10 +188,9 @@
   <div id="piecelist"></div>
 </dialog>
 
-<!-- The phone's menu, from the left. What the tiler has put away is listed
-     in #menupanes (mullion's `drawer'); the source link and the Install
-     and Update buttons are moved in from the header when there is a
-     menu. -->
+<!-- The folded header's menu, from the left. What can be shown is listed in
+     #menupanes (frame.js); what the header has no row for is moved in from
+     it (main.js, shapeChrome). -->
 <dialog id="menu" aria-label="Menu">
   <div class="menuhead">
     <span class="menutitle">thinksynth</span>
@@ -197,10 +201,12 @@
     <h2>File</h2>
   </div>
 
-  <h2>Closed panes</h2>
-  <div id="menupanes">
-    <p class="hint menunone">None: every pane is open.</p>
+  <div id="menuplay">
+    <div id="menutransport"></div>
   </div>
+
+  <h2>View</h2>
+  <div id="menupanes"></div>
   <button id="menureset">Reset layout</button>
 
   <div id="menusite"></div>

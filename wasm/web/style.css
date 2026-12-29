@@ -1996,6 +1996,126 @@ body.tiled .panelrows
     }
 }
 
+/* ---- the folded frame ----
+ *
+ * One row of header, with the rest of it in the menu (main.js,
+ * shapeChrome), and every control there for a thumb.
+ */
+body.folded { padding: 0.25em 0.8em; }
+
+body.folded #chrome
+{
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    margin: 0;
+}
+
+body.folded #chrome :is(h1, #about, #more) { display: none; }
+body.folded #chrome > :is(#menubutton, #retry, #modemenu) { order: -2; }
+body.folded #chrome :is(button, select) { min-height: 44px; }
+body.folded #chrome button { min-width: 44px; }
+body.folded #chrome label > .say,
+body.folded #chrome .word
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+body.folded #undo::before { content: "\21B6" / ""; }
+body.folded #chrome #transport
+{
+    flex: 1 0 auto;
+    flex-wrap: nowrap;
+    gap: 0.4em;
+    min-width: 0;
+}
+body.folded #position
+{
+    flex: 1 0 auto;
+    white-space: nowrap;
+}
+body.folded #document { margin-left: auto; flex-wrap: nowrap; }
+body.folded #chrome #status
+{
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body.folded #chrome #status[data-alert]
+{
+    flex-basis: 100%;
+    white-space: normal;
+}
+
+/* Kept for a screen reader, on a phone, when it has nothing that must be
+   seen: there the line is a row of the little height there is. */
+@media (pointer: coarse)
+{
+    body.folded #chrome #status:not([data-alert])
+    {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+body.folded #menu { overflow: auto; }
+body.folded #menu :is(button, select, input[type="number"]),
+body.folded #menu .framechecks label,
+body.folded #menu input[type="range"] { min-height: 44px; }
+body.folded #menu .framechecks label
+{
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+}
+#menuplay, #menutransport { display: flex; flex-direction: column;
+                            gap: 0.4em; flex: none; }
+#menuplay .group { flex-wrap: wrap; }
+#menuplay label { display: flex; align-items: center; gap: 0.4em; }
+#menu #rewind::before { margin-right: 0.4em; }
+
+body.folded .mix button { min-width: 44px; min-height: 44px; }
+
+/* The keys as large as the strip they are given, at the bottom of it. */
+/* Their whole width, as that is what a key's size comes from. */
+body.folded .frame #pane-keyboard > .panebody { padding: 0; }
+body.folded #keyboard { justify-content: flex-end; }
+body.folded #keyboard .row { margin: 0.1em 0; }
+body.folded #keyboard .hint:not([id$="status"], [id$="state"], [aria-live])
+{
+    display: none;
+}
+body.tiled.folded .panebody .keystrip + #keys
+{
+    min-height: 3rem;
+    margin: 0;
+}
+
+/* A sheet as wide as a tablet has not the room for two columns of a panel
+   that a pane of that width has, with a thumb's sliders in them. */
+@container (min-width: 32em) and (max-width: 56em)
+{
+    body.tiled.folded .frame #params .panelrows
+    {
+        grid-template-columns: max-content minmax(12rem, 1fr);
+    }
+}
+
+.framefolds > button[data-color]
+{
+    border-color: var(--c);
+    color: color-mix(in srgb, var(--c) 55%, var(--fg));
+}
+
 /* The band (bandview.js): a card per player, in its channel's color. */
 #players { display: grid; gap: 0.5rem;
            grid-template-columns:
@@ -2037,6 +2157,8 @@ body.tiled .panelrows
 .player .who { grid-area: who; display: flex; flex-wrap: wrap;
                align-items: baseline; gap: 0 0.5rem; }
 .player .who b { font-size: 1.05rem; }
+/* The corner is the button's that takes the player out. */
+.player .who { padding-right: 1.6rem; }
 .player .role, .player .sound, .player .idea { font-size: 0.8rem; }
 .player .role { color: var(--own-text); text-transform: uppercase;
                 letter-spacing: 0.05em; }

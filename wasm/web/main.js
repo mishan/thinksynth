@@ -93,7 +93,6 @@ import { TapeDiff } from './tapediff.js';
 import { Keyboard, TypingKeys, noteName, showRange } from './keyboard.js';
 import { createKeyFocus } from './keyfocus.js';
 import { createFrame } from './frame.js';
-import { createPanes } from './panes.js';
 import { CHOICE, SLIDER, numberIn, showPanel } from './panel.js';
 import { keepOffline, offerInstall } from './offline.js';
 import * as packs from './packs.js';
@@ -219,99 +218,20 @@ const VIEWS = {
 };
 
 /* A phone: a finger, on a screen that is narrow or held sideways with no
- * height -- the two shapes style.css calls small. The finger as well as
- * the shape, because a desktop window dragged narrow is not a phone: it
- * stays the document, and tiles as a desktop's once it is wide again.
+ * height -- the same two shapes style.css calls small. It folds the frame
+ * whatever its width, as a narrow window does.
+ *
  * `?phone=1' asks for the phone's layout anywhere, for trying it on a
  * desktop.
- *
- * On one of these the page is tiled, but as a phone app rather than a
- * desktop's split: one tabbed area per mode, with the keys in a strip of
- * their own under it where a mode is for playing them. What a phone has
- * no use for -- the piece's picture, the sources, the graph editor's
- * canvas, the browser's numbers -- starts in the drawer, a tab away for
- * whoever wants it, rather than stacked into a page six screens long.
  */
 const PHONE = '(pointer: coarse) and (max-width: 40em), ' +
               '(pointer: coarse) and (max-height: 30em)';
+const FOLDED = `not all and (min-width: 58rem), ${PHONE}`;
 
-/* The keys' strip in pixels rather than as a share: what a piano's shape
-   lets the keys use at a phone's width (keyboard.js, fit) plus the octave
-   row is about 210px, and a share that fits one screen does not fit the
-   next -- 0.4 left 70px empty above the keys at 412x915, and 0.32 took a
-   quarter of them away at 360x780. Made a share of the room there is when
-   the tiler is made, and no more than 0.4. */
-const KEYS_STRIP = 210;
-
-const keysShare = () =>
+/* The fixed frame, wide or folded. */
+function makeFrame (forced)
 {
-    const room = $('panes').getBoundingClientRect();
-    const tall = window.innerHeight - Math.max(0, room.top);
-
-    return Math.min(0.4, KEYS_STRIP / Math.max(tall, KEYS_STRIP));
-};
-
-const phoneLayouts = (keys = keysShare()) => ({
-    patch: { dir: 'col', size: [1 - keys, keys], kids: [
-        { tabs: ['paramview', 'nodeview'] },
-        { tabs: ['keyboard'] }] },
-
-    grow: { dir: 'col', size: [1 - keys, keys], kids: [
-        { tabs: ['growview', 'paramview', 'nodeview'] },
-        { tabs: ['keyboard'] }] },
-
-    /* The tracks are what the sequence is for; the keys are a tab. */
-    seq: { tabs: ['seqview', 'keyboard', 'paramview', 'roll'] },
-
-    /* The players are what the band is for; the keys are a tab. */
-    band: { tabs: ['bandview', 'keyboard', 'roll', 'knobs', 'sessionview',
-                   'channelbox'] },
-
-    /* The roll in front: what the piece is doing is what a phone is
-       for watching; the knobs are a tab away. */
-    piece: { dir: 'col', size: [1 - keys, keys], kids: [
-        { tabs: ['roll', 'knobs', 'seqview', 'sessionview', 'channelbox',
-                 'paramview'] },
-        { tabs: ['keyboard'] }] },
-});
-
-/* And held sideways, where there is no height to split: one tabbed area,
-   the keys in front where a mode is for playing them. */
-const SIDEWAYS = '(max-height: 30em)';
-
-const SIDEWAYS_LAYOUTS = {
-    patch: { tabs: ['keyboard', 'paramview', 'nodeview'] },
-    grow: { tabs: ['growview', 'keyboard', 'paramview', 'nodeview'] },
-    seq: { tabs: ['seqview', 'keyboard', 'paramview', 'roll'] },
-    band: { tabs: ['bandview', 'keyboard', 'roll', 'knobs', 'sessionview'] },
-    piece: { tabs: ['roll', 'keyboard', 'knobs', 'seqview', 'sessionview',
-                    'channelbox', 'paramview'] },
-};
-
-/* The two popovers, which live in the layout's overlay and are moved to
-   the new one when a phone turns over. */
-let popovers = [];
-
-/* The fixed frame on a desktop; the tiler on a phone, upright or held
- * sideways, each with its own layouts under its own store.
- */
-function tile (phone, forced)
-{
-    const sideways = phone && matchMedia(SIDEWAYS).matches;
-    const mine = new Set(modePanes[mode()] ?? []);
-
-    /* The mode's own panes up before the tiler reads the markup, or a
-       leaf of tabs opens on the first pane that was: the keys, ahead of
-       a sequence's tracks on a phone. panesFor keeps it so after. */
-    for (const id of new Set(Object.values(modePanes).flat()))
-        $(id).toggleAttribute('data-pane-off', !mine.has(id));
-
-    $('modes').hidden = phone;
-    $('modemenu').hidden = !phone;
-    $('panesmenu').hidden = phone;
-
-    /* A pane in a background tab, out of the stage or in a mode that is
-       not up is one whose work can stop. */
+    /* An element out of view is one whose work can stop. */
     const onShow = (id, on) =>
     {
         if (id === 'composerview')
@@ -335,69 +255,128 @@ function tile (phone, forced)
             video.show(on);
     };
 
-    if (!phone)
+    panes = createFrame({
+        root: $('panes'), catalog: PANES, areas: AREAS, strips: STRIPS,
+        modes: VIEWS,
+        drawers: [{ id: 'devices', name: 'Devices',
+                    holds: ['devices', 'cameraview'],
+                    opener: $('showdevices') }],
+        mode: frameMode(mode()), on: true, store: 'thinksynth:frame',
+        fold: FOLDED, folded: forced, menu: $('closedpanes'),
+        foldMenu: $('menupanes'), foldOpener: $('menubutton'), onShow,
+        onView: (_, view) =>
+        {
+            if (view === 'growview' && mode() === 'patch')
+                enterGrow();
+        },
+        onShape: () =>
+        {
+            panesFor(mode());
+            showModeTab();
+            shapeChrome();
+            showInstrumentName();
+
+            if (panes.framed() && mode() === 'grow')
+                panes.choose('growview');
+        },
+    });
+    /* A guest in every mode, so of no mode's list (modePanes). */
+    panes.available('packs', true);
+    shapeChrome();
+}
+
+/* What a folded header has no row for, and the menu has. */
+const FOLDED_AWAY = [
+    ['patchmode', 'menuplay'], ['piecemode', 'menuplay'],
+    ['rewind', 'menutransport'], ['tempolabel', 'menutransport'],
+    ['speedlabel', 'menutransport'], ['clock', 'menutransport'],
+    ['livein', 'menuplay'], ['packneed', 'menuplay'], ['redo', 'menuplay'],
+];
+
+/* Where each element moved into the menu came from. */
+const movedFrom = new Map();
+
+function moveTo (id, into)
+{
+    const el = $(id);
+
+    if (into === null)
     {
-        panes = createFrame({
-            root: $('panes'), catalog: PANES, areas: AREAS, strips: STRIPS,
-            modes: VIEWS,
-            drawers: [{ id: 'devices', name: 'Devices',
-                        holds: ['devices', 'cameraview'],
-                        opener: $('showdevices') }],
-            mode: frameMode(mode()), on: true, store: 'thinksynth:frame',
-            menu: $('closedpanes'), onShow,
-            onView: (_, view) =>
-            {
-                if (view === 'growview' && mode() === 'patch')
-                    enterGrow();
-            },
-            onTiled: (framed) =>
-            {
-                panesFor(mode());
-                showModeTab();
-
-                if (framed && mode() === 'grow')
-                    panes.choose('growview');
-            },
-        });
-
-        /* A guest in every mode, so of no mode's list (modePanes). */
-        panes.available('packs', true);
+        movedFrom.get(id)?.replaceWith(el);
+        movedFrom.delete(id);
         return;
     }
 
-    panes = createPanes({
-        root: $('panes'), catalog: PANES,
-        store: sideways ? 'thinksynth:panes:touch-sideways'
-                        : 'thinksynth:panes:touch',
-        layouts: sideways ? SIDEWAYS_LAYOUTS : phoneLayouts(),
+    if (!movedFrom.has(id))
+    {
+        const slot = document.createElement('template');
 
-        /* A way back to the mode's layout that needs no Alt 0, which a
-           phone has no keys to press: it is in the menu (showMenu). */
-        reset: null,
-        drawer: $('menupanes'),
+        el.before(slot);
+        movedFrom.set(id, slot);
+    }
 
-        /* Tabs at their own widths, in a row that scrolls: six of them in
-           a column shrink to a letter each. */
-        strip: 'scroll',
-
-        /* And a divider a finger can take hold of, no strip over the keys
-           alone, and a drawer that is where the rest are rather than what was
-           shut. Only the keys: a pane somebody moves into a leaf of its
-           own keeps its tab, or there is nothing to drag or close it
-           by. */
-        media: forced ? 'all' : PHONE, split: 10, lone: ['keyboard'],
-        closed: 'More:', mode: mode(), on: true, onShow,
-    });
+    $(into).append(el);
 }
 
-/* The layouts the solo page's tiler kept on a desktop, which nothing
-   reads. */
+/* The header for the shape there is: one row and the menu where folded, and
+   on a phone reading the page as a document. */
+function shapeChrome ()
+{
+    const folded = panes.folded();
+    const small = folded || (onPhone && !panes.framed());
+
+    $('modes').hidden = small;
+    $('modemenu').hidden = !small;
+    $('mode').hidden = folded;
+    $('modefold').hidden = !folded;
+    $('panesmenu').hidden = small;
+    $('menubutton').hidden = !small;
+
+    moveTo('files', small ? 'menufiles' : null);
+    moveTo('site', small ? 'menusite' : null);
+
+    for (const [id, into] of FOLDED_AWAY)
+        moveTo(id, folded ? into : null);
+
+    if (!small && $('menu').open)
+        $('menu').close();
+}
+
+/* The instrument the panel shows, on the folded button that opens it. */
+function showInstrumentName ()
+{
+    const button = $('framefold-side');
+
+    if (button === null)
+        return;
+
+    const channel = synth === null ? -1 : controlChannel();
+    const here = placed.get(channel);
+    const file = here?.patch || here?.dsp;
+    const inst = piece?.instruments.find((i) => i.channel === channel);
+    /* A sequence's are named for their tracks: what is on one is what
+       the track's menu says. */
+    const own = mode() !== 'seq' ? inst?.name
+        : dspGroups.flatMap((g) => g.entries)
+              .find((e) => e.file === placed.get(channel)?.dsp)?.name;
+    const name = channel < 0 ? undefined
+        : playsPatch() ? $('patch').selectedOptions[0]?.textContent
+        : (mode() === 'seq' ? own : holding[channel] || own) ||
+          file?.split('/').pop().replace(/\.(dsp|patch)$/, '');
+
+    button.textContent = name || 'Instrument';
+    button.setAttribute('aria-label', name ? `Instrument: ${name}`
+                                           : 'Instrument');
+    colorBy(button, channel);
+}
+
+/* The layouts the solo page's tiler kept, which nothing reads. */
 function dropTiledLayouts ()
 {
     try
     {
         for (const key of Object.keys(localStorage))
-            if (/^(thinksynth:)?panes:solo:/.test(key))
+            if (/^(thinksynth:)?panes:(solo|touch)/.test(key))
                 localStorage.removeItem(key);
     }
     catch
@@ -406,7 +385,7 @@ function dropTiledLayouts ()
     }
 }
 
-/* A desktop's View menu and its reset, dropped from the header. */
+/* The wide header's View menu and its reset. */
 function showPanesMenu ()
 {
     const menu = $('panesmenu');
@@ -456,21 +435,15 @@ function showPanesMenu ()
     });
 }
 
-/* A phone's menu, from the ☰ in the header: the panes the tiler has put
- * away, the reset, and the header's file buttons, source link and Install
- * and Update buttons, moved in -- what took rows of the header and a row
- * over the layout, in height a phone does not have. The ☰ carries a dot
- * while Install or Update is on offer, since a new version behind a menu
- * is one nobody takes.
+/* The folded header's menu, from its ☰: what to show, the reset, and what
+ * the header has no row for (shapeChrome). The ☰ carries a dot while
+ * Install or Update is on offer, since a new version behind a menu is one
+ * nobody takes.
  */
 function showMenu ()
 {
     const menu = $('menu');
     const button = $('menubutton');
-
-    button.hidden = false;
-    $('menusite').append($('site'));
-    $('menufiles').append($('files'));
 
     const open = (on) =>
     {
@@ -483,14 +456,20 @@ function showMenu ()
     button.addEventListener('click', () => open(true));
     $('menuclose').addEventListener('click', () => open(false));
 
-    /* A pane brought back, the layout reset, or a file button pressed is
-       somebody done with the menu: it closes, and they see what they did. */
-    for (const id of ['menupanes', 'files'])
+    /* Something brought up, or a button pressed, is somebody done with the
+       menu: it closes, and they see what they did. */
+    for (const id of ['menupanes', 'menuplay', 'files'])
+    {
         $(id).addEventListener('click', (e) =>
         {
-            if (e.target instanceof Element && e.target.closest('button'))
+            if (e.target instanceof Element &&
+                e.target.closest('button, input[type="checkbox"]'))
                 open(false);
         });
+    }
+
+    for (const id of ['patch', 'piece'])
+        $(id).addEventListener('change', () => open(false));
 
     $('menureset').addEventListener('click', () =>
     {
@@ -4810,6 +4789,8 @@ function fillParamChannels ()
 
     for (const id of ['paramchan', 'params', 'keys'])
         colorBy($(id), controlChannel());
+
+    showInstrumentName();
 }
 
 function paramChannel ()
@@ -6253,13 +6234,13 @@ function panesFor (which)
     const mine = new Set(modePanes[which] ?? []);
 
     /* In the frame Grow is one of a patch's views, to be chosen there. */
-    if (which === 'patch' && panes.framed?.())
+    if (which === 'patch' && panes.framed())
         mine.add('growview');
 
     for (const id of new Set(Object.values(modePanes).flat()))
         panes.available(id, mine.has(id));
 
-    panes.mode(panes.framed ? frameMode(which) : which);
+    panes.mode(frameMode(which));
 }
 
 /* The frame's name for a mode: growing is patch mode there. */
@@ -6271,7 +6252,9 @@ function frameMode (which)
 /* The mode's tab, with the frame's four where it is up. */
 function showModeTab ()
 {
-    const framed = panes.framed?.() ?? false;
+    const framed = panes.framed();
+
+    $('modefold').value = frameMode(mode());
 
     $('modes').classList.toggle('framed', framed);
     document.querySelector(
@@ -6296,7 +6279,7 @@ function enterGrow ()
 async function pickMode ()
 {
     /* Patch, left on its Grow view, is gone back into growing. */
-    if (mode() === 'patch' && panes.framed?.() &&
+    if (mode() === 'patch' && panes.framed() &&
         panes.viewOf('patch') === 'growview')
         $('mode').value = 'grow';
 
@@ -6315,7 +6298,8 @@ async function pickMode ()
        panesFor's. */
     $('patchmode').hidden = !playsPatch();
     $('piecemode').hidden = !playsPiece();
-    $('transport').hidden = playsPatch();
+    $('transport').hidden = $('menutransport').hidden = playsPatch();
+    $('redo').hidden = playsPatch();
     $('document').hidden = $('menufiles').hidden = playsPatch();
     $('newsequence').hidden = which !== 'seq';
     showAbout();
@@ -6324,7 +6308,7 @@ async function pickMode ()
     showModeTab();
 
     if (which === 'grow')
-        panes.choose?.('growview');
+        panes.choose('growview');
 
     showLiveIn();
 
@@ -6738,6 +6722,11 @@ async function init ()
         $('devices').scrollIntoView({ block: 'nearest' });
     });
     $('mode').addEventListener('change', pickMode);
+    $('modefold').addEventListener('change', (e) =>
+    {
+        $('mode').value = e.target.value;
+        $('mode').dispatchEvent(new Event('change'));
+    });
     $('modes').addEventListener('change', (e) =>
     {
         $('mode').value = e.target.value;
@@ -6893,32 +6882,13 @@ async function init ()
     /* And the layout, over what is in the document now. */
     dropTiledLayouts();
 
-    /* A phone or not is decided at load; which way up it is, whenever it
-       turns (below). */
+    /* A phone or not is decided at load, for what only a phone does. */
     const forced = new URLSearchParams(location.search).get('phone') === '1';
-    const phone = forced || matchMedia(PHONE).matches;
 
-    onPhone = phone;
-
-    tile(phone, forced);
-
-    /* A wheel has no sideways. */
-    $('panes').addEventListener('wheel', (e) =>
-    {
-        const tabs = e.target.closest('.panetabs');
-
-        if (tabs !== null && e.deltaX === 0 && !e.ctrlKey &&
-            tabs.scrollWidth > tabs.clientWidth)
-        {
-            e.preventDefault();
-            tabs.scrollLeft += e.deltaY;
-        }
-    }, { passive: false });
-
-    if (phone)
-        showMenu();
-    else
-        showPanesMenu();
+    onPhone = forced || matchMedia(PHONE).matches;
+    showMenu();
+    showPanesMenu();
+    makeFrame(forced);
 
     /* And the mode the select is showing, applied to what has just been
        built. The markup cannot be the answer: it is one arrangement and
@@ -6945,23 +6915,11 @@ async function init ()
 
     requestAnimationFrame(pollEachFrame);
 
-    /* The two popovers, out of the panes and over them. Each is placed
+    /* The two popovers, out of the areas and over them. Each is placed
        beside the box on a canvas that asked for it, in page coordinates,
-       and a pane is a box that scrolls -- so a popover left inside one
+       and an area is a box that scrolls -- so a popover left inside one
        would be clipped by it the moment it reached the edge. */
-    popovers = [$('composerparams'), $('nodemenu')];
-    panes.overlay().append(...popovers);
-
-    /* A phone turned over gets the other shape's layout for the mode it
-       is in: the tiler is taken down, which puts every pane back where the
-       document had it, and made again from the other set. Nothing is
-       loaded again; the panes are the same elements. */
-    if (phone)
-        matchMedia(SIDEWAYS).addEventListener('change', (e) =>
-            panes.setLayouts(
-                e.matches ? SIDEWAYS_LAYOUTS : phoneLayouts(),
-                { store: e.matches ? 'thinksynth:panes:touch-sideways'
-                                   : 'thinksynth:panes:touch' }));
+    panes.overlay().append($('composerparams'), $('nodemenu'));
 
     /* A piece from a link, last: it goes over what the page opened on, and
        is what the synth then loads. */
