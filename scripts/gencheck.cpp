@@ -61,6 +61,7 @@
 #include "libthink/thMidiChan.h"
 #include "libthink/thSynthCommand.h"
 #include "thcPlugin.h"
+#include "thcGenDiff.h"
 #include "thcScheduler.h"
 #include "thcGenFile.h"
 #include "thcFreeze.h"
@@ -3472,6 +3473,25 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
         {
             return stage->plugin->capture(stage->state, cellsIdx);
         }
+
+        /* A numeric param set as a knob or a panel sets one. */
+        void set (const char *name, double value)
+        {
+            const int i = stage->plugin->paramIndex(name);
+
+            stage->params.set(i, value);
+            stage->plugin->paramChanged(stage->state, i);
+        }
+
+        /* What the host would write for `name', "-" for nothing. */
+        std::string captured (const char *name)
+        {
+            std::string out;
+
+            return stage->plugin->capture(
+                       stage->state, stage->plugin->paramIndex(name), out)
+                       ? out : "-";
+        }
     };
 
     /* A note played into a board in a mode lights the row that plays it:
@@ -3568,6 +3588,182 @@ checkGrid (const std::map<std::string, thcPlugin *> &plugins,
             stage->plugin->input(stage->state, &ev);
         }
     };
+
+    /* ---- four patterns ---- */
+
+    /* Two rows of four steps over C4 and D4. Pattern 3 is left unwritten. */
+    const char *four =
+        "    stage g gen::grid { notes = \"C4 D4\"; steps = 4; rows = 2;\n"
+        "        period = 1 s; listen = 2; pass = 0;\n"
+        "        cells  = \"..../x...\";\n"
+        "        cells2 = \"x.../....\";\n"
+        "        cells4 = \"xX--/....\"; };\n";
+    const char *const cellsNames[] = { "cells", "cells2", "cells3", "cells4" };
+
+    {
+        Rig rig(synth, plugins);
+
+        if (!rig.build(four))
+        {
+            fail("the four-pattern grid piece did not load");
+            return;
+        }
+
+        /* Each plays its own first step, the unwritten one as `cells'. */
+        std::vector<int> played;
+
+        for (int k = 1; k <= 4; k++)
+        {
+            Heard heard;
+
+            rig.set("pattern", k);
+
+            for (int i = 0; i < 4; i++)
+                rig.tick(i, &heard);
+
+            played.push_back(heard.notes.empty() ? -1 : heard.notes[0]);
+        }
+
+        if (played != std::vector<int>{ 60, 62, 60, 62 })
+            fail("gen::grid's `pattern' did not choose what plays");
+
+        /* A click in the second is written to it and to nothing else. */
+        rig.set("pattern", 2);
+
+        const Gesture g = { rig.stage, 4, 2, 400, 100 };
+
+        g.at(2, 1, THC_IN_PRESS);
+        g.at(2, 1, THC_IN_RELEASE);
+
+        if (rig.captured("cells2") != "x.../..x." ||
+            rig.captured("cells") != "-" || rig.captured("cells3") != "-" ||
+            rig.captured("cells4") != "-")
+            fail("a click in pattern 2 captured cells=" +
+                 rig.captured("cells") + " cells2=" + rig.captured("cells2") +
+                 " cells3=" + rig.captured("cells3") + " cells4=" +
+                 rig.captured("cells4"));
+
+        /* ...and is there after going away and back, clicked and not yet
+           written into the text, through a resize as well. */
+        rig.set("pattern", 1);
+        rig.set("rows", 3);
+        rig.set("pattern", 2);
+
+        if (rig.captured("cells2") != "..../x.../..x.")
+            fail("the clicked pattern 2 came back as " +
+                 rig.captured("cells2"));
+    }
+
+    /* Every gesture, in every pattern, leaves the other three alone. */
+    struct Stroke {
+        const char *name;
+        std::function<void (Rig &, const Gesture &)> make;
+    };
+    const Stroke strokes[] = {
+        { "a painted drag", [] (Rig &, const Gesture &g) {
+              g.at(1, 1, THC_IN_PRESS); g.at(3, 1, THC_IN_DRAG);
+              g.at(3, 1, THC_IN_RELEASE); } },
+        { "an erase", [] (Rig &, const Gesture &g) {
+              g.at(0, 0, THC_IN_PRESS, 3); g.at(0, 1, THC_IN_DRAG, 3);
+              g.at(0, 1, THC_IN_RELEASE, 3); } },
+        { "a tap", [] (Rig &, const Gesture &g) {
+              g.at(0, 0, THC_IN_PRESS); g.at(0, 0, THC_IN_RELEASE);
+              g.at(0, 1, THC_IN_PRESS); g.at(0, 1, THC_IN_RELEASE); } },
+        { "a lengthening drag", [] (Rig &, const Gesture &g) {
+              g.at(2, 0, THC_IN_PRESS); g.at(2, 0, THC_IN_RELEASE);
+              g.at(2, 0, THC_IN_PRESS); g.at(3, 0, THC_IN_DRAG);
+              g.at(3, 0, THC_IN_RELEASE); } },
+        { "a played note", [] (Rig &rig, const Gesture &) {
+              Heard heard; rig.play(3, 62, &heard); } },
+    };
+
+    for (const Stroke &stroke : strokes)
+        for (int k = 0; k < 4; k++)
+        {
+            Rig rig(synth, plugins);
+
+            if (!rig.build(four))
+            {
+                fail("the four-pattern grid piece did not load");
+                return;
+            }
+
+            rig.set("pattern", 3);
+            rig.stage->params.setString("cells3", "x.x./.x..");
+            rig.stage->plugin->paramChanged(
+                rig.stage->state, rig.stage->plugin->paramIndex("cells3"));
+
+            const auto all = [&rig, &cellsNames] ()
+            {
+                std::vector<std::string> out;
+
+                for (int j = 0; j < 4; j++)
+                {
+                    rig.set("pattern", j + 1);
+                    out.push_back(rig.captured(cellsNames[j]));
+                }
+
+                return out;
+            };
+
+            const std::vector<std::string> before = all();
+
+            rig.set("pattern", k + 1);
+            stroke.make(rig, Gesture { rig.stage, 4, 2, 400, 100 });
+
+            const std::vector<std::string> after = all();
+
+            for (int j = 0; j < 4; j++)
+                if ((after[j] != before[j]) != (j == k))
+                    fail(std::string(stroke.name) + " in pattern " +
+                         std::to_string(k + 1) + " left pattern " +
+                         std::to_string(j + 1) + " as " + after[j] +
+                         " from " + before[j]);
+        }
+
+    /* ---- a length changed while playing ---- */
+
+    /* A row a step, so the note says which step played. Beats are seconds
+       times two here, so a half-second step is a beat. */
+    std::string diagonal;
+
+    for (int row = 0; row < 8; row++)
+        diagonal += std::string(row ? "/" : "") +
+                    std::string((size_t)(7 - row), '.') + "x" +
+                    std::string((size_t)row, '.');
+
+    for (const auto &change : { std::make_pair(4, 8), std::make_pair(8, 4) })
+    {
+        Rig rig(synth, plugins);
+
+        if (!rig.build("    stage g gen::grid { notes = \"C4 D4 E4 F4 G4 A4 "
+                       "B4 C5\"; rows = 8; steps = " +
+                       std::to_string(change.first) + "; period = 0.5 s;\n"
+                       "        cells = \"" + diagonal + "\"; };\n"))
+        {
+            fail("the diagonal grid piece did not load");
+            return;
+        }
+
+        Heard heard;
+
+        for (int i = 0; i < 6; i++)
+            rig.tick(i * 0.5, &heard);
+
+        rig.set("steps", change.second);
+        heard.notes.clear();
+        rig.tick(3, &heard);
+
+        /* Beat 6: step 6 of eight, step 2 of four. */
+        const int want = change.second == 8 ? 71 : 64;
+
+        if (heard.notes != std::vector<int>{ want })
+            fail("steps " + std::to_string(change.first) + " to " +
+                 std::to_string(change.second) + " while playing played " +
+                 (heard.notes.empty() ? "nothing"
+                                      : std::to_string(heard.notes[0])) +
+                 ", wanted " + std::to_string(want));
+    }
 
     /* ---- a played note lands in the step it was played in ---- */
 
@@ -14302,6 +14498,147 @@ checkFollow (const std::map<std::string, thcPlugin *> &plugins,
     }
 }
 
+/* A piece of grids as a host plays it: a pattern a section chooses, a
+   seek into it, and an edit that builds a track again under a keyboard. */
+static void
+checkGridPlaying (const std::map<std::string, thcPlugin *> &plugins,
+                  thSynth *synth)
+{
+    const std::string path = thUtil::tempFile("gencheck-grid-");
+    const std::string next = thUtil::tempFile("gencheck-grid-");
+    const auto write = [] (const std::string &to, const std::string &text)
+    {
+        std::ofstream out(to.c_str(), std::ios::trunc);
+
+        out << text;
+    };
+    /* "beat note" for each note from `from' beats on, at 120. */
+    const auto notes = [] (const std::string &tape, double from)
+    {
+        std::istringstream in(tape);
+        std::string out, type;
+
+        for (std::string line; std::getline(in, line); )
+        {
+            std::istringstream f(line);
+            double at;
+            int channel, note;
+
+            if (f >> type >> at >> channel >> note && type == "N" &&
+                at * 2 >= from - 1e-6)
+            {
+                char buf[32];
+
+                snprintf(buf, sizeof(buf), "%g %d; ", at * 2, note);
+                out += buf;
+            }
+        }
+
+        return out;
+    };
+
+    write(path,
+          "tempo 120;\n@pattern = 1;\n@pattern.min = 1;\n"
+          "@pattern.max = 4;\n"
+          "section a 1 bars { @pattern = 1; };\n"
+          "section b 1 bars { @pattern = 2; };\n"
+          "chain c {\n"
+          "    stage g gen::grid { notes = \"C4\"; steps = 2; rows = 1;\n"
+          "        cells = \"x.\"; cells2 = \".x\"; pattern = @pattern;\n"
+          "        period = 1 beats; hold = 0.5 beats; };\n"
+          "    sink { channel = 1; };\n"
+          "};\n");
+
+    {
+        clearChannels(synth);
+
+        thcScheduler sched(synth);
+        thcGenLoader loader(plugins);
+
+        if (!loader.load(path, &sched))
+        {
+            fail("the grid arrangement did not load");
+            return;
+        }
+
+        const std::string tape = render(sched, 4.0, 0.01);
+        const std::string got = notes(tape, 0);
+        const std::string want = "0 60; 2 60; 5 60; 7 60; ";
+
+        if (got.compare(0, want.size(), want) != 0)
+            fail("a section did not choose a grid's pattern from its first "
+                 "step: " + got);
+
+        clearChannels(synth);
+
+        thcScheduler sought(synth);
+        thcGenLoader again(plugins);
+
+        if (!again.load(path, &sought))
+            fail("the grid arrangement did not load again");
+        else
+        {
+            sought.seek(2.5);
+
+            const std::string from = notes(render(sought, 4.0, 0.01), 5);
+
+            if (from.empty() || from != notes(tape, 5).substr(0, from.size()))
+                fail("a seek into a grid's pattern played " + from +
+                     "not " + notes(tape, 5));
+        }
+    }
+
+    /* Edited mid-step: the track is built again, and is on the step and
+       the beat it would have been on had the text always said so. */
+    const std::string before =
+        "tempo 120;\n"
+        "chain c {\n"
+        "    input midi;\n"
+        "    stage g gen::grid { notes = \"C4 D4 E4 F4\"; steps = 4; "
+        "rows = 4;\n"
+        "        cells = \".../.../.../...\"; period = 1 beats; "
+        "hold = 0.5 beats; };\n"
+        "    sink { channel = 1; };\n"
+        "};\n";
+    std::string after = before;
+
+    after.replace(after.find("\".../.../.../...\""),
+                  strlen("\".../.../.../...\""),
+                  "\"...x/..x./.x../x...\"");
+    write(path, before);
+    write(next, after);
+    clearChannels(synth);
+
+    {
+        thcScheduler sched(synth);
+        thcGenLoader loader(plugins);
+        std::vector<std::string> errors;
+
+        if (!loader.load(path, &sched))
+            fail("the keyboard grid did not load");
+        else
+        {
+            render(sched, 2.75, 0.01);
+
+            if (!thcGenDiff::apply(sched, plugins, path, next, {}, errors))
+                fail("the keyboard grid's edit did not apply");
+
+            /* Beat 5.5 now: beat 6 is step 2, the third row up. */
+            const std::string got = notes(render(sched, 3.75, 0.01), 0);
+            const std::string want = "6 64; 7 65; ";
+
+            if (got.compare(0, want.size(), want) != 0)
+                fail("an edit under a keyboard moved a grid off the beat: " +
+                     got);
+        }
+    }
+
+    clearChannels(synth);
+    drainSynth();
+    std::filesystem::remove(path);
+    std::filesystem::remove(next);
+}
+
 /* The live mute and solo (thcScheduler::setMuted, setSoloed), set
  * mid-piece the way the canvas's buttons set them: a solo silences every
  * chain not soloed, a mute wins over a solo on the same chain, clearing
@@ -20257,6 +20594,7 @@ main (int argc, char *argv[])
         checkEdits(plugins, &synth, genFile);
         checkInput(plugins, &synth);
         checkGrid(plugins, &synth);
+        checkGridPlaying(plugins, &synth);
         checkTempoAndRevival(plugins, &synth);
         checkInstruments(plugins, &synth);
         checkChannelLimit(plugins, &synth);

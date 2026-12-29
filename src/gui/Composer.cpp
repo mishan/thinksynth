@@ -666,6 +666,10 @@ Composer::setTrackInstrument (size_t ci, size_t si, const std::string &dsp,
         return false;
     }
 
+    /* The reload plays the file: notes only the grids hold go into it. */
+    if (!reloadPending_)
+        captureGrids(false);
+
     /* Several edits, and all of them or none: what the file said before
        goes back if any is refused, so the work file never holds half a
        change the live piece does not. */
@@ -1452,6 +1456,22 @@ Composer::setInlineGraph (const std::string &instrument,
     return true;
 }
 
+/* `cells' as a grid of `rows' rows reads it, from the top down: the rows
+   it leaves out empty, and any past the last not there. */
+static std::string
+gridRows (std::string cells, int rows, int steps)
+{
+    int have = 1 + (int)std::count(cells.begin(), cells.end(), '/');
+
+    for (; have < rows; have++)
+        cells += "/" + std::string((size_t)steps, '.');
+
+    for (; have > rows; have--)
+        cells.erase(cells.rfind('/'));
+
+    return cells;
+}
+
 /* A kick, a hat, a clap ignores the note it is sent, so a ladder over one
  * is rows that all make the same sound: one row is all it has to say. A
  * graph that is played at pitch gets a ladder back if it was down to one,
@@ -1480,7 +1500,8 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
     if (rowsAt < 0)
         return true;
 
-    const int have = (int)(s->params.get(rowsAt) + 0.5);
+    /* Held in range as the grid holds them (grid.cpp). */
+    const int have = (int)std::clamp(s->params.get(rowsAt) + 0.5, 1.0, 32.0);
     const int want = !readsNote ? 1 : have <= 1 ? 6 : have;
 
     if (want == have)
@@ -1491,19 +1512,42 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
        which kept the empty row above a bass line and dropped the root the
        line was written on. From the bottom instead, as the grid itself
        does for one somebody has drawn on. */
-    const int cellsAt = s->plugin->paramIndex("cells");
-    const std::string cells =
-        cellsAt >= 0 ? s->plugin->capture(s->state, cellsAt) : std::string();
+    std::vector<std::pair<std::string, std::string> > patterns;
+    const int steps = (int)std::clamp(
+        (double)s->params.get(s->plugin->paramIndex("steps")), 1.0, 64.0);
+
+    for (const char *cells : { "cells", "cells2", "cells3", "cells4" })
+    {
+        const int at = s->plugin->paramIndex(cells);
+
+        if (at < 0)
+            continue;
+
+        /* Captured for the one playing and any drawn on; as written for
+           the rest, and one that is neither stays so. */
+        const std::string written = s->params.getString(at);
+        const std::string drawn = s->plugin->capture(s->state, at);
+
+        if (!drawn.empty())
+            patterns.emplace_back(cells, drawn);
+        else if (!written.empty())
+            patterns.emplace_back(cells, gridRows(written, have, steps));
+    }
+
     const std::string name = doc_.chains[ci].name;
 
     if (!editOk(thcGenEdit::setParam(workPath_, name, (int)si, "rows",
                                      std::to_string(want), why), why))
         return false;
 
-    return cells.empty() ||
-           editOk(thcGenEdit::setParam(workPath_, name, (int)si, "cells",
-                                       "\"" + bottomRows(cells, want) + "\"",
-                                       why), why);
+    for (const auto &p : patterns)
+        if (!editOk(thcGenEdit::setParam(workPath_, name, (int)si, p.first,
+                                         "\"" + bottomRows(p.second, want) +
+                                             "\"",
+                                         why), why))
+            return false;
+
+    return true;
 }
 
 /* Whether a knob sets a grid's size, which then shows part of what is

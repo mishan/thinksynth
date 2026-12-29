@@ -1750,6 +1750,215 @@ runMidiIn (const std::string &pluginPath)
     return failures;
 }
 
+/* A grid on its second pattern, chosen by a knob: the pane says, clicks and
+   keeps that one, and an instrument change reshapes every written one. */
+static void
+runSequencerPattern (const std::string &pluginPath)
+{
+    const std::string tmp = stagePiece(
+            "name \"patterns\";\n"
+            "@pattern = 2;\n"
+            "instrument bass { dsp \"ebass.dsp\"; };\n"
+            "chain line {\n"
+            "    stage seq gen::grid { steps = 4; rows = 2; "
+            "cells = \"..../x...\"; cells2 = \"..../.x..\"; "
+            "cells3 = \"..x.\"; pattern = @pattern; };\n"
+            "    sink { instrument = bass; };\n"
+            "};\n");
+
+    if (tmp.empty())
+    {
+        fail("could not make a scratch piece");
+        return;
+    }
+
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    TestComposer *win = new TestComposer(&synth);
+    Gtk::Window *host = new Gtk::Window;
+
+    host->set_default_size(800, 500);
+    host->set_child(win->sequencerView());
+    host->set_visible(true);
+    win->setSequencerShown(true);
+    pump(10);
+
+    SeqView &seq = win->seq_;
+    Gtk::DrawingArea *line = seq.trackArea(0);
+
+    if (line != NULL && line->get_width() > 0 &&
+        seq.trackCells(0) == "..../.x..")
+    {
+        /* The third step of the bottom row. */
+        const double x = line->get_width() * 2.5 / 4;
+        const double y = line->get_height() * 0.75;
+
+        seq.input(0, THC_IN_PRESS, x, y, 1);
+        seq.input(0, THC_IN_RELEASE, x, y, 1);
+        seq.signal_edited().emit(0, 0);
+        pump(2);
+
+        /* And the keys: the cursor starts on the top left. */
+        seq.key(0, GDK_KEY_Return, Gdk::ModifierType(0));
+        pump(2);
+
+        const std::string text = readAll(win->workPath_);
+
+        if (seq.trackCells(0) == "x.../.xx." &&
+            seq.trackSaid(0).find("step 1: note") != std::string::npos &&
+            text.find("cells2 = \"x.../.xx.\"") != std::string::npos &&
+            text.find("cells = \"..../x...\"") != std::string::npos)
+            ok("the sequencer shows, clicks, keys and keeps the pattern "
+               "playing");
+        else
+        {
+            printf("%s\n%s\n", seq.trackCells(0).c_str(), text.c_str());
+            fail("the sequencer shows, clicks, keys and keeps the pattern "
+                 "playing");
+        }
+    }
+    else
+        fail("the sequencer does not show the pattern playing");
+
+    /* A note on the bottom row of the unwritten fourth, there in the grid
+       alone. */
+    const auto turnTo = [win] (float n)
+    {
+        thArg *knob = win->sched_->knob("pattern");
+
+        knob->setValue(n);
+        win->sched_->knobMoved(knob, false);
+        pump(2);
+    };
+
+    turnTo(4);
+    seq.input(0, THC_IN_PRESS, line->get_width() * 0.9,
+              line->get_height() * 0.75, 1);
+    seq.input(0, THC_IN_RELEASE, line->get_width() * 0.9,
+              line->get_height() * 0.75, 1);
+    turnTo(2);
+
+    if (win->setTrackInstrument(0, 0, "rhodes.dsp", true))
+    {
+        pump(6);
+
+        if (readAll(win->workPath_).find("cells4 = \"..../x..x\"") !=
+            std::string::npos)
+            ok("notes not yet written survive a change of instrument");
+        else
+        {
+            printf("%s\n", readAll(win->workPath_).c_str());
+            fail("notes not yet written survive a change of instrument");
+        }
+    }
+    else
+        fail("the pattern track's instrument could not be changed");
+
+    if (win->setTrackInstrument(0, 0, "kick909.dsp", false))
+    {
+        pump(6);
+
+        const std::string text = readAll(win->workPath_);
+
+        /* The third's one line is its top row: its root row is empty. */
+        if (text.find("rows = 1;") != std::string::npos &&
+            text.find("cells = \"x...\"") != std::string::npos &&
+            text.find("cells2 = \".xx.\"") != std::string::npos &&
+            text.find("cells3 = \"....\"") != std::string::npos &&
+            text.find("cells4 = \"x..x\"") != std::string::npos)
+            ok("every pattern written or drawn on keeps its root row, one "
+               "row tall");
+        else
+        {
+            printf("%s\n", text.c_str());
+            fail("every pattern written or drawn on keeps its root row, one "
+                 "row tall");
+        }
+    }
+    else
+        fail("the pattern track's instrument could not be changed");
+
+    host->unset_child();
+    delete host;
+    delete win;
+    pump(2);
+
+    std::error_code ec;
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
+/* A pitched track made a drum: the file's patterns before and after, with
+   sizes the grid holds in range and patterns nobody wrote. */
+static void
+runDrumPatterns (const std::string &pluginPath)
+{
+    const struct { const char *what, *grid, *has, *hasNot; } cases[] = {
+        { "a height of 0 is one row",
+          "rows = 0; steps = 4; cells = \"x...\"; pattern = 2;",
+          "cells = \"x...\"", "cells2" },
+        { "an unwritten pattern playing stays unwritten",
+          "rows = 2; steps = 4; cells = \"x.../.x..\"; pattern = 2;",
+          "cells = \".x..\"", "cells2" },
+        { "a row filled in is no longer than the grid plays",
+          "rows = 2; steps = 100; cells = \"/x\"; cells3 = \"x\";",
+          "cells3 = \"................................"
+          "................................\"", "cells2" },
+    };
+
+    for (const auto &c : cases)
+    {
+        const std::string tmp = stagePiece(
+            std::string("name \"drum\";\n"
+                        "instrument bass { dsp \"ebass.dsp\"; };\n"
+                        "chain line {\n    stage seq gen::grid { ") +
+            c.grid + " };\n    sink { instrument = bass; };\n};\n");
+
+        if (tmp.empty())
+        {
+            fail("could not make a scratch piece");
+            return;
+        }
+
+        thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH,
+                      TH_DEFAULT_SAMPLES);
+        TestComposer *win = new TestComposer(&synth);
+        bool changed = false;
+
+        pump(4);
+
+        try
+        {
+            changed = win->setTrackInstrument(0, 0, "kick909.dsp", false);
+        }
+        catch (const std::exception &e)
+        {
+            printf("%s\n", e.what());
+        }
+
+        pump(4);
+
+        const std::string text = readAll(win->workPath_);
+
+        if (changed && text.find("kick909") != std::string::npos &&
+            text.find(c.has) != std::string::npos &&
+            text.find(c.hasNot) == std::string::npos)
+            ok((std::string("made a drum: ") + c.what).c_str());
+        else
+        {
+            printf("%s\n", text.c_str());
+            fail((std::string("made a drum: ") + c.what).c_str());
+        }
+
+        delete win;
+        pump(2);
+
+        std::error_code ec;
+
+        std::filesystem::remove_all(tmp, ec);
+    }
+}
+
 /* The sequencer pane: one track per `gen::grid', as tall as its grid has
  * rows, and a gesture on one written into the work file when it ends --
  * which is what makes Save keep a pattern drawn there.
@@ -1935,6 +2144,9 @@ runSequencer (const std::string &pluginPath)
 
         std::filesystem::remove_all(tmp, ec);
     }
+
+    runSequencerPattern(pluginPath);
+    runDrumPatterns(pluginPath);
 
     return failures;
 }

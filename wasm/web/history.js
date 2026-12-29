@@ -69,6 +69,13 @@ export class TextHistory
         this.at = now;
     }
 
+    /* The document is `text' now, as part of the last step. */
+    amend (text)
+    {
+        this.text = text;
+        this.future = [];
+    }
+
     get canUndo () { return this.past.length > 0; }
     get canRedo () { return this.future.length > 0; }
     get undoName () { return this.past.at(-1)?.what ?? ''; }

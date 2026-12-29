@@ -752,6 +752,12 @@ the member nearest the first of `notes`, and each cell to the right, each
 into a board lights the row that plays it; a key no row plays draws
 nothing.
 
+`gen::grid` holds four patterns: `cells` and `cells2` to `cells4`, written
+alike, and `pattern`, 1 to 4, for the one that plays and is edited, which
+a knob may set (`pattern = @pattern;`). An unwritten one plays as `cells`.
+A change takes effect on the next step, keeping the step; `steps` changed
+while playing moves to the step the transport's beat gives the new length.
+
 ```
 phrase theme in major19 from C4 "0 2 4 7 . 4 2 -1";
 ```

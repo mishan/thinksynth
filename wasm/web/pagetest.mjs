@@ -8318,5 +8318,704 @@ await suite(async () =>
 
         await pg.context().close();
     }
+
+    /* ---- the sequence's patterns and length ---- */
+    {
+        const context = await browser.newContext(
+            { viewport: { width: 1366, height: 900 } });
+        const pg = await context.newPage();
+
+        pg.on('pageerror', (e) => errors.push(e.message));
+        await pg.goto(url);
+        await started(pg);
+        await pickMode(pg, 'seq');
+        await pg.evaluate(() => window.solo.settled());
+        await pg.waitForFunction(
+            () => window.solo.tracks().filter((t) => t.rows === 6)
+                      .length === 2, null, { timeout: 30000 });
+
+        const is = async (read, want, what) =>
+        {
+            let got;
+
+            for (let i = 0; i < 100; i++)
+            {
+                got = await read();
+
+                if (got === want)
+                    break;
+
+                await new Promise((r) => setTimeout(r, 100));
+            }
+
+            check(got === want, `${what}: ${got}`);
+        };
+        const text = () => pg.evaluate(() => window.solo.genText());
+        const settled = () => pg.evaluate(() => window.solo.settled());
+        /* Every track's `name', in order, `-' where it has none. */
+        const params = async (name) => (await text()).split('\nchain ')
+            .slice(1).map((c) => new RegExp(`\\b${name}\\s*=\\s*"?([^";]*)`)
+                .exec(c)?.[1] ?? '-').join(' ');
+        const knob = async () =>
+            /^@pattern\s*=\s*(\d)/m.exec(await text())?.[1] ?? '-';
+        /* The letters pressed, and after a `+' the ones waiting. */
+        const buttons = () => pg.$$eval('#seqpattern button', (all) =>
+        {
+            const of = (which) => all.filter(which)
+                .map((b) => b.textContent).join('');
+
+            return of((b) => b.getAttribute('aria-pressed') === 'true') +
+                   (all.some((b) => b.matches('.waiting'))
+                       ? `+${of((b) => b.matches('.waiting'))}` : '');
+        });
+        const pick = (letter) => pg.locator('#seqpattern button',
+                                            { hasText: letter }).click();
+        const press = async (letter) =>
+        {
+            await pick(letter);
+            await settled();
+        };
+        const load = async (next) =>
+        {
+            await pg.$eval('#gen', (box, v) => { box.value = v; }, next);
+            await pg.click('#loadpiece');
+            await settled();
+            await pg.waitForFunction(
+                () => window.solo.tracks().length === 5, null,
+                { timeout: 30000 });
+        };
+        /* A click in the middle of a cell, scrolled to where it has to be. */
+        const cell = async (track, row, step) =>
+        {
+            const canvas = pg.locator(
+                `#tracks .track:nth-child(${track + 1}) canvas`);
+            const [rows, steps] = await pg.evaluate((n) =>
+            {
+                const t = window.solo.genText().split('\nchain ')[n + 1];
+
+                return [/\brows\s*=\s*(\d+)/, /\bsteps\s*=\s*(\d+)/]
+                    .map((re) => Number(re.exec(t)[1]));
+            }, track);
+            const box = await canvas.evaluate((c) => ({ w: c.clientWidth,
+                                                        h: c.clientHeight }));
+
+            await canvas.click({ position: {
+                x: (step + 0.5) * box.w / steps,
+                y: (row + 0.5) * box.h / rows } });
+        };
+
+        const first = await text();
+        const cells = await params('cells');
+
+        check(!first.includes('pattern') && await buttons() === 'A',
+              'a new sequence writes no patterns and shows A');
+        check(await pg.getAttribute('#seqpattern', 'role') === 'group' &&
+              await pg.getAttribute('#seqpattern', 'aria-label') === 'Pattern',
+              'the patterns are a named group');
+
+        /* ---- B, stopped ---- */
+
+        await press('B');
+        await is(knob, '2', 'B stopped is chosen at once, and written');
+        await is(buttons, 'B', 'and pressed, not waiting');
+        check(await params('cells2') === cells &&
+              await params('cells') === cells &&
+              await params('pattern') === Array(5).fill('@pattern').join(' ') &&
+              await params('cells3') === '- - - - -',
+              'it starts as a copy of A on every track');
+
+        const opened = await text();
+
+        await pg.click('#undo');
+        await is(text, first, 'one Undo returns to the text as it was');
+        await is(buttons, 'A', 'and to A');
+        await pg.click('#redo');
+        await is(text, opened, 'one Redo brings B back');
+        await is(buttons, 'B', 'and its button');
+
+        await cell(3, 0, 2);
+        await is(async () => (await params('cells2')).split(' ')[3]
+                     .split('/')[0], '..x.............',
+                 'a click on B is in cells2');
+        check(await params('cells') === cells, 'and A is as it was');
+
+        /* The cell just clicked, as the keys say it on B and on A. */
+        const told = async () =>
+        {
+            const track = pg.locator('#tracks .track:nth-child(4) canvas');
+
+            await track.focus();
+            await pg.keyboard.press('Home');
+            await pg.keyboard.press('ArrowRight');
+            await pg.keyboard.press('ArrowRight');
+            return (await pg.textContent('#seqview [role="status"]'))
+                .replace(/^.*step /, '');
+        };
+
+        await is(told, '3: note', 'the keys read the cells of B');
+
+        const differs = await params('cells2');
+
+        await press('A');
+        await is(knob, '1', 'back to A');
+        await is(told, '3: empty', 'and of A');
+
+        const twoPatterns = await text();
+        check(await params('cells') === cells &&
+              await params('cells2') === differs,
+              'both are as they were');
+
+        /* The page's clock slowed, so that what the keys foretell of A is
+           still waited for when B comes. */
+        const enterThenB = async (row) =>
+        {
+            await pg.locator('#tracks .track:nth-child(4) canvas').focus();
+            await pg.keyboard.press('Home');
+            await pg.evaluate(() =>
+            {
+                const from = performance.now();
+
+                performance.now = () => from +
+                    (Performance.prototype.now.call(performance) - from) / 10;
+            });
+            await pg.keyboard.press('ArrowRight');
+            await pg.keyboard.press('ArrowRight');
+            await pg.keyboard.press('Enter');
+            await is(async () => (await params('cells')).split(' ')[3]
+                         .split('/')[0], row, 'Enter on A is in cells');
+            await press('B');
+        };
+
+        await press('B');
+        await cell(3, 0, 2);
+        await is(async () => (await params('cells2')).split(' ')[3]
+                     .split('/')[0][2], 'X', 'B is accented there');
+        await press('A');
+        await is(told, '3: empty', 'and A is empty');
+        await enterThenB('..x.............');
+        await is(told, '3: accent', 'the keys read B right after an edit on A');
+        await pg.evaluate(() => { delete performance.now; });
+
+        const setUp = (more) => first
+            .replace('tempo 112;', 'tempo 112;\n@pattern = 1;\n' +
+                     '@pattern.min = 1;\n@pattern.max = 4;')
+            .replace(/cells {2}= ("[^"]*");/g, more);
+
+        await load(setUp('cells = $1; cells2 = $1; pattern = @pattern;'));
+        await is(told, '3: empty', 'A and B alike');
+        /* Which they are once on the screen: a gesture needs their size. */
+        await is(() => pg.$eval('#tracks .track:nth-child(4) canvas',
+                                (c) => c.style.height), '144px',
+                 'the tracks drawn');
+        await enterThenB('..x.............');
+        await is(told, '3: empty', 'and read apart after an edit on A');
+        await pg.evaluate(() => { delete performance.now; });
+
+        /* ---- a pattern the text names without a knob ---- */
+
+        await load(first.replace(/cells {2}= "([^"]*)";/g, (all, c) =>
+            `${all} cells2 = "${c.replaceAll('.', 'x')}"; pattern = 2;`));
+        await is(buttons, 'B', 'a pattern written as a number is shown');
+
+        const full = await params('cells2');
+
+        await pg.click('#seqclear');
+        await settled();
+        check(!(await params('cells2')).includes('x') &&
+              await params('cells') === cells, 'and is the one Clear empties');
+        await pg.click('#undo');
+        await settled();
+        await press('C');
+        check(await params('cells3') === full && await knob() === '3',
+              'and the one C is a copy of');
+        await load(twoPatterns);
+
+        /* ---- quick choices ---- */
+
+        /* All in one turn, so that each is pressed with another going in. */
+        await pg.$$eval('#seqpattern button', (all) =>
+            [1, 3, 0, 2].forEach((i) => all[i].click()));
+
+        await settled();
+        await is(knob, '3', 'quick choices end on the last');
+        await is(buttons, 'C', 'and show it');
+
+        /* ---- Clear ---- */
+
+        await press('B');
+        await is(knob, '2', 'B again');
+
+        const before = await text();
+        const others = [await params('cells'), await params('cells3')];
+
+        await pg.click('#seqclear');
+        await settled();
+        await is(async () => (await params('cells2')).replace(/[./ ]/g, ''),
+                 '', 'Clear empties the pattern showing on every track');
+        check((await params('cells2')).split(' ')[3] ===
+                  Array(6).fill('.'.repeat(16)).join('/') &&
+              await params('cells') === others[0] &&
+              await params('cells3') === others[1], 'and no other');
+        await pg.click('#undo');
+        await is(text, before, 'one Undo brings it back');
+
+        await load(setUp('cells = $1; cells2 = ""; pattern = @pattern;')
+            .replace('@pattern = 1;', '@pattern = 2;'));
+        await press('C');
+        check(await params('cells3') === cells && await knob() === '3',
+              'C opened from an unwritten B copies what B plays');
+
+        /* ---- heard at a bar line ---- */
+
+        /* A on the even steps and B on the odd, so each note says which. */
+        const STEP_S = 60 / 112 / 4;
+        const BAR_S = 16 * STEP_S;
+        let track = 0;
+        const two = first
+            .replace('tempo 112;', 'tempo 112;\n@pattern = 1;\n' +
+                     '@pattern.min = 1;\n@pattern.max = 4;')
+            .replace(/cells {2}= "([^"]*)";/g, (all, was) =>
+            {
+                const rows = was.split('/').length;
+                const empty = Array(rows - 1).fill('.'.repeat(16));
+                const a = [...empty, 'x.'.repeat(8)].join('/');
+                const b = ['.x'.repeat(8), ...empty].join('/');
+
+                track++;
+                return `cells = "${a}"; cells2 = "${b}"; ` +
+                       'pattern = @pattern;';
+            });
+
+        check(track === 5, 'every track is given two patterns');
+        await load(two);
+        await pg.click('#rewind');
+        await play(pg);
+
+        const now = () => pg.evaluate(() => window.solo.transport().now);
+        /* A moment early in a bar, so the line is well ahead of a press. */
+        const early = () => pg.waitForFunction((bar) =>
+        {
+            const t = window.solo.transport();
+
+            return t !== null && t.now > 1 && t.now % bar > 0.2 &&
+                   t.now % bar < 0.6;
+        }, BAR_S, { polling: 20, timeout: 15000 });
+        const past = (at) => pg.waitForFunction(
+            (t) => window.solo.transport().now > t, at, { timeout: 30000 });
+        /* [step, channel, B] of every note from transport time `from'. */
+        const notes = async (from) => (await pg.evaluate(
+            () => window.solo.notes())).filter((n) => n.at >= from)
+            .map((n) => ({ channel: n.channel,
+                           step: Math.round(n.at / STEP_S),
+                           off: Math.abs(n.at / STEP_S -
+                                         Math.round(n.at / STEP_S)) }));
+        /* Where the tracks went from the parity `was' to the other: one bar
+           line for all of them, none of the new before it and none of the
+           old after. */
+        const switched = async (from, was) =>
+        {
+            const all = await notes(from);
+            const firsts = [0, 1, 2, 3, 4].map((c) => Math.min(...all
+                .filter((n) => n.channel === c && n.step % 2 !== was)
+                .map((n) => n.step)));
+            const line = Math.floor(firsts[0] / 16) * 16;
+
+            return { line, ok: firsts.every((f) => f === line + (1 - was)) &&
+                all.every((n) => n.off < 0.02 &&
+                    (n.step % 2 === was) === (n.step < line)) &&
+                [0, 1, 2, 3, 4].every((c) => all.some(
+                    (n) => n.channel === c && n.step < line)),
+                     firsts: firsts.join() };
+        };
+
+        await early();
+
+        let pressed = await now();
+
+        await pick('B');
+        check(await buttons() === 'A+B' && await knob() === '1' &&
+              await pg.textContent('#seqsaid') === 'Pattern B at the next bar' &&
+              await pg.locator('#seqpattern button', { hasText: 'B' })
+                  .getAttribute('aria-label') === 'B, waiting for the next bar',
+              'playing, a press waits, shown by more than color and said');
+        check((await axeFindings(pg, ['#evolve'])).length === 0,
+              'axe finds nothing wrong with a pattern waiting');
+        await is(buttons, 'B', 'and then is the one playing');
+        await past(pressed + 2 * BAR_S);
+
+        let got = await switched(pressed - BAR_S / 4, 0);
+
+        check(got.ok && got.line * STEP_S > pressed &&
+              got.line * STEP_S < pressed + BAR_S + 0.3,
+              'every track changes at the next bar line, not before: ' +
+              JSON.stringify([got, pressed]));
+        await is(knob, '2', 'and the choice is written');
+
+        /* Another press replaces one that waits. */
+        await early();
+        pressed = await now();
+        await pick('A');
+        await pick('B');
+        await past(pressed + 2 * BAR_S);
+
+        const heard = await notes(pressed);
+
+        check(heard.length > 20 && heard.every((n) => n.step % 2 === 1),
+              `A then B within a bar never plays A: ${heard.filter(
+                  (n) => n.step % 2 === 0).length} of ${heard.length}`);
+        await is(buttons, 'B', 'and B it stays');
+
+        /* ---- a switch waiting while other things are done ---- */
+
+        await early();
+        pressed = await now();
+        await pick('A');
+        await cell(3, 0, 4);
+        /* Written first: the key change is made from the text. */
+        await is(async () => String((await params('cells') + ' ' +
+                     await params('cells2')).split(' ')
+                     .filter((c, i) => i % 5 === 3 &&
+                             c.split('/')[0][4] === 'x').length), '1',
+                 'the click is written');
+        await pg.selectOption('#seqroot', { label: 'D' });
+        await pg.waitForFunction(() => /scale key "D3/.test(
+            window.solo.genText()), null, { timeout: 15000 });
+        await past(pressed + 2 * BAR_S);
+        await is(knob, '1', 'a key change and a click keep the switch');
+        check(/scale key "D3/.test(await text()), 'and the key');
+        await is(async () => String((await params('cells') + ' ' +
+                     await params('cells2')).split(' ')
+                     .filter((c, i) => i % 5 === 3 &&
+                             c.split('/')[0][4] === 'x').length), '1',
+                 'and the click');
+
+        const after = await notes(pressed + BAR_S);
+
+        check(after.length > 20 && after.every((n) => n.off < 0.02 &&
+                  (n.channel === 3 || n.step % 2 === 0)),
+              'after the edit the tracks are still on the step: ' +
+              JSON.stringify(after.filter((n) => n.off >= 0.02 ||
+                  (n.channel !== 3 && n.step % 2)).slice(0, 5)));
+
+        /* The length while it waits. */
+        await early();
+        pressed = await now();
+        await pick('B');
+        await pg.selectOption('#seqlength', '32');
+        await past(pressed + 2 * BAR_S);
+        await is(knob, '2', 'a length change keeps the switch');
+        await is(async () => params('steps'), Array(5).fill('32').join(' '),
+                 'and the length');
+
+        const long = await notes(pressed + BAR_S + STEP_S);
+
+        check(long.length > 20 && long.every((n) => n.off < 0.02 &&
+                  (n.channel === 3 || n.step % 2 === 1)),
+              'the longer pattern plays on the step');
+
+        /* A Clear waiting on a switch, and another piece loaded first. */
+        await load(two);
+        await pg.click('#rewind');
+        await play(pg);
+        await early();
+        await press('B');
+        await pg.waitForFunction((bar) =>
+        {
+            const left = bar - window.solo.transport().now % bar;
+
+            return left > 0.1 && left < 0.25;
+        }, BAR_S, { polling: 5, timeout: 15000 });
+        await pg.evaluate((next) =>
+        {
+            document.getElementById('seqclear').click();
+            document.getElementById('gen').value = next;
+            document.getElementById('loadpiece').click();
+        }, first);
+        await settled();
+        check(await text() === first &&
+              !/not loaded/.test(await pg.textContent('#status')),
+              'a Clear still waiting is dropped by a load: ' +
+              await pg.textContent('#status'));
+        await load(two);
+        await pg.click('#rewind');
+        await play(pg);
+
+        /* A first opening while playing, and its one Undo. */
+        await early();
+        const was = await text();
+
+        pressed = await now();
+        await pick('D');
+        await past(pressed + 2 * BAR_S);
+        await is(knob, '4', 'a pattern opened while playing is chosen');
+        await is(buttons, 'D', 'and shown');
+        await pg.click('#undo');
+        await is(text, was, 'and one Undo takes all of it back');
+
+        /* Stopping does not leave it waiting. */
+        await settled();
+        await early();
+        await pick('A');
+        /* Sent, and waiting for its bar line. */
+        await settled();
+        await stop(pg);
+        await is(knob, '1', 'a switch waiting at Stop goes in');
+        await is(buttons, 'A', 'and waits no longer');
+        /* One already written, so that pressing it is no load. */
+        await press('B');
+        await is(() => pg.textContent('#seqsaid'), 'Pattern B',
+                 'and a press after it is said');
+
+        /* A load right behind the Stop, ahead of the answer to what Stop
+           sent: in the same turn as it says the pattern is in. */
+        await play(pg);
+        await past(await now() + 0.2);
+        await early();
+        await pick('A');
+        const sentAtStop = await pg.evaluate((next) => new Promise((done) =>
+        {
+            const heard = [];
+            const never = setTimeout(
+                () => done(`never, after ${heard.join('|')}`), 10000);
+            const said = document.getElementById('seqsaid');
+            const sent = new MutationObserver(() =>
+            {
+                heard.push(said.textContent);
+
+                if (said.textContent !== 'Pattern A')
+                    return;
+
+                sent.disconnect();
+                document.getElementById('gen').value = next;
+                document.getElementById('loadpiece').click();
+                clearTimeout(never);
+                done('');
+            });
+
+            sent.observe(said, { childList: true });
+            document.getElementById('play').click();
+        }), first);
+        check(sentAtStop === '', `Stop sends the switch: ${sentAtStop}`);
+        await settled();
+        await pg.waitForTimeout(500);
+        check(await text() === first,
+              'a load at Stop is not undone by the switch that was waiting');
+
+        /* ---- saved, and opened again ---- */
+
+        await press('B');
+        await is(knob, '2', 'B to be saved');
+
+        const [download] = await Promise.all([
+            pg.waitForEvent('download'), pg.click('#savepiece')]);
+        const saved = fs.readFileSync(await download.path(), 'utf8');
+
+        check(saved === await text() && /^@pattern = 2;/m.test(saved),
+              'a save has the pattern chosen');
+        await load(first);
+        await is(buttons, 'A', 'another sequence shows its own');
+        await pg.setInputFiles('#openfile', { name: 'a.gen',
+            mimeType: 'text/plain', buffer: Buffer.from(saved) });
+        await is(text, saved, 'opened again');
+        await is(buttons, 'B', 'on B');
+
+        /* ---- every length from every other ---- */
+
+        const LENGTHS = [8, 16, 32, 64];
+        /* The join: a tie that starts the repeat holds nothing over it. */
+        const unit = '--x-..x-';
+        const open = '..x-..x-';
+        const made = (from, to) =>
+        {
+            const row = unit + open.repeat(from / 8 - 1);
+
+            return to <= from ? row.slice(0, to)
+                : row + ('..' + row.slice(2)).repeat(to / from - 1);
+        };
+        const at = (n) => first
+            .replace(/steps {2}= 16;/g, `steps = ${n};`)
+            .replace(/cells {2}= "([^"]*)";/g, (all, c) =>
+            {
+                const rows = c.split('/').length;
+                const full = Array(rows).fill(made(n, n)).join('/');
+
+                return `cells = "${full}"; cells2 = "${full}";`;
+            });
+        const wrong = [];
+
+        for (const from of LENGTHS)
+            for (const to of LENGTHS)
+            {
+                if (from === to)
+                    continue;
+
+                await load(at(from));
+
+                const source = await text();
+
+                await pg.selectOption('#seqlength', String(to));
+                await settled();
+
+                const rows = [...(await params('cells')).split(' '),
+                              ...(await params('cells2')).split(' ')]
+                    .flatMap((c) => c.split('/'));
+
+                if (await params('steps') !== Array(5).fill(to).join(' ') ||
+                    rows.length !== 30 ||
+                    rows.some((r) => r !== made(from, to)) ||
+                    await params('cells3') !== '- - - - -')
+                    wrong.push(`${from} to ${to}: ${rows[0]}`);
+
+                await pg.click('#undo');
+                await settled();
+
+                if (await text() !== source)
+                    wrong.push(`${from} to ${to}: not undone`);
+            }
+
+        check(wrong.length === 0,
+              `every length from every other, and back: ${wrong.join('; ')}`);
+
+        const options = () => pg.$$eval('#seqlength option',
+                                        (all) => all.map((o) => o.value)
+                                            .join());
+
+        await load(at(8).replace(/steps = 8;/g, 'steps = 12;'));
+        await is(options, '8,12,16,32,64', 'an odd length is offered');
+        check(await pg.inputValue('#seqlength') === '12', 'and chosen');
+
+        /* ---- shown only where it means something ---- */
+
+        const hidden = () => pg.evaluate(() =>
+            ['seqpattern', 'seqclear', 'seqlength'].map((id) =>
+                document.getElementById(id).checkVisibility() ? id : '')
+                .join(''));
+
+        await load(first.replace(/steps {2}= 16;/, 'steps = 32;'));
+        await is(hidden, '', 'grids of two lengths offer none of it');
+        await load(first.replace(/period = 0.25 beats;/, 'period = 0.5 beats;'));
+        await is(hidden, '', 'nor grids of two steps');
+        for (const n of [0, 65])
+        {
+            await load(first.replace(/steps {2}= 16;/g, `steps = ${n};`));
+            await is(hidden, '', `nor grids of ${n} steps`);
+        }
+
+        await load(first);
+        await is(hidden, 'seqpatternseqclearseqlength', 'alike, all of it');
+        await pickMode(pg, 'piece');
+        await load(first);
+        await is(hidden, '', 'and none outside Sequence mode');
+        await pickMode(pg, 'seq');
+        await settled();
+
+        /* ---- long patterns ---- */
+
+        /* Scrolled to first: a pane off the screen draws nothing. */
+        const view = () => pg.evaluate(() =>
+        {
+            document.getElementById('tracks').scrollIntoView();
+
+            const frames = [...document.querySelectorAll('.trackframe')];
+            const canvases = frames.map((f) => f.querySelector('canvas'));
+
+            return {
+                step: Math.min(...canvases.map((c) => c.clientWidth)) /
+                      Number(/\bsteps\s*=\s*(\d+)/.exec(
+                          window.solo.genText())[1]),
+                over: Math.max(...canvases.map((c, i) =>
+                    c.offsetWidth - frames[i].clientWidth)),
+                page: document.documentElement.scrollWidth -
+                      document.documentElement.clientWidth,
+                left: [...new Set(frames.map((f) =>
+                    Math.round(f.scrollLeft)))].join(),
+                names: [...document.querySelectorAll('.rownames')].map(
+                    (n) => Math.round(n.getBoundingClientRect().left)).join(),
+                buttons: [...document.querySelectorAll('.stretches button')]
+                    .filter((b) => b.checkVisibility())
+                    .map((b) => b.textContent).join(' '),
+            };
+        });
+
+        for (const [width, height] of [[1366, 900], [390, 844]])
+        {
+            const on = `at ${width}`;
+
+            await pg.setViewportSize({ width, height });
+            await load(first);
+            await is(async () => { const v = await view();
+                         return `${v.over <= 0} ${v.buttons}`; }, 'true ',
+                     `16 steps fit, ${on}`);
+            await pg.selectOption('#seqlength', '64');
+            await settled();
+            await is(async () => (await view()).buttons,
+                     '1-16 17-32 33-48 49-64', `64 have a button a 16, ${on}`);
+
+            const wide = await view();
+
+            check(wide.step >= 18 && wide.over > 0 && wide.page <= 0 &&
+                  wide.left === '0',
+                  `the tracks scroll and the page does not, ${on}: ` +
+                  JSON.stringify(wide));
+
+            await pg.locator('.stretches button', { hasText: '49-64' })
+                .click();
+
+            const end = await view();
+
+            check(Number(end.left) > 0 && !end.left.includes(',') &&
+                  end.names === wide.names && end.page <= 0,
+                  `a button brings its stretch up on every track, the names ` +
+                  `staying, ${on}: ${JSON.stringify(end)}`);
+
+            const left = () => view().then((v) => v.left);
+
+            /* An edit builds the tracks again, where they were. */
+            await cell(3, 0, 58);
+            await is(async () => (await params('cells')).split(' ')[3]
+                         .split('/')[0].indexOf('x', 50).toString(), '58',
+                     `a click lands on the cell under it, scrolled, ${on}`);
+            await is(left, end.left, `and the tracks stay there, ${on}`);
+            /* A key change builds the tracks again. */
+            await pg.selectOption('#seqroot', { label: 'E' });
+            await settled();
+            await pg.waitForTimeout(500);
+            await is(left, end.left, `through a rebuild of them, ${on}`);
+
+            const bass = pg.locator('#tracks .track:nth-child(4) canvas');
+            const cursor = () => bass.evaluate((c) =>
+            {
+                const f = c.parentElement.getBoundingClientRect();
+                const m = c.nextElementSibling.getBoundingClientRect();
+
+                return `${m.left >= f.left - 1 && m.right <= f.right + 1}`;
+            });
+
+            await bass.focus();
+            await pg.keyboard.press('Home');
+            await is(cursor, 'true', `the cursor is brought into view, ${on}`);
+            await is(left, '0', `every track with it, ${on}`);
+            await pg.keyboard.press('End');
+            await is(cursor, 'true', `and at the far end, ${on}`);
+            check(await left() !== '0', `which scrolled, ${on}`);
+            await pg.keyboard.press('Enter');
+            await is(async () => (await params('cells')).split(' ')[3]
+                         .split('/')[0][63], 'x',
+                     `and Enter lands there, ${on}`);
+            check((await axeFindings(pg, ['#evolve'])).length === 0,
+                  `axe finds nothing wrong with 64 steps, ${on}: ` +
+                  await axeFindings(pg, ['#evolve']));
+
+            const stood = await left();
+            const start = await now();
+
+            await play(pg);
+            await past(start + 1);
+            check(await left() === stood, `playing scrolls nothing, ${on}`);
+            await stop(pg);
+        }
+
+        await context.close();
+    }
 }, 'the solo page\'s keys, knobs, parameters, composer view, piano roll ' +
    'and instrument graph still work');

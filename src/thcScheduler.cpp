@@ -3567,11 +3567,11 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
         if (held_[n].chain >= 0)
             held_[n].chain = moved[held_[n].chain];
 
-    /* The chains built again, which are played up to now below -- not
-       one played from a keyboard, whose keys a replay has not got. What
-       one of them, or a chain taken away, had composed for after now is
-       not played: the new chain composes its own, and a chain taken away
-       is silent. */
+    /* The chains built again, which are played up to now below: one
+       played from a keyboard too, without its keys, so that a pattern on
+       it stays on the bar line. What one of them, or a chain taken away,
+       had composed for after now is not played: the new chain composes its
+       own, and a chain taken away is silent. */
     std::vector<bool> rebuilt(chains_.size(), true);
     std::vector<bool> replayed(chains_.size(), false);
 
@@ -3580,8 +3580,7 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
         rebuilt[f->first.first] = false;
 
     for (size_t j = 0; j < chains_.size(); j++)
-        replayed[j] = rebuilt[j] && started_ &&
-                      !chains_[j].stages.empty() && !chains_[j].inputMidi;
+        replayed[j] = rebuilt[j] && started_ && !chains_[j].stages.empty();
 
     std::map<size_t, bool> marked;
 
@@ -6658,6 +6657,10 @@ thcScheduler::injectMidiEvent (const thcEvent &ev)
 
         if (match || c.sinks.empty())
         {
+            /* A replay under way is played through first: its ticks are
+               from before the key, and are not to hear it. */
+            landReplays([ci] (const Replay &r) { return r.chain == ci; });
+
             injectingLive_ = !running_;
             propagate(c, 0, ev);
             injectingLive_ = false;

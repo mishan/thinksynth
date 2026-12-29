@@ -275,6 +275,17 @@
     <span id="seqkey" class="group" hidden>Key
       <select id="seqroot" aria-label="Root"></select>
       <select id="seqmood" aria-label="Mood"></select></span>
+    <span id="seqpattern" class="group" role="group" aria-label="Pattern"
+          hidden>Pattern
+      <button aria-pressed="true">A</button>
+      <button aria-pressed="false">B</button>
+      <button aria-pressed="false">C</button>
+      <button aria-pressed="false">D</button></span>
+    <button id="seqclear" title="Empty the pattern showing, on every track"
+            hidden>Clear</button>
+    <label id="seqlengthlabel" class="group" hidden>Length
+      <select id="seqlength"></select></label>
+    <span id="seqsaid" class="unseen" aria-live="polite"></span>
   </div>
   <div id="tracks"></div>
   <p id="seqhint" class="hint"></p>

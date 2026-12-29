@@ -830,12 +830,19 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
 /* In a column down the tracks, whatever their names' lengths. */
 .trackhead .mix { margin-left: auto; }
 
-.mix button[aria-pressed="true"]
+.mix button[aria-pressed="true"],
+#seqpattern button[aria-pressed="true"]
 {
     background: var(--fg);
     border-color: var(--fg);
     color: var(--bg);
 }
+
+#seqpattern button { min-width: 2.4em; font-weight: 600; }
+
+/* Asked for, and playing from the next bar: a shape, not only a color. */
+#seqpattern button.waiting { outline: 2px dashed var(--fg); outline-offset: 2px; }
+#seqpattern button.waiting::after { content: "\2026"; }
 
 /* Not heard, and still there to edit. */
 .track.silent .trackframe { opacity: 0.4; }
@@ -880,6 +887,10 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
     cursor: crosshair;
 }
 
+/* Its two pixels of border inside the frame, which scrolls what is past
+   it. The width alone: the rows' height is the canvas's own. */
+.tracklane .trackgrid { width: calc(100% - 2px); }
+
 .trackgrid:focus-visible
 {
     outline-offset: -2px;
@@ -887,7 +898,18 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
 
 .tracklane { display: flex; min-width: 0; }
 
-.tracklane .trackframe { flex: 1; min-width: 0; }
+/* Scrolled by the buttons over the tracks and the keys' cursor, so no bar
+   of its own under each. */
+.tracklane .trackframe
+{
+    flex: 1;
+    min-width: 0;
+    /* Past the lane by the grid's border, so that 16 steps keep the width
+       they have. */
+    margin-right: -2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
 
 /* Each row's note, level with it inside the grid's border (seqview.js).
    There for one-row tracks too, so that every track's steps line up. */

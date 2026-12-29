@@ -72,6 +72,7 @@ import { createEvolve } from './evolveui.js';
 import { createGrow } from './growui.js';
 import { createSeqView } from './seqview.js';
 import { keyOf, keySelects, nearNotes } from './bandkey.js';
+import { nextBar } from './commands.js';
 import { mixButtons } from './mixbuttons.js';
 import { LEVEL, createSessionView } from './sessionview.js';
 import { createSynth } from './host.js';
@@ -1615,7 +1616,7 @@ function history ()
 
 /* What the piece is now, and the one before it unless this continues the
    edit that made that one: the same `join', a second or less later. */
-function setLoaded (text, join = null)
+function setLoaded (text, join = null, amend = false)
 {
     loadedText = text;
     showShare();
@@ -1640,7 +1641,11 @@ function setLoaded (text, join = null)
     if (h === null || undoing)
         return;
 
-    h.record(text, '', join);
+    if (amend)
+        h.amend(text);
+    else
+        h.record(text, '', join);
+
     showUndo();
 }
 
@@ -1650,6 +1655,7 @@ function forgetHistory ()
     const h = history();
 
     h?.clear();
+    switching = patternStep = null;
 
     /* And the session grid's remembered levels. */
     synth?.sessionForget();
@@ -2548,12 +2554,23 @@ async function setTempo ()
  * holds what was loaded, or the edit is live and the text is theirs. */
 function paramsEdited ({ piece: text, edits })
 {
-    if (text === '' || $('gen').value !== loadedText)
+    /* Nor during a load, when it can only be the piece before. */
+    if (text === '' || $('gen').value !== loadedText || loading > 0)
         return;
 
     $('gen').value = text;
+
+    /* The switch a new pattern's setup was made for is one step with it. */
+    const amend = patternStep !== null && history()?.text === patternStep &&
+        (edits ?? []).some((e) => e.knob >= 0 && e.param === 'pattern');
+
     setLoaded(text, (edits ?? []).map((e) =>
-        `${e.chainName}/${e.docStage}/${e.row}`).join(' '));
+        `${e.chainName}/${e.docStage}/${e.row}`).join(' '), amend);
+
+    if (amend)
+        patternStep = text;
+
+    showSeqPattern();
 
     /* What the band reads a player's notes from, as they are now. */
     if (mode() === 'band')
@@ -2764,9 +2781,65 @@ function gridScale ()
         ? piece.scales.find((s) => named.has(s.name)) : undefined;
 }
 
-/* The key chosen while an earlier choice is still going in, or null. */
-let keyWanted = null;
-let keyGoingIn = false;
+/* ---- the sequence's edits ---- */
+
+/* One at a time, the last asked of each kind winning. */
+const seqWanted = new Map();      /* kind -> an edit, resolving to went */
+let seqBusy = false;
+let seqGoingIn = false;           /* an edit past its wait, loads and all */
+let seqEditing = Promise.resolve();   /* for settled() */
+
+function seqDo (kind, job)
+{
+    seqWanted.delete(kind);
+    seqWanted.set(kind, job);
+
+    if (!seqBusy)
+        seqEditing = seqRun();
+}
+
+async function seqRun ()
+{
+    seqBusy = true;
+
+    try
+    {
+        while (seqWanted.size > 0)
+        {
+            await switchClear();
+
+            if (seqWanted.size === 0)
+                break;
+
+            const [kind, job] = seqWanted.entries().next().value;
+
+            seqWanted.delete(kind);
+            seqGoingIn = true;
+
+            if (!await job())
+                seqWanted.clear();
+
+            seqGoingIn = false;
+        }
+    }
+    finally
+    {
+        seqWanted.clear();
+        seqBusy = seqGoingIn = false;
+        patternAsked = null;
+        showSeqKey();
+        showSeqPattern();
+    }
+}
+
+/* Another document, or this one loaded again: what waits is not for it. */
+function dropSeqWaiting ()
+{
+    switching = null;
+
+    if (!seqGoingIn)
+        seqWanted.clear();
+}
 
 function showSeqKey ()
 {
@@ -2774,7 +2847,7 @@ function showSeqKey ()
 
     $('seqkey').hidden = scale === undefined;
 
-    if (scale === undefined || keyWanted !== null)
+    if (scale === undefined || seqBusy)
         return;
 
     /* Read as a piece's `key' is, whatever this one is called. */
@@ -2789,36 +2862,328 @@ function showSeqKey ()
 
 /* The scale alone, so that a row stays the same step of it; near C3, so
    that no bass leaps up an octave. */
-async function chooseSeqKey ()
+function chooseSeqKey ()
 {
-    keyWanted = { root: Number($('seqroot').value),
-                  mood: $('seqmood').value };
+    const wanted = { root: Number($('seqroot').value),
+                     mood: $('seqmood').value };
 
-    if (keyGoingIn)
+    seqDo('key', async () =>
+    {
+        const scale = gridScale();
+
+        return scale !== undefined &&
+               edit([['scale', scale.name, nearNotes(wanted)]]);
+    });
+}
+
+/* ---- the sequence's patterns and length ---- */
+
+const PATTERNS = 'ABCD';
+const LENGTHS = [8, 16, 32, 64];
+
+/* How far ahead of its bar line a switch is asked for, how far ahead of the
+   line it is stamped so that the bar's first step is the new pattern's, how
+   long after it has surely landed, and how close to it an edit waits. */
+const SWITCH_LEAD_S = 0.2;
+const SWITCH_EARLY_S = 0.005;
+const SWITCH_LANDED_S = 0.1;
+const SWITCH_CLEAR_S = 0.3;
+
+let switching = null;       /* { n, at, stopped }: sent, not yet passed */
+let patternAsked = null;           /* a pattern pressed and not yet sent */
+let patternStep = null;     /* the text a switch's write belongs with */
+
+const cellsName = (n) => n === 1 ? 'cells' : `cells${n}`;
+const isWritten = (cells) => (cells ?? '""') !== '""';
+/* The cells pattern `n' of a grid plays, which unwritten are the first's. */
+const cellsOf = (g, n) => isWritten(g.params[cellsName(n)])
+    ? g.params[cellsName(n)] : g.params.cells;
+const patternIn = (value) => Math.max(1, Math.min(4, Math.trunc(value)));
+/* The pattern a grid plays: the knob's, or a number of its own. */
+const patternOf = (g) => g.params.pattern === '@pattern'
+    ? patternShown() : patternIn(Number(g.params.pattern ?? 1));
+
+const gridsOf = (chains) => (chains ?? []).flatMap((c) =>
+    c.stages.map((s, at) => ({ chain: c.name, at, plugin: s.plugin,
+        params: Object.fromEntries(s.params.map(
+            (p) => [p.name, p.valueText.trim()])) }))
+        .filter((s) => s.plugin === 'grid'));
+
+/* The grids and the length they share, or undefined where their lengths or
+   steps differ. */
+function seqShape (chains)
+{
+    const grids = gridsOf(chains);
+    const shared = (name, unwritten) =>
+    {
+        const all = new Set(grids.map((g) => g.params[name] ?? unwritten));
+
+        return all.size === 1 ? [...all][0] : undefined;
+    };
+    const steps = Number(shared('steps', '16'));
+
+    return Number.isInteger(steps) && steps >= 1 && steps <= 64 &&
+           shared('period', '') !== undefined &&
+           grids.every((g) => g.params.cells !== undefined &&
+                              !Number.isNaN(patternOf(g)))
+        ? { grids, steps } : undefined;
+}
+
+/* The rows of a `cells' as the grid reads them, each `steps' long. */
+const rowsOf = (text, steps) => text.replace(/["| \t\r]/g, '').split('/')
+    .map((row) => row.padEnd(steps, '.').slice(0, steps));
+
+/* The pattern the piece says is playing: its knob's, or without one its
+   first grid's. */
+function patternShown ()
+{
+    const m = /^@pattern\s*=\s*(-?[\d.]+)\s*;/m.exec(loadedText);
+    const grid = gridsOf(piece?.chains)[0];
+
+    return patternIn(Number(m?.[1] ?? grid?.params.pattern ?? 1) || 1);
+}
+
+function showSeqPattern ()
+{
+    const shape = mode() === 'seq' && piece !== null
+        ? seqShape(piece.chains) : undefined;
+
+    for (const id of ['seqpattern', 'seqclear', 'seqlengthlabel'])
+        $(id).hidden = shape === undefined;
+
+    if (shape === undefined)
         return;
 
-    keyGoingIn = true;
+    const now = patternShown();
+    const next = patternAsked ?? switching?.n ?? now;
+    const waiting = lastTape?.running === true && next !== now ? next : null;
 
-    try
+    [...$('seqpattern').querySelectorAll('button')].forEach((button, i) =>
     {
-        while (keyWanted !== null)
+        button.setAttribute('aria-pressed', String(i + 1 === now));
+        button.classList.toggle('waiting', i + 1 === waiting);
+        button.ariaLabel = i + 1 === waiting
+            ? `${PATTERNS[i]}, waiting for the next bar` : null;
+    });
+
+    if (seqBusy)
+        return;
+
+    const lengths = [...new Set([...LENGTHS, shape.steps])]
+        .sort((a, b) => a - b);
+
+    if ($('seqlength').options.length !== lengths.length ||
+        lengths.some((n, i) => $('seqlength').options[i].value !== String(n)))
+        $('seqlength').replaceChildren(...lengths.map((n) =>
+            new Option(`${n} steps`, String(n))));
+
+    $('seqlength').value = String(shape.steps);
+}
+
+/* An edit read from the text before a switch is written would put the old
+   pattern back. */
+async function switchClear ()
+{
+    while (switching !== null && lastTape?.running === true &&
+           switching.at - lastTape.now < SWITCH_CLEAR_S)
+        await new Promise((go) => setTimeout(go, 20));
+}
+
+/* What a press on A to D asks for: the piece taught patterns and the one
+   pressed given its copy, where either is missing, and the knob turned at
+   the next bar line. */
+async function goToPattern (n)
+{
+    const { chains } = await synth.pieceChains();
+    const shape = seqShape(chains);
+
+    if (shape === undefined)
+        return false;
+
+    const ops = [];
+
+    if (!/^@pattern\s*=/m.test(loadedText))
+        ops.push(['knob', 'pattern', String(patternShown()), '1', '4',
+                  'Pattern']);
+
+    for (const g of shape.grids)
+    {
+        if (g.params.pattern !== '@pattern')
+            ops.push(['param', g.chain, g.at, 'pattern', '@pattern']);
+
+        if (n > 1 && !isWritten(g.params[cellsName(n)]))
+            ops.push(['param', g.chain, g.at, cellsName(n),
+                      cellsOf(g, patternOf(g))]);
+    }
+
+    if (ops.length > 0)
+    {
+        if (!await edit(ops))
+            return false;
+
+        patternStep = history().text;
+    }
+
+    const knob = piece.knobs.find((k) => k.name === 'pattern');
+    const m = lastTape;
+    const running = m?.running === true;
+
+    if (!seqWanted.has('pattern'))
+        patternAsked = null;
+
+    /* Stopped, one whose line has passed has landed. */
+    if (!running && switching !== null && switching.at <= m?.now)
+        switching = null;
+
+    if (knob === undefined || (switching === null && patternShown() === n))
+        return knob !== undefined;
+
+    const send = (at) =>
+    {
+        synth.knob('pattern', n, at);
+        synth.knobWrite({ at, knob: knob.knob, value: n });
+    };
+
+    if (running)
+    {
+        let at = nextBar(m.now, m, SWITCH_LEAD_S);
+
+        at = at < 0 ? at : at - SWITCH_EARLY_S;
+
+        /* A later press for the same line is applied after the earlier. */
+        if (switching !== null && at >= 0 && at - switching.at < 0.01 &&
+            switching.at > m.now)
+            at = switching.at;
+
+        send(at);
+        switching = at < 0 ? null : { n, at, stopped: false };
+    }
+    else
+    {
+        send(-1);
+
+        /* One stamped before the stop is still to come. */
+        if (switching !== null)
         {
-            const notes = nearNotes(keyWanted);
-            const scale = gridScale();
-
-            keyWanted = null;
-
-            if (scale === undefined ||
-                !await edit([['scale', scale.name, notes]]))
-                keyWanted = null;
+            send(switching.at);
+            switching = { ...switching, n, stopped: true };
         }
     }
-    finally
+
+    if (!running || switching === null)
     {
-        keyWanted = null;
-        keyGoingIn = false;
-        showSeqKey();
+        sayPattern(n);
+
+        /* An edit begun before the knob's write comes back is refused. */
+        for (let i = 0; i < 100 && patternShown() !== n; i++)
+            await new Promise((go) => setTimeout(go, 10));
     }
+
+    return true;
+}
+
+function sayPattern (n, when = '')
+{
+    $('seqsaid').textContent = `Pattern ${PATTERNS[n - 1]}${when}`;
+    setKnobShown(String(piece?.knobs?.find((k) => k.name === 'pattern')?.knob),
+                 n);
+}
+
+function choosePattern (n)
+{
+    if (switching === null && patternAsked === null)
+        patternStep = null;
+
+    patternAsked = n;
+
+    if (lastTape?.running === true && n !== patternShown())
+        $('seqsaid').textContent =
+            `Pattern ${PATTERNS[n - 1]} at the next bar`;
+
+    seqDo('pattern', () => goToPattern(n));
+    showSeqPattern();
+}
+
+/* A switch waiting when the transport stops goes in at once. */
+function followSwitch (m)
+{
+    if (switching === null)
+        return;
+
+    if (!m.running && !switching.stopped)
+    {
+        switching.stopped = true;
+
+        if (m.now < switching.at)
+        {
+            synth.knob('pattern', switching.n, -1);
+            synth.knobWrite({ at: -1, value: switching.n,
+                              knob: piece?.knobs?.find(
+                                  (k) => k.name === 'pattern')?.knob ?? -1 });
+            sayPattern(switching.n);
+            showSeqPattern();
+        }
+    }
+    else if (m.running && m.now >= switching.at + SWITCH_LANDED_S)
+    {
+        const { n } = switching;
+
+        switching = null;
+        sayPattern(n);
+        showSeqPattern();
+    }
+}
+
+/* The pattern showing, emptied on every track. */
+function clearPattern ()
+{
+    seqDo('clear', async () =>
+    {
+        const { chains } = await synth.pieceChains();
+        const shape = seqShape(chains);
+
+        return shape !== undefined && edit(shape.grids.map((g) =>
+            ['param', g.chain, g.at, cellsName(patternOf(g)), '"' +
+             rowsOf(cellsOf(g, patternOf(g)), shape.steps)
+                 .map((row) => '.'.repeat(row.length)).join('/') + '"']));
+    });
+}
+
+/* Every pattern of every track `length' steps long: longer repeats what is
+   there, a tie at the start of a repeat left out so that it holds nothing
+   over the join; shorter cuts the end. */
+function chooseLength ()
+{
+    const length = Number($('seqlength').value);
+
+    seqDo('length', async () =>
+    {
+        const { chains } = await synth.pieceChains();
+        const shape = seqShape(chains);
+
+        if (shape === undefined)
+            return false;
+
+        const resized = (row) =>
+        {
+            const again = row.replace(/^[-_]+/,
+                                      (ties) => '.'.repeat(ties.length));
+            let out = row;
+
+            while (out.length < length)
+                out += again;
+
+            return out.slice(0, length);
+        };
+
+        return edit(shape.grids.flatMap((g) => [
+            ['param', g.chain, g.at, 'steps', String(length)],
+            ...[1, 2, 3, 4].map(cellsName)
+                .filter((name) => isWritten(g.params[name]))
+                .map((name) => ['param', g.chain, g.at, name, '"' +
+                    rowsOf(g.params[name], shape.steps).map(resized)
+                        .join('/') + '"'])]));
+    });
 }
 
 /* The band (bandview.js): each of its moves an edit by the door the
@@ -3118,6 +3483,7 @@ async function loadPiece ()
        statement back into the text, and it may only do that to a document
        nobody has since typed into -- see showTempo. */
     dropEdits();
+    dropSeqWaiting();
     setLoaded($('gen').value);
 
     /* The mirror answers the load before the aiming is done, and the
@@ -3229,6 +3595,7 @@ async function followPiece ()
     evolve.show();
     fitTracks();
     showSeqKey();
+    showSeqPattern();
 
     $('about').textContent = piece === null ? '' : piece.description;
     $('about').title = $('about').textContent;
@@ -4742,6 +5109,7 @@ async function start ()
                                                      m.now, m.sectionStart,
                                                      m.sectionLength);
                                              band.heard(m.events, m.now);
+                                             followSwitch(m);
                                              showTransport(m);
 
                                              if (m.running)
@@ -5736,9 +6104,9 @@ window.solo = {
     settled: async () =>
     {
         for (let was = null, drew = null, chose = null, ed = null, pd = null,
-                 sd = null, se = null, sh = null, ah = null;
+                 sd = null, se = null, sh = null, ah = null, sq = null;
              was !== quiet || drew !== drawn || chose !== picking ||
-             ed !== editing || ah !== aimingByHand || pd !== paramsDrawn ||
+             ed !== editing || sq !== seqEditing || ah !== aimingByHand || pd !== paramsDrawn ||
              sd !== sessionDrawn ||
              se !== sessionEditing || sh !== sharing; )
         {
@@ -5748,6 +6116,7 @@ window.solo = {
             drew = drawn;
             chose = picking;
             ed = editing;
+            sq = seqEditing;
             ah = aimingByHand;
             pd = paramsDrawn;
             sd = sessionDrawn;
@@ -5758,6 +6127,7 @@ window.solo = {
             await picking;
             await quiet;
             await editing;
+            await seqEditing.catch(() => {});
             await following.catch(() => {});
             await aimingByHand.catch(() => {});
             await drawn.catch(() => {});
@@ -5872,6 +6242,7 @@ async function pickMode ()
     const which = mode();
 
     composer?.forgetMix();
+    dropSeqWaiting();
 
     document.querySelector(`#modes [value="${which}"]`).checked = true;
 
@@ -6316,6 +6687,10 @@ async function init ()
     });
     $('undo').addEventListener('click', () => undo(true));
     keySelects($('seqroot'), $('seqmood'), chooseSeqKey);
+    $('seqpattern').querySelectorAll('button').forEach((button, i) =>
+        button.addEventListener('click', () => choosePattern(i + 1)));
+    $('seqclear').addEventListener('click', clearPattern);
+    $('seqlength').addEventListener('change', chooseLength);
     $('redo').addEventListener('click', () => undo(false));
     $('savepiece').addEventListener('click', savePiece);
     $('share').hidden = !share.canShare();

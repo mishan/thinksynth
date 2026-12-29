@@ -43,6 +43,9 @@ class thcPlugin;
  *   - A stage that changed, or is new, or has no name to be found by, is
  *     created from the new text with the seed its place there gives it.
  *     One that is gone is destroyed.
+ *   - A chain built again is played silently from its start up to now, so
+ *     that it is where it would have been; keys played into it are not
+ *     replayed.
  *   - A chain with embedded nodes is kept whole or rebuilt whole: its stages
  *     read the node host by pointer (thcScheduler::adopt).
  *   - A changed seed, scale or preset keeps nothing. Each can change what an

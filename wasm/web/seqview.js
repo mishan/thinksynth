@@ -55,6 +55,11 @@ const ROW = 24;
 const MIN_H = 26;
 const MAX_H = 240;
 
+/* The narrowest a step of a pattern longer than a stretch is drawn; where
+   they do not all fit, a track scrolls sideways a stretch at a time. */
+const MIN_STEP = 18;
+const STRETCH = 16;
+
 /* Longer than an edit from the keys takes to reach the grid's cells,
    beyond the lead it is stamped with. */
 const LANDS_MS = 2000;
@@ -249,6 +254,57 @@ export function createSeqView ({ root = document, toMirror, onGesture,
         'note a step longer or shorter.';
     box.after(told, help);
 
+    /* Over the tracks, for bringing a stretch of long ones into view: a
+       drag on a grid draws, on touch too, so it cannot scroll them. */
+    const stretches = document.createElement('div');
+
+    stretches.className = 'row stretches';
+    stretches.setAttribute('role', 'group');
+    stretches.setAttribute('aria-label', 'Steps shown');
+    stretches.hidden = true;
+    box.before(stretches);
+
+    /* The step at the tracks' left edge. */
+    let leftStep = 0;
+
+    const stepWidth = (t) => t.w / t.steps;
+
+    const scrollTo = (step, but = null) =>
+    {
+        leftStep = step;
+
+        for (const t of tracks)
+            if (t !== but && t.w > 0)
+            {
+                t.frame.scrollLeft = step * stepWidth(t);
+                t.left = t.frame.scrollLeft;
+            }
+    };
+
+    const showStretches = () =>
+    {
+        const wide = tracks.filter(
+            (t) => t.canvas.offsetWidth > t.frame.clientWidth);
+        const steps = Math.max(0, ...wide.map((t) => t.steps));
+        const n = Math.ceil(steps / STRETCH);
+
+        stretches.hidden = n === 0;
+
+        if (stretches.dataset.steps === String(steps))
+            return;
+
+        stretches.dataset.steps = String(steps);
+        stretches.replaceChildren(...Array.from({ length: n }, (_, k) =>
+        {
+            const button = document.createElement('button');
+
+            button.textContent =
+                `${k * STRETCH + 1}-${Math.min(steps, (k + 1) * STRETCH)}`;
+            button.addEventListener('click', () => scrollTo(k * STRETCH));
+            return button;
+        }));
+    };
+
     /* One per grid stage in the piece, in the piece's own order. */
     let tracks = [];
     let mixNow = [];
@@ -331,8 +387,9 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                                rows: 1, rowsParam: -1,
                                steps: 16, grid: [[]], pitches: [null],
                                cursor: { r: 0, s: 0 },
-                               text: '', landsBy: 0,
+                               text: '', landsBy: 0, pattern: 1,
                                canvas: null, ctx: null, mark: null,
+                               frame: null, left: 0,
                                w: 0, h: 0, dpr: 0 });
 
         return out;
@@ -408,6 +465,17 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             mark.className = 'trackcursor';
             frame.append(canvas, mark);
             track.mark = mark;
+            track.frame = frame;
+
+            frame.addEventListener('scroll', () =>
+            {
+                /* Not the echo of a scroll made here. */
+                if (frame.scrollLeft !== track.left)
+                {
+                    track.left = frame.scrollLeft;
+                    scrollTo(frame.scrollLeft / stepWidth(track), track);
+                }
+            });
 
             /* A canvas with no size is 300x150, and at `width: 100%' that
                ratio made each track half the pane's width tall for the
@@ -422,8 +490,11 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             names.setAttribute('aria-hidden', 'true');
             lane.append(names, frame);
             track.names = names;
-            track.cursor = was.find((t) => same(t, track))?.cursor ??
-                           track.cursor;
+            const old = was.find((t) => same(t, track));
+
+            track.cursor = old?.cursor ?? track.cursor;
+            /* Its width, until the grid says. */
+            track.steps = old?.steps ?? track.steps;
 
             track.canvas = canvas;
             track.ctx = canvas.getContext('2d');
@@ -449,6 +520,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
         }
 
         say();
+        showStretches();
 
         /* Their heights come from each grid's own `rows', which is the
            plugin's answer and not this page's to guess. */
@@ -602,6 +674,19 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             width: `${w}px`, height: `${h}px` });
     };
 
+    /* The cursor's cell brought into its track's frame. */
+    const reveal = (track) =>
+    {
+        const { frame, cursor } = track;
+        const left = cursor.s * stepWidth(track);
+        const right = left + stepWidth(track) + 2;
+
+        if (left < frame.scrollLeft)
+            frame.scrollLeft = left;
+        else if (right > frame.scrollLeft + frame.clientWidth)
+            frame.scrollLeft = right - frame.clientWidth;
+    };
+
     /* ---- the current channel ---- */
 
     let current = -1;
@@ -714,6 +799,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
         e.preventDefault();
         pick(track);
         place(track);
+        reveal(track);
         tell(track);
     });
 
@@ -725,6 +811,12 @@ export function createSeqView ({ root = document, toMirror, onGesture,
        picture's coordinates and the pointer's the same numbers. */
     const fit = (track) =>
     {
+        const least = track.steps > STRETCH
+            ? `${track.steps * MIN_STEP}px` : '';
+
+        if (track.canvas.style.minWidth !== least)
+            track.canvas.style.minWidth = least;
+
         const w = Math.max(1, Math.round(track.canvas.clientWidth));
         const h = heightOf(track.rows);
         const dpr = ratio();
@@ -743,6 +835,10 @@ export function createSeqView ({ root = document, toMirror, onGesture,
         track.canvas.width = Math.round(w * dpr);
         track.canvas.height = Math.round(h * dpr);
         place(track);
+
+        track.frame.scrollLeft = leftStep * stepWidth(track);
+        track.left = track.frame.scrollLeft;
+        showStretches();
     };
 
     const ask = () =>
@@ -851,6 +947,12 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                     : Math.max(1, Math.min(32, Math.trunc(m.params[p].value)));
                 track.steps = Math.max(1, Math.min(64,
                     Math.trunc(param('steps')?.value ?? 16)));
+
+                /* Nothing left to scroll, and a longer pattern starts at
+                   its top. */
+                if (tracks.every((t) => t.steps <= STRETCH))
+                    leftStep = 0;
+
                 const ladder = ladderOf(param('notes')?.text);
 
                 track.pitches = pitchesOf(ladder, track.rows);
@@ -863,7 +965,20 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                    one that does can be too, after edits that came back
                    to where they started, so a match does not end it. A
                    change of size is the grid's own, and always taken. */
-                const text = param('cells')?.text ?? '';
+                const n = Math.trunc(param('pattern')?.value ?? 1);
+
+                /* What the keys foretold was of the pattern before. */
+                if (n !== track.pattern)
+                {
+                    track.landsBy = 0;
+                    track.text = null;
+                }
+
+                track.pattern = n;
+
+                /* The pattern playing, which unwritten is the first. */
+                const text = (n > 1 && param(`cells${Math.min(4, n)}`)?.text) ||
+                             (param('cells')?.text ?? '');
                 const grid = gridOf(text, track.rows, track.steps);
                 const said = (g) => g.map((row) => row.join('')).join('/');
 
