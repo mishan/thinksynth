@@ -1643,6 +1643,10 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
 .growlist { padding-left: 1.6rem; margin: 0.3rem 0; }
 .growlist button { width: 100%; text-align: left; font-size: 0.85rem; }
 .growlist .chosen button { font-weight: bold; }
+/* Over the graph, Grow takes what its list needs and leaves it the rest. */
+.frame .framebody > #pane-growview { flex: 0 1 auto; max-height: 40%; }
+/* No knobs, no empty box for them. */
+.frame #pane-knobs:has(#knobs:empty) { display: none; }
 #composerparams .growthplot { display: block; margin: 0.3rem 0; }
 
 /* What a parameter is when it is not a number to type in: an output the

@@ -224,7 +224,7 @@
 .framedrawer > .pane { flex: 0 0 auto; }
 .framedrawerclose { align-self: flex-end; }
 
-.framechecks { display: flex; flex-direction: column; gap: 0.3em; }
+.framechecks { display: flex; flex-direction: column; gap: 0.3em; margin-bottom: 0.6em; }
 
 .paneoverlay
 {
