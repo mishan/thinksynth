@@ -43,6 +43,7 @@
  */
 
 import { colorBy } from './channelcolor.js';
+import { mixButtons } from './mixbuttons.js';
 import { replay } from './replay.js';
 
 /* A row of the grid, in CSS pixels, and what a track may be at its
@@ -216,6 +217,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                                  chooserFor = () => null,
                                  onMeasure = () => {},
                                  onPick = () => {},
+                                 onMix = () => {},
                                  leadMs = () => 0 })
 {
     const $ = (id) => root.getElementById(id);
@@ -243,6 +245,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
 
     /* One per grid stage in the piece, in the piece's own order. */
     let tracks = [];
+    let mixNow = [];
     let picksByChain = new Map();
     let visible = false;
     let frameId = null;
@@ -328,8 +331,12 @@ export function createSeqView ({ root = document, toMirror, onGesture,
 
             what.className = 'what';
 
-            head.append(num, what);
+            track.row = row;
+            track.pair = mixButtons(track.name.replace(/_/g, ' '),
+                (type, on) => onMix(type, track.chain, on, track.name));
+            head.append(num, what, track.pair.el);
             dress(track, head);
+            showMix(track);
 
             const canvas = document.createElement('canvas');
             const frame = document.createElement('div');
@@ -406,7 +413,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
         if (menu !== null)
         {
             menu.className = 'trackpick';
-            head.append(menu);
+            track.pair.el.before(menu);
             return;
         }
 
@@ -431,6 +438,17 @@ export function createSeqView ({ root = document, toMirror, onGesture,
               (touch ? '.'
                      : ', and use the other button to erase. Or Tab to ' +
                        'a track and use the arrows, Enter and Delete.');
+    };
+
+    const showMix = (track) =>
+    {
+        const chain = mixNow[track.chain];
+
+        if (chain === undefined)
+            return;
+
+        track.pair.show(chain);
+        track.row.classList.toggle('silent', !chain.audible);
     };
 
     /* ---- the pointer ---- */
@@ -724,6 +742,11 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             case 'chains':
                 build(m.chains);
                 return true;
+
+            case 'mixed':
+                mixNow = m.chains;
+                tracks.forEach(showMix);
+                return false;    /* the composer view wants it too */
 
             case 'stagedraw':
             {

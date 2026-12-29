@@ -81,10 +81,10 @@ export function createComposerView ({ root = document, toMirror,
             mix.mute.add(name);
     };
 
-    const setMix = (type, chain, on) =>
+    /* A view with a newer list of the chains than the last load's passes
+       the chain's name. */
+    const setMix = (type, chain, on, name = chainNames[chain]) =>
     {
-        const name = chainNames[chain];
-
         if (keepMix && name !== undefined)
         {
             if (on)
@@ -271,6 +271,11 @@ export function createComposerView ({ root = document, toMirror,
             case 'mix':
                 mixAsked?.(m.chains);
                 mixAsked = null;
+                return true;
+
+            /* An edit moves chains without a load. */
+            case 'mixed':
+                chainNames = m.chains.map((c) => c.name);
                 return true;
             case 'knobat':
                 knobAsked?.(m.at);
@@ -834,7 +839,7 @@ export function createComposerView ({ root = document, toMirror,
         'toggle', () => view.show(wanted && $('composerview').open));
 
     return { fromMirror, show, handleOf, chipOf, mix: askMix, forgetMix,
-             muteOnLoad,
+             muteOnLoad, setMix,
              knobAt, stageAt, activity, layout, lane, pollParams,
 
              /* How many pieces the mirror has loaded, for a harness to

@@ -10326,6 +10326,208 @@ try
         }
     }
 
+    /* ---- mute and solo, from the tracks, the Channels list and Band ----
+     *
+     * Scratch with its bass aimed at the keys' instrument, for two chains
+     * on one channel. */
+    {
+        const pg = await (await browser.newContext()).newPage();
+
+        pg.on('pageerror', (e) => errors.push(e.message));
+        await pg.goto(url);
+        await started(pg);
+        await pickMode(pg, 'piece');
+        await pg.selectOption('#piece', 'scratch.gen');
+        await pg.evaluate(() => window.solo.settled());
+
+        const loaded = async (act) =>
+        {
+            const was = await pg.evaluate(() => window.solo.pieces());
+
+            await act();
+            await pg.waitForFunction((n) => window.solo.pieces() > n, was,
+                                     { timeout: 30000 });
+            await pg.evaluate(() => window.solo.settled());
+        };
+
+        await loaded(async () =>
+        {
+            await pg.$eval('#gen', (box) =>
+            {
+                box.value = box.value.replace('instrument = bass; };',
+                                              'instrument = keys; };');
+            });
+            await pg.click('#loadpiece');
+        });
+
+        /* Everything the page shows of the mix, beside what the mirror
+           says. A chain's letters: M muted, S soloed, - silent. */
+        const shown = () => pg.evaluate(async () =>
+        {
+            const pressed = (in_) =>
+                [...in_.querySelectorAll('.mix button[aria-pressed="true"]')]
+                    .map((b) => b.textContent).join('');
+            const chains = await window.solo.mix();
+
+            return {
+                chains: chains.map((c) => (c.muted ? 'M' : '') +
+                                          (c.soloed ? 'S' : '') +
+                                          (c.audible ? '' : '-')).join(),
+                tracks: [...document.querySelectorAll('#tracks .track')]
+                    .map((t) => pressed(t) +
+                                (t.classList.contains('silent') ? '-' : ''))
+                    .join(),
+                rows: [...document.querySelectorAll('#channels .channel')]
+                    .map(pressed).join(),
+            };
+        });
+        const agree = async (chains, tracks, rows, what) =>
+        {
+            const want = JSON.stringify({ chains, tracks, rows });
+            let got;
+
+            for (let i = 0; i < 50; i++)
+            {
+                got = JSON.stringify(await shown());
+
+                if (got === want)
+                    break;
+
+                await new Promise((r) => setTimeout(r, 100));
+            }
+
+            check(got === want, `${what}: ${got}`);
+        };
+        const press = (name) =>
+            pg.click(`.mix button[aria-label="${name}"]`);
+        const chip = async (chain, which) =>
+        {
+            await pg.locator('#composerscroll').scrollIntoViewIfNeeded();
+
+            const at = await pg.evaluate(
+                ([c, w]) => window.solo.chipOf(c, w), [chain, which]);
+            const box = await pg.locator('#composerscroll').boundingBox();
+
+            await pg.mouse.click(box.x + at.x, box.y + at.y);
+        };
+
+        /* Five channels, and none left to play on the fourth, the bass's. */
+        await agree(',,,,', ',,,,', ',,,,', 'nothing muted to begin with');
+        check(await pg.$$eval('#channels .channel', (rows) =>
+                  rows.map((r) => r.querySelectorAll('.mix').length).join()) ===
+                  '1,1,1,0,1',
+              'a channel no chain plays on has no M or S');
+
+        await press('Mute drums kick');
+        await agree('M-,,,,', 'M-,,,,', 'M,,,,',
+                    "a track's M silences its chain, and its Channels row " +
+                    'says so');
+
+        await chip(0, 0);
+        await agree(',,,,', ',,,,', ',,,,', "the canvas's M takes it back");
+        await chip(0, 0);
+        await agree('M-,,,,', 'M-,,,,', 'M,,,,',
+                    "and the canvas's M shows on the track and the row");
+
+        await press('Mute channel 1');
+        await agree(',,,,', ',,,,', ',,,,',
+                    "the row's M takes back what the others made");
+        check(await pg.evaluate(() =>
+                  document.activeElement.getAttribute('aria-label')) ===
+                  'Mute channel 1',
+              "and the row's button keeps the focus");
+
+        await press('Solo drums snare');
+        await agree('-,S,-,-,-', '-,S,-,-,-', ',S,,,',
+                    "a track's S makes the others inaudible and dims them");
+        await press('Solo drums snare');
+        await agree(',,,,', ',,,,', ',,,,', '...until pressed again');
+
+        /* Channel 5 is the keys', with the bass's chain on it too. */
+        await press('Mute bassline');
+        await agree(',,,M-,', ',,,M-,', ',,,,',
+                    'one of two chains on a channel muted: the row is not ' +
+                    'pressed');
+        await press('Mute channel 5');
+        await agree(',,,M-,M-', ',,,M-,M-', ',,,,M',
+                    "the row's M mutes both chains on its channel");
+
+        /* An edit from a track's keys, which writes the piece. */
+        const text = await pg.evaluate(() => window.solo.genText());
+
+        await pg.locator('#tracks canvas.trackgrid').first().focus();
+        await pg.waitForFunction(() => document.querySelector(
+            '#tracks canvas.trackgrid').height !== 150);
+        await pg.keyboard.press('Enter');
+        await pg.waitForFunction((was) => window.solo.genText() !== was, text,
+                                 { timeout: 15000 });
+        await agree(',,,M-,M-', ',,,M-,M-', ',,,,M',
+                    'a mute survives an edit to the grid');
+        await loaded(() => pg.click('#loadpiece'));
+        await agree(',,,M-,M-', ',,,M-,M-', ',,,,M',
+                    'and a load of the edited piece');
+
+        /* Acetate has a chain of the same name as one muted here. */
+        await loaded(() => pg.selectOption('#piece', 'acetate.gen'));
+        /* A mute of the new piece's own lands after any the load put
+           back. */
+        await pg.click('#channels .mix button >> nth=0');
+
+        let after = [];
+
+        for (let i = 0; i < 50 && !after[0]?.includes('M'); i++)
+        {
+            await new Promise((r) => setTimeout(r, 100));
+            after = (await shown()).chains.split(',');
+        }
+
+        check(after.length === 8 && after[0].includes('M') &&
+              !after[6].includes('M'),
+              `choosing another piece clears it: ${after.join()}`);
+
+        await pickMode(pg, 'band');
+        await pg.selectOption('#piece', 'pulse.gen');
+        await pg.evaluate(() => window.solo.settled());
+
+        const kick = () => pg.evaluate(() =>
+        {
+            const card = document.querySelector('.player[data-chain="kick"]');
+            const row = document.querySelector(
+                '#channels .mix button[aria-label="Mute channel 1"]');
+
+            return `${card?.querySelector('.rest').ariaPressed} ` +
+                   `${card?.classList.contains('resting')} ` +
+                   `${row?.ariaPressed}`;
+        });
+        const kickIs = async (want, what) =>
+        {
+            let got;
+
+            for (let i = 0; i < 50; i++)
+            {
+                got = await kick();
+
+                if (got === want)
+                    break;
+
+                await new Promise((r) => setTimeout(r, 100));
+            }
+
+            check(got === want, `${what}: ${got}`);
+        };
+
+        await kickIs('false false false', 'the kick plays');
+        await press('Mute channel 1');
+        await kickIs('true true true',
+                     "the band's Rest shows a mute made elsewhere");
+        await pg.click('.player[data-chain="kick"] .rest');
+        await kickIs('false false false', 'and takes it back');
+        await pg.click('.player[data-chain="kick"] .rest');
+        await kickIs('true true true', "a Rest shows on the channel's M");
+
+        await pg.context().close();
+    }
+
     for (const e of errors)
         check(false, `page error: ${e}`);
 }

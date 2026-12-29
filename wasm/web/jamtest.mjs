@@ -624,6 +624,26 @@ async function sequenceTogether (pages)
     }
     else
         ok(`and ${pieceFile} carries it on both pages: ${changed[0].trim()}`);
+
+    /* A track's M is the room's. */
+    const kick = '#tracks .mix button[aria-label="Mute kick"]';
+    const muted = (page) => page.$eval(kick, (b) =>
+        `${b.ariaPressed} ${b.closest('.track').classList
+                              .contains('silent')}`);
+    const before = await muted(B.page);
+
+    await A.page.click(kick);
+    await B.page.waitForFunction((sel) =>
+        document.querySelector(sel).closest('.track.silent') !== null, kick,
+        { timeout: 15000 }).catch(() => {});
+
+    const after = await muted(B.page);
+
+    if (before === 'false false' && after === 'true true')
+        ok(`a mute on ${A.label}'s track shows on ${B.label}'s`);
+    else
+        fail(`a mute on ${A.label}'s track: ${B.label}'s was ${before}, ` +
+             `then ${after}`);
 }
 
 /* Both pages into a room on `piece', started, and the mesh up. */

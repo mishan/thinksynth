@@ -1963,6 +1963,27 @@ export function createBand ({ piece, params, vary, keep, rest, say, tell,
 
         restOnLoad: (name) => restNext.add(name),
 
+        /* A player's chain may be muted from any view, or by a peer. */
+        mix (chains)
+        {
+            const now = piece();
+            let moved = false;
+
+            for (const p of now === null ? [] : playersOf(now))
+            {
+                const muted = chains.find((c) => c.name === p.name)?.muted;
+
+                if (muted !== undefined && stateOf(p).resting !== muted)
+                {
+                    stateOf(p).resting = muted;
+                    moved = true;
+                }
+            }
+
+            if (moved)
+                draw();
+        },
+
         /* The section the transport is in, from each tape: the cards and
            the scenes drawn again when it moves on. */
         at (section, isRunning, now, start = 0, length = 0)
