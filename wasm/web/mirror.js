@@ -127,6 +127,7 @@ function showPiece ()
     fitToWidth();
 
     post({ type: 'piece', chains: chainsNow() });
+    mixSaid = '';
     editsShown = M._tw_edit_count();
 }
 
@@ -167,6 +168,41 @@ function chainsNow ()
     }
 
     return chains;
+}
+
+/* Each chain's mute, solo, and whether it is heard after both. */
+function mixNow ()
+{
+    const chains = [];
+
+    for (let c = 0; c < M._tw_chain_count(); c++)
+        chains.push({ name: M.ccall('tw_chain_name', 'string', ['number'],
+                                    [c]),
+                      channel: M._tw_chain_channel(c),
+                      muted: M._tw_chain_muted(c) === 1,
+                      soloed: M._tw_chain_soloed(c) === 1,
+                      audible: M._tw_chain_audible(c) === 1 });
+
+    return chains;
+}
+
+/* The mix as last posted. Posted unasked when it changes, since a command
+   that changes it can come from any view, or any peer. */
+let mixSaid = '';
+
+function tellMix ()
+{
+    if (M === null)
+        return;
+
+    const chains = mixNow();
+    const said = JSON.stringify(chains);
+
+    if (said !== mixSaid)
+    {
+        mixSaid = said;
+        post({ type: 'mixed', chains });
+    }
 }
 
 /* What the piece calls a chain and a stage: what a command names the stage
@@ -848,19 +884,9 @@ function act (m)
                 M.ccall('tw_roll_played_json', 'string')) });
             break;
 
-        /* Each chain's mute, solo, and whether it is heard after both. */
         case 'mix':
-        {
-            const chains = [];
-
-            for (let c = 0; c < M._tw_chain_count(); c++)
-                chains.push({ muted: M._tw_chain_muted(c) === 1,
-                              soloed: M._tw_chain_soloed(c) === 1,
-                              audible: M._tw_chain_audible(c) === 1 });
-
-            post({ type: 'mix', chains });
+            post({ type: 'mix', chains: mixNow() });
             break;
-        }
 
         /* The pointer. The canvas decides what it landed on; whatever it
            wants sent goes back as a gesture to be stamped. */
@@ -1043,4 +1069,5 @@ onmessage = (e) =>
 {
     receive(e.data);
     askToHear(M);
+    tellMix();
 };

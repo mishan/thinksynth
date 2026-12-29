@@ -413,7 +413,7 @@ set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.j
                 ear.js evolve.js evolveui.js
                 growui.js bandchords.js bandideas.js bandkey.js bandview.js canvasview.js composerview.js
                 seqview.js sessionview.js nodeview.js rollview.js tapediff.js offline.js
-                layouts.js packs.js takes.js history.js share.js manifest.json
+                mixbuttons.js layouts.js packs.js takes.js history.js share.js manifest.json
                 silent.js horizon.js lookahead.js thinksynth.js uses.js)
 set(SITE_OUTPUTS "")
 
@@ -689,7 +689,7 @@ set(BUNDLE_SOURCES jam.js chat.js room.js mesh.js editor.js doc.js uses.js clock
                    midi.js midiout.js midioutui.js channelcolor.js ../tape.mjs
                    canvasview.js composerview.js nodeview.js rollview.js
                    tapediff.js offline.js layouts.js sourcebox.js seqview.js
-                   packs.js evolveui.js roomundo.js
+                   packs.js evolveui.js roomundo.js mixbuttons.js
                    thinklang.js bundle.mjs ../../package-lock.json)
 set(BUNDLE_DEPENDS "")
 

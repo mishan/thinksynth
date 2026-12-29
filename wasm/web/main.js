@@ -71,6 +71,7 @@ import { createComposerView } from './composerview.js';
 import { createEvolve } from './evolveui.js';
 import { createGrow } from './growui.js';
 import { createSeqView } from './seqview.js';
+import { mixButtons } from './mixbuttons.js';
 import { LEVEL, createSessionView } from './sessionview.js';
 import { createSynth } from './host.js';
 import { TextHistory } from './history.js';
@@ -2759,7 +2760,7 @@ const band = createBand({
         return applyText(text);
     },
     keep: (p) => freezeChain(p.index, p.name),
-    rest: (p, on) => synth?.mute({ at: -1, chain: p.index, on }),
+    rest: (p, on) => composer?.setMix('mute', p.index, on, p.name),
     say: (text) => status(text, true),
     tell: (text) => status(text),
 
@@ -2915,6 +2916,8 @@ const band = createBand({
                                !confirm('Start a new band? The piece ' +
                                         'you have changed is put away.')))
             return;
+
+        composer?.forgetMix();
 
         const taken = new Set();
         const ops = NEW_BAND.ideas.flatMap(([role, name]) =>
@@ -3949,6 +3952,41 @@ function showKeyChannels (keep = null)
     seq?.setCurrent(was);
 }
 
+/* The chains' mix as the mirror last said it, for the Channels rows. */
+let mixNow = [];
+
+const playingOn = (channel) =>
+    mixNow.flatMap((c, chain) => c.channel === channel ? [{ ...c, chain }]
+                                                       : []);
+
+/* A row's pair, for every chain heard on its channel, kept across a new
+   mix so that a press does not lose the focus. */
+function showChannelMix (line)
+{
+    const channel = Number(line.dataset.channel);
+    const on = playingOn(channel);
+
+    if (on.length === 0)
+    {
+        line.mix?.el.remove();
+        line.mix = undefined;
+        return;
+    }
+
+    if (line.mix === undefined)
+    {
+        line.mix = mixButtons(`channel ${channel + 1}`, (type, set) =>
+        {
+            for (const c of playingOn(channel))
+                composer?.setMix(type, c.chain, set, c.name);
+        });
+        line.querySelector('.chan').after(line.mix.el);
+    }
+
+    line.mix.show({ muted: on.every((c) => c.muted),
+                    soloed: on.every((c) => c.soloed) });
+}
+
 /* One line per channel: its number, and what is on it. A channel the
    piece aimed itself has nothing to choose -- taking its instrument away
    would be the page overriding the piece, which is the wrong way round --
@@ -3969,6 +4007,7 @@ function showChannels ({ tracks = true } = {})
         const num = document.createElement('span');
 
         line.className = 'row channel';
+        line.dataset.channel = String(channel);
         colorBy(line, channel);
 
         num.className = 'chan';
@@ -4025,6 +4064,7 @@ function showChannels ({ tracks = true } = {})
         }
 
         box.append(line);
+        showChannelMix(line);
     }
 
     /* The marks, once the rows they hang off exist. Not awaited: a row that
@@ -4906,6 +4946,19 @@ async function start ()
    log. */
 function fromMirror (m)
 {
+    if (m.type === 'mixed')
+    {
+        mixNow = m.chains;
+        [...$('channels').children].forEach(showChannelMix);
+        seq?.fromMirror(m);
+        composer?.fromMirror(m);
+
+        if (mode() === 'band')
+            band.mix(m.chains);
+
+        return;
+    }
+
     if (band.fromMirror(m))
         return;
 
@@ -5449,6 +5502,8 @@ function showSeq (on)
         toMirror: (m) => synth?.toMirror(m),
         onGesture: (g) => synth?.input({ ...g, at: -1 }),
         onPick: (c) => pickChannel(c, { chosen: true }),
+        onMix: (type, chain, on, name) =>
+            composer?.setMix(type, chain, on, name),
         describeChannel,
 
         /* The same menu the channels list draws, on the track it is

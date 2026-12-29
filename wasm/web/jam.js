@@ -1861,6 +1861,13 @@ function tape (m)
    worklet's, and the rest is a line in the log. */
 function fromMirror (m)
 {
+    if (m.type === 'mixed')
+    {
+        seq?.fromMirror(m);
+        composer?.fromMirror(m);
+        return;
+    }
+
     if (seq !== null && seq.fromMirror(m))
         return;
 
@@ -1920,6 +1927,10 @@ function writeKnob (knob, value)
 const sectionKey = (e) =>
     JSON.stringify(['section', e.at, e.section, e.chain,
                     e.level ?? Number(e.valueText)]);
+
+/* A chain's M or S, from the canvas or a track: the room's mix, so every
+   peer hears the same chains. */
+const sendMix = (type, chain, on) => send(maker[type](chain, on));
 
 /* What the worklet wrote, and of it, what this peer made: into the document.
  *
@@ -2046,9 +2057,7 @@ function showComposer (on)
             send(cmd);
         },
 
-        /* A chain's M or S: the room's mix, so every peer hears the same
-           chains. */
-        onMix: (type, chain, on) => send(maker[type](chain, on)),
+        onMix: sendMix,
 
         /* A knob node dragged on the canvas: the room's knob command. The
            release repeats the last value and is not sent. */
@@ -2104,6 +2113,7 @@ function showSeq (on)
 
     seq ??= createSeqView({ toMirror: (m) => synth?.toMirror(m),
                             onGesture: sendGesture,
+                            onMix: sendMix,
                             leadMs: () => (maker?.knobLead ?? 0) * 1000 });
 
     seq.show(on);
