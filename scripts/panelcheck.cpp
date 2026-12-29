@@ -2533,6 +2533,44 @@ static string spellings (void)
     return out + "]\n";
 }
 
+/* The stage panel's dump, with the plugins handed in: they outlive the
+ * scheduler here for the reason checkStagesIn gives. */
+static int dumpStageIn (const string &dir, const string &piece,
+                        thSynth &synth,
+                        std::map<string, thcPlugin *> &composers)
+{
+    thcScheduler sched(&synth);
+    thcGenLoader loader(composers);
+    thcGenEdit::Doc doc;
+    string why;
+
+    if (!loader.load(piece, &sched) ||
+        thcGenEdit::describe(piece, doc, why) != thcGenEdit::OK)
+    {
+        fprintf(stderr, "panelcheck: the piece did not load: %s\n",
+                why.c_str());
+
+        return 1;
+    }
+
+    StagePanel stage;
+    thPanel stagePanel;
+
+    stage.setPiece(&doc, &sched);
+    stage.setStage(0, 0);
+    stage.build(stagePanel);
+
+    const string stageText = thPanelToJson(stagePanel) + "\n";
+
+    if (!writeFile((std::filesystem::path(dir) / "stage.json").string(),
+                   stageText))
+        return 1;
+
+    fputs(stageText.c_str(), stdout);
+
+    return 0;
+}
+
 static int dumpTo (const string &dir, const string &pluginPath,
                    const string &instrument, const string &piece)
 {
@@ -2584,40 +2622,13 @@ static int dumpTo (const string &dir, const string &pluginPath,
 
     loadComposers(pluginPath, composers);
 
-    thcScheduler sched(&synth);
-    thcGenLoader loader(composers);
-    thcGenEdit::Doc doc;
-    string why;
-
-    if (!loader.load(piece, &sched) ||
-        thcGenEdit::describe(piece, doc, why) != thcGenEdit::OK)
-    {
-        fprintf(stderr, "panelcheck: the piece did not load: %s\n",
-                why.c_str());
-
-        return 1;
-    }
-
-    StagePanel stage;
-    thPanel stagePanel;
-
-    stage.setPiece(&doc, &sched);
-    stage.setStage(0, 0);
-    stage.build(stagePanel);
-
-    const string stageText = thPanelToJson(stagePanel) + "\n";
-
-    if (!writeFile((std::filesystem::path(dir) / "stage.json").string(),
-                   stageText))
-        return 1;
-
-    fputs(stageText.c_str(), stdout);
+    const int rc = dumpStageIn(dir, piece, synth, composers);
 
     for (std::map<string, thcPlugin *>::iterator i = composers.begin();
          i != composers.end(); ++i)
         delete i->second;
 
-    return 0;
+    return rc;
 }
 
 int main (int argc, char **argv)
