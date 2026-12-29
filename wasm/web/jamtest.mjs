@@ -646,6 +646,100 @@ async function sequenceTogether (pages)
              `then ${after}`);
 }
 
+/*
+ * seq.gen with its grids on `pattern = @pattern': the knob turned to 2 on
+ * one page and a cell of the snare's clicked on the other. The second
+ * pattern is what both play, and the click is in its cells on both.
+ */
+async function patternTogether (pages)
+{
+    const [A, B] = pages;
+
+    await enter(pages, 'jampattern', SEQ_PIECE);
+
+    const name = await A.page.evaluate(() => window.jam.piece());
+
+    await A.page.evaluate(() => window.jam.play());
+    /* Apply before the transport runs is another Play. */
+    await new Promise((r) => setTimeout(r, 3000));
+    await A.page.evaluate((file) =>
+    {
+        window.jam.setFile(file, window.jam.file(file)
+            .replace('tempo 118;', 'tempo 118;\n@pattern = 1;\n' +
+                     '@pattern.min = 1;\n@pattern.max = 4;')
+            .replace(/listen = 0;/g, 'listen = 0;\n        ' +
+                     'pattern = @pattern;'));
+        window.jam.apply();
+    }, name);
+
+    await B.page.locator('#seqview').scrollIntoViewIfNeeded();
+    await B.page.waitForFunction(() => window.jam.edits() === 1 &&
+        [...document.querySelectorAll('#tracks canvas.trackgrid')]
+            .every((c) => c.height !== 150), null, { timeout: 15000 });
+    await A.page.$eval('#knobs .panelrow[data-knob="pattern"] ' +
+                       'input[type="range"]', (input) =>
+    {
+        input.value = 2;
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new Event('change'));
+    });
+
+    for (const { page } of pages)
+        await page.waitForFunction(
+            (file) => /^@pattern = 2;/m.test(window.jam.file(file)), name,
+            { timeout: 15000 });
+
+    const box = await B.page.locator('#tracks .track:nth-child(2) canvas')
+        .boundingBox();
+
+    await B.page.mouse.click(box.x + box.width * 2.5 / 16,
+                             box.y + box.height / 2);
+
+    for (const { page } of pages)
+        await page.waitForFunction(
+            (file) => /cells2\s*=/.test(window.jam.file(file)), name,
+            { timeout: 15000 });
+
+    /* Two bars for the click to be played. */
+    await new Promise((r) => setTimeout(r, 4500));
+    await A.page.evaluate(() => window.jam.stop());
+    await new Promise((r) => setTimeout(r, 2000));
+
+    const docs = await Promise.all(pages.map(({ page }) =>
+        page.evaluate((file) => window.jam.file(file), name)));
+    const snare = docs[0].split('\nchain ')[2];
+
+    if (docs[0] === docs[1] &&
+        /cells2\s*=\s*"..x.x.......x...";/.test(snare) &&
+        /cells\s*=\s*"....x.......x...";/.test(snare) &&
+        docs[0].match(/cells2/g).length === 1)
+        ok('a click in the pattern a knob picked is in its cells on both ' +
+           'pages, and in no other');
+    else
+        fail(`a click in pattern 2: the documents ${docs[0] === docs[1]
+                 ? 'agree' : 'differ'}, the snare is ${snare}`);
+
+    const played = await Promise.all(pages.map(({ page }) =>
+        page.evaluate(() => window.jam.tape())));
+    const stopAt = (await A.page.evaluate(() => window.jam.sent()))
+        .find((c) => c.op === 'stop').at;
+    const tapes = played.map((t) => tapeBefore(t, stopAt));
+    /* The snare's third step, which only pattern 2 has a note on. */
+    const third = tapes[0].split('\n').filter((l) =>
+    {
+        const [type, at, channel] = l.split(' ');
+
+        return type === 'N' && channel === '1' &&
+               Math.round(at / (60 / 118 / 4)) % 16 === 2;
+    }).length;
+
+    if (tapes[0] === tapes[1] && third > 0)
+        ok(`and both pages play it: ${third} of the clicked step`);
+    else
+        fail(`pattern 2 in a room: the tapes ${tapes[0] === tapes[1]
+                 ? 'agree' : 'differ'}, ${third} notes of the clicked step`);
+}
+
 /* Both pages into a room on `piece', started, and the mesh up. */
 async function enter (pages, room, piece)
 {
@@ -3955,6 +4049,10 @@ try
     /* ---- and clicks a cell in a Sequencer ---- */
 
     await sequenceTogether(pages);
+
+    /* ---- and in a piece whose grids play a pattern a knob picks ---- */
+
+    await patternTogether(pages);
 
     /* ---- and picks an instrument for a seat while it plays ---- */
 

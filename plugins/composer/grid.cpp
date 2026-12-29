@@ -74,6 +74,10 @@
  * is the same edit a click makes, arriving from the hands instead.
  * `listen = 0' turns it off, which is what a written pattern wants.
  *
+ * FOUR PATTERNS. `cells' and `cells2' to `cells4'; `pattern' says which
+ * plays and is edited. An unwritten one is `cells' until something draws
+ * on it.
+ *
  * DETERMINISM. There is no randomness here at all, and no use of the
  * instance seed: the pattern is the pattern. A grid nobody touched
  * replays exactly; a grid somebody clicked replays given the same
@@ -96,12 +100,17 @@
 #include "thcdraw.h"
 
 enum { P_CELLS, P_STEPS, P_ROWS, P_NOTES, P_PERIOD, P_HOLD, P_VEL,
-       P_ACCENT, P_LISTEN, P_PASS, P_MODE, P_COUNT };
+       P_ACCENT, P_LISTEN, P_PASS, P_MODE, P_CELLS2, P_CELLS3, P_CELLS4,
+       P_PATTERN, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
 #define MAX_STEPS 64
 #define MAX_ROWS  32
+#define PATTERNS  4
+
+static const int cellsParam[PATTERNS] =
+    { P_CELLS, P_CELLS2, P_CELLS3, P_CELLS4 };
 
 /* What a cell holds. Stored rather than re-derived from the text so a
    click has somewhere to land. */
@@ -151,6 +160,14 @@ composer_init (thcComposerInfo *info)
           THC_PARAM_INT, 0, 1, 1, NULL, NULL },
         { "mode",   "a degree scale the piece declares; its ladder starts "
           "at the first note", THC_PARAM_MODE, 0, 0, 0, "", NULL },
+        { "cells2", "pattern 2, as cells; empty plays cells",
+          THC_PARAM_STRING, 0, 0, 0, "", NULL },
+        { "cells3", "pattern 3, as cells; empty plays cells",
+          THC_PARAM_STRING, 0, 0, 0, "", NULL },
+        { "cells4", "pattern 4, as cells; empty plays cells",
+          THC_PARAM_STRING, 0, 0, 0, "", NULL },
+        { "pattern", "which pattern plays and is edited", THC_PARAM_INT,
+          1, PATTERNS, 1, NULL, NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -166,18 +183,28 @@ composer_init (thcComposerInfo *info)
 
 /* ---- the pattern ------------------------------------------------------- */
 
+struct Pattern {
+    std::vector<char> cells;     /* steps * rows, row 0 at the bottom   */
+    std::string text;            /* what cells was built from           */
+    std::string captured;        /* what composer_capture last returned */
+
+    /* Set by a click or by a note landing, cleared once the param has
+       been re-read: the grid and the text no longer agree, and the one
+       in front of somebody is the grid. */
+    bool touched = false;
+};
+
 struct State {
     const thcParams *params;
 
     int steps, rows;
-    std::vector<char> cells;     /* steps * rows, row 0 at the bottom   */
+    Pattern pattern[PATTERNS];
+    int current = 0;
+    int playedSteps = 0;         /* the length the last tick played     */
 
     std::vector<int>  ladder;
     std::string       ladderText;
     thcMode           mode;
-
-    std::string cellsText;       /* what cells was built from           */
-    std::string captured;        /* what composer_capture last returned */
 
     /* Where the playhead is, and the step the last tick played: which
        column it was and when it began, so an arriving note's time can
@@ -191,11 +218,6 @@ struct State {
     /* A step in beats and a bar in beats, as the last tick heard them,
        for the picture's beat and bar lines; 0 before one has. */
     double stepBeats = 0, meter = 0;
-
-    /* Set by a click or by a note landing, cleared once the param has
-       been re-read: the grid and the text no longer agree, and the one
-       in front of somebody is the grid. */
-    bool touched;
 
     /* What the gesture under way is doing, and where it started.
      *
@@ -223,6 +245,34 @@ static int
 idx (const State *st, int x, int y)
 {
     return y * st->steps + x;
+}
+
+static bool
+written (const Pattern &p)
+{
+    return p.touched || !p.text.empty();
+}
+
+/* The cells of the current pattern, to read: `cells' until it is written. */
+static const std::vector<char> &
+shown (const State *st)
+{
+    const Pattern &p = st->pattern[st->current];
+
+    return st->current && !written(p) ? st->pattern[0].cells : p.cells;
+}
+
+/* The same to write, which makes it the pattern's own. */
+static std::vector<char> &
+drawn (State *st)
+{
+    Pattern &p = st->pattern[st->current];
+
+    if (st->current && !written(p))
+        p.cells = st->pattern[0].cells;
+
+    p.touched = true;
+    return p.cells;
 }
 
 /* One character of the pattern. Everything that is not a cell has been
@@ -256,9 +306,10 @@ charOf (char cell)
  * wider grid should still land, one row at a time, rather than fail.
  */
 static void
-parseCells (State *st, const std::string &text)
+parseCells (const State *st, std::vector<char> &cells,
+            const std::string &text)
 {
-    st->cells.assign((size_t)st->steps * st->rows, CELL_OFF);
+    cells.assign((size_t)st->steps * st->rows, CELL_OFF);
 
     int x = 0, row = 0;
 
@@ -280,14 +331,14 @@ parseCells (State *st, const std::string &text)
             continue;
 
         if (x < st->steps)
-            st->cells[idx(st, x, st->rows - 1 - row)] = cellOf(c);
+            cells[idx(st, x, st->rows - 1 - row)] = cellOf(c);
 
         x++;
     }
 }
 
 static std::string
-cellsToString (const State *st)
+cellsToString (const State *st, const std::vector<char> &cells)
 {
     std::string out;
 
@@ -299,7 +350,7 @@ cellsToString (const State *st)
             out += '/';
 
         for (int x = 0; x < st->steps; x++)
-            out += charOf(st->cells[idx(st, x, y)]);
+            out += charOf(cells[idx(st, x, y)]);
     }
 
     return out;
@@ -338,29 +389,12 @@ parseLadder (State *st, const char *text)
  * has no other copy.
  */
 static void
-refresh (State *st)
+refreshPattern (const State *st, Pattern &q, const std::string &text,
+                int oldSteps, int oldRows)
 {
-    const thcParams *p = st->params;
-    const int steps = thcParamInt(p, paramIndex[P_STEPS], 1, MAX_STEPS);
-    const int rows = thcParamInt(p, paramIndex[P_ROWS], 1, MAX_ROWS);
+    const bool resized = (st->steps != oldSteps || st->rows != oldRows);
 
-    const char *cells =
-        st->params->get_string(st->params->ctx, paramIndex[P_CELLS]);
-    const char *notes =
-        st->params->get_string(st->params->ctx, paramIndex[P_NOTES]);
-
-    const std::string cellsText = cells ? cells : "";
-    const std::string notesText = notes ? notes : "";
-
-    if (notesText != st->ladderText || st->ladder.empty())
-    {
-        st->ladderText = notesText;
-        parseLadder(st, notesText.c_str());
-    }
-
-    const bool resized = (steps != st->steps || rows != st->rows);
-
-    if (!resized && cellsText == st->cellsText && !st->cells.empty())
+    if (!resized && text == q.text && !q.cells.empty())
         return;
 
     /* A pattern that was clicked, and a param that has since changed.
@@ -374,9 +408,9 @@ refresh (State *st)
      *
      * Telling them apart is exact rather than heuristic, because the
      * plugin remembers the last text it gave out. */
-    if (!resized && st->touched && cellsText == st->captured)
+    if (!resized && q.touched && text == q.captured)
     {
-        st->cellsText = cellsText;
+        q.text = text;
         return;
     }
 
@@ -398,37 +432,67 @@ refresh (State *st)
      * remembered -- the alternative is state with no way into the file
      * and no way to see it.
      */
-    if (resized && st->touched && cellsText == st->cellsText &&
-        !st->cells.empty())
+    if (resized && q.touched && text == q.text && !q.cells.empty())
     {
-        std::vector<char> kept((size_t)steps * rows, CELL_OFF);
+        std::vector<char> kept((size_t)st->steps * st->rows, CELL_OFF);
 
-        const int cols = steps < st->steps ? steps : st->steps;
-        const int keptRows = rows < st->rows ? rows : st->rows;
+        const int cols = st->steps < oldSteps ? st->steps : oldSteps;
+        const int keptRows = st->rows < oldRows ? st->rows : oldRows;
 
         for (int y = 0; y < keptRows; y++)
             for (int x = 0; x < cols; x++)
-                kept[(size_t)y * steps + x] = st->cells[idx(st, x, y)];
+                kept[(size_t)y * st->steps + x] =
+                    q.cells[(size_t)y * oldSteps + x];
 
-        st->cells.swap(kept);
-        st->steps = steps;
-        st->rows = rows;
-
-        if (st->pos >= st->steps)
-            st->pos = 0;
-
-        if (st->posStep >= st->steps)
-            st->posStep = 0;
-
+        q.cells.swap(kept);
         return;
     }
 
+    q.text = text;
+    q.touched = false;
+
+    parseCells(st, q.cells, text);
+}
+
+static void
+refresh (State *st)
+{
+    const thcParams *p = st->params;
+    const int steps = thcParamInt(p, paramIndex[P_STEPS], 1, MAX_STEPS);
+    const int rows = thcParamInt(p, paramIndex[P_ROWS], 1, MAX_ROWS);
+    const int current =
+        thcParamInt(p, paramIndex[P_PATTERN], 1, PATTERNS) - 1;
+
+    const char *notes =
+        st->params->get_string(st->params->ctx, paramIndex[P_NOTES]);
+    const std::string notesText = notes ? notes : "";
+
+    if (notesText != st->ladderText || st->ladder.empty())
+    {
+        st->ladderText = notesText;
+        parseLadder(st, notesText.c_str());
+    }
+
+    /* A gesture belongs to the pattern it began on. */
+    if (current != st->current)
+    {
+        st->current = current;
+        st->gesture = State::NONE;
+    }
+
+    const int oldSteps = st->steps, oldRows = st->rows;
+
     st->steps = steps;
     st->rows = rows;
-    st->cellsText = cellsText;
-    st->touched = false;
 
-    parseCells(st, cellsText);
+    for (int k = 0; k < PATTERNS; k++)
+    {
+        const char *cells = st->params->get_string(st->params->ctx,
+                                                   paramIndex[cellsParam[k]]);
+
+        refreshPattern(st, st->pattern[k], cells ? cells : "",
+                       oldSteps, oldRows);
+    }
 
     if (st->pos >= st->steps)
         st->pos = 0;
@@ -447,7 +511,6 @@ composer_create (const thcParams *params)
     st->pos = 0;
     st->posStep = 0;
     st->posAt = 0;
-    st->touched = false;
     st->gesture = State::NONE;
     st->paintX = st->paintY = -1;
     st->paintTo = CELL_OFF;
@@ -515,7 +578,7 @@ tiedLength (const State *st, int x, int y)
     int n = 1;
 
     while (x + n < st->steps &&
-           st->cells[idx(st, x + n, y)] == CELL_TIE)
+           shown(st)[idx(st, x + n, y)] == CELL_TIE)
         n++;
 
     return n;
@@ -541,6 +604,13 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     const int accent = thcParamInt(p, paramIndex[P_ACCENT], -10000, 10000);
     const double hold = getp(st, P_HOLD);
 
+    /* A length changed while playing: the step a pattern that had always
+       been that long would be on, so that step 1 stays on the bar line. */
+    if (st->playedSteps && st->playedSteps != st->steps && st->stepBeats > 0)
+        st->pos = (int)(std::llround(t->beat / st->stepBeats) % st->steps);
+
+    st->playedSteps = st->steps;
+
     /* Which step this is and where it started, for receive to measure
        against. Both, because `pos' advances below: a note arriving after
        it has belongs to the step that just played. */
@@ -549,7 +619,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 
     for (int y = 0; y < st->rows; y++)
     {
-        const char cell = st->cells[idx(st, st->pos, y)];
+        const char cell = shown(st)[idx(st, st->pos, y)];
 
         if (cell != CELL_HIT && cell != CELL_ACCENT)
             continue;
@@ -659,16 +729,10 @@ composer_receive (void *state, const thcEvent *ev, thcEventSink *out)
                 x = (int)(((col % st->steps) + st->steps) % st->steps);
             }
 
-            char *cell = &st->cells[idx(st, x, y)];
+            char *cell = &drawn(st)[idx(st, x, y)];
 
             *cell = (listen == 2 && *cell != CELL_OFF) ? CELL_OFF
                                                        : CELL_HIT;
-
-            /* The same flag a click sets, and for the same reason: the
-               grid and the param no longer agree, and a Capture that
-               round-trips must not be mistaken for somebody restating
-               the pattern. */
-            st->touched = true;
         }
     }
 
@@ -716,28 +780,30 @@ setLength (State *st, int x, int y, int steps)
     if (x < 0 || y < 0 || x >= st->steps || y >= st->rows)
         return;
 
-    const char here = st->cells[idx(st, x, y)];
+    const char here = shown(st)[idx(st, x, y)];
 
     if (here != CELL_HIT && here != CELL_ACCENT)
         return;
 
+    std::vector<char> &cells = drawn(st);
+
     for (int i = x + 1; i < st->steps; i++)
     {
-        const char cell = st->cells[idx(st, i, y)];
+        const char cell = cells[idx(st, i, y)];
 
         if (i - x < steps)
         {
             if (cell != CELL_OFF && cell != CELL_TIE)
                 break;               /* another note: stop short of it */
 
-            st->cells[idx(st, i, y)] = CELL_TIE;
+            cells[idx(st, i, y)] = CELL_TIE;
         }
         else
         {
             if (cell != CELL_TIE)
                 break;               /* the tail has ended            */
 
-            st->cells[idx(st, i, y)] = CELL_OFF;
+            cells[idx(st, i, y)] = CELL_OFF;
         }
     }
 }
@@ -761,7 +827,7 @@ inGrid (const State *st, int x, int y)
 static void
 cycle (State *st, int x, int y)
 {
-    char *cell = &st->cells[idx(st, x, y)];
+    char *cell = &drawn(st)[idx(st, x, y)];
 
     if (*cell == CELL_HIT)
         *cell = CELL_ACCENT;
@@ -772,8 +838,6 @@ cycle (State *st, int x, int y)
     }
     else
         *cell = CELL_HIT;
-
-    st->touched = true;
 }
 
 extern "C" THINK_PLUGIN_API void
@@ -855,7 +919,7 @@ composer_input (void *state, const thcInputEvent *ev)
      */
     if (ev->type == THC_IN_PRESS)
     {
-        const char was = st->cells[idx(st, x, y)];
+        const char was = shown(st)[idx(st, x, y)];
 
         st->moved = false;
         st->anchorX = x;
@@ -899,7 +963,7 @@ composer_input (void *state, const thcInputEvent *ev)
 
         setLength(st, st->anchorX, st->anchorY,
                   x > st->anchorX ? x - st->anchorX + 1 : 1);
-        st->touched = true;
+        drawn(st);
         return;
     }
 
@@ -919,30 +983,41 @@ composer_input (void *state, const thcInputEvent *ev)
     if (st->paintTo == CELL_OFF)
         setLength(st, x, y, 1);
 
-    st->cells[idx(st, x, y)] = st->paintTo;
-    st->touched = true;
+    drawn(st)[idx(st, x, y)] = st->paintTo;
 }
 
-/* The pattern as text, for the host to write back into the file. Only
-   the cells param has anything to say; everything else about this
-   plugin is already in the file, unchanged. */
+/* The patterns as text, for the host to write back into the file. Only
+   the cells params have anything to say; everything else about this
+   plugin is already in the file, unchanged. Of the patterns not playing,
+   only one somebody drew on, so that a click in one never writes or
+   shortens another. */
 extern "C" THINK_PLUGIN_API const char *
 composer_capture (void *state, int index)
 {
     State *st = static_cast<State *>(state);
 
-    if (index != paramIndex[P_CELLS])
-        return NULL;
+    for (int k = 0; k < PATTERNS; k++)
+    {
+        if (index != paramIndex[cellsParam[k]])
+            continue;
 
-    /* What is playing now, which is what capture means -- and the grid
-       is only guaranteed current after a refresh. tick, draw and input
-       all call one, so in practice it has usually happened; in practice
-       is not a contract. */
-    refresh(st);
+        /* What is playing now, which is what capture means -- and the grid
+           is only guaranteed current after a refresh. tick, draw and input
+           all call one, so in practice it has usually happened; in practice
+           is not a contract. */
+        refresh(st);
 
-    st->captured = cellsToString(st);
+        Pattern &p = st->pattern[k];
 
-    return st->captured.c_str();
+        if (k != st->current && !p.touched)
+            return NULL;
+
+        p.captured = cellsToString(st, k == st->current ? shown(st) : p.cells);
+
+        return p.captured.c_str();
+    }
+
+    return NULL;
 }
 
 /* ---- draw -------------------------------------------------------------- */
@@ -970,7 +1045,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
 
         for (int x = 0; x < st->steps; x++)
         {
-            const char cell = st->cells[idx(st, x, y)];
+            const char cell = shown(st)[idx(st, x, y)];
             const double px = x * cw;
             const double py = row * ch;
 

@@ -1491,19 +1491,39 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
        which kept the empty row above a bass line and dropped the root the
        line was written on. From the bottom instead, as the grid itself
        does for one somebody has drawn on. */
-    const int cellsAt = s->plugin->paramIndex("cells");
-    const std::string cells =
-        cellsAt >= 0 ? s->plugin->capture(s->state, cellsAt) : std::string();
+    std::vector<std::pair<std::string, std::string> > patterns;
+
+    for (const char *cells : { "cells", "cells2", "cells3", "cells4" })
+    {
+        const int at = s->plugin->paramIndex(cells);
+
+        if (at < 0)
+            continue;
+
+        /* Captured for the one playing and any drawn on; as written for
+           the rest, and an unwritten pattern stays so. */
+        const std::string written = s->params.getString(at);
+        const std::string drawn = s->plugin->capture(s->state, at);
+
+        if (std::string(cells) == "cells" || !written.empty())
+            patterns.emplace_back(cells, drawn.empty() ? written : drawn);
+    }
+
     const std::string name = doc_.chains[ci].name;
 
     if (!editOk(thcGenEdit::setParam(workPath_, name, (int)si, "rows",
                                      std::to_string(want), why), why))
         return false;
 
-    return cells.empty() ||
-           editOk(thcGenEdit::setParam(workPath_, name, (int)si, "cells",
-                                       "\"" + bottomRows(cells, want) + "\"",
-                                       why), why);
+    for (const auto &p : patterns)
+        if (!p.second.empty() &&
+            !editOk(thcGenEdit::setParam(workPath_, name, (int)si, p.first,
+                                         "\"" + bottomRows(p.second, want) +
+                                             "\"",
+                                         why), why))
+            return false;
+
+    return true;
 }
 
 /* Whether a knob sets a grid's size, which then shows part of what is

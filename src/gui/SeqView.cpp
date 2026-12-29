@@ -502,7 +502,12 @@ SeqView::trackCells (size_t i) const
     if (s == NULL || !s->plugin->hasCapture())
         return "";
 
-    return s->plugin->capture(s->state, s->plugin->paramIndex("cells"));
+    /* The pattern playing (grid.cpp). */
+    const int at = s->plugin->paramIndex("pattern");
+    const int n = at < 0 ? 1 : std::max(1, std::min(4, (int)s->params.get(at)));
+
+    return s->plugin->capture(s->state, s->plugin->paramIndex(
+        n > 1 ? "cells" + std::to_string(n) : "cells"));
 }
 
 /* The cells' text read as the grid writes it (grid.cpp): rows split at

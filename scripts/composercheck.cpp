@@ -1750,6 +1750,107 @@ runMidiIn (const std::string &pluginPath)
     return failures;
 }
 
+/* A grid on its second pattern, chosen by a knob: the pane says, clicks and
+   keeps that one, and an instrument change reshapes every written one. */
+static void
+runSequencerPattern (const std::string &pluginPath)
+{
+    const std::string tmp = stagePiece(
+            "name \"patterns\";\n"
+            "@pattern = 2;\n"
+            "instrument bass { dsp \"ebass.dsp\"; };\n"
+            "chain line {\n"
+            "    stage seq gen::grid { steps = 4; rows = 2; "
+            "cells = \"..../x...\"; cells2 = \"..../.x..\"; "
+            "cells3 = \"..../..x.\"; pattern = @pattern; };\n"
+            "    sink { instrument = bass; };\n"
+            "};\n");
+
+    if (tmp.empty())
+    {
+        fail("could not make a scratch piece");
+        return;
+    }
+
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+
+    TestComposer *win = new TestComposer(&synth);
+    Gtk::Window *host = new Gtk::Window;
+
+    host->set_default_size(800, 500);
+    host->set_child(win->sequencerView());
+    host->set_visible(true);
+    win->setSequencerShown(true);
+    pump(10);
+
+    SeqView &seq = win->seq_;
+    Gtk::DrawingArea *line = seq.trackArea(0);
+
+    if (line != NULL && line->get_width() > 0 &&
+        seq.trackCells(0) == "..../.x..")
+    {
+        /* The third step of the bottom row. */
+        const double x = line->get_width() * 2.5 / 4;
+        const double y = line->get_height() * 0.75;
+
+        seq.input(0, THC_IN_PRESS, x, y, 1);
+        seq.input(0, THC_IN_RELEASE, x, y, 1);
+        seq.signal_edited().emit(0, 0);
+        pump(2);
+
+        /* And the keys: the cursor starts on the top left. */
+        seq.key(0, GDK_KEY_Return, Gdk::ModifierType(0));
+        pump(2);
+
+        const std::string text = readAll(win->workPath_);
+
+        if (seq.trackCells(0) == "x.../.xx." &&
+            seq.trackSaid(0).find("step 1: note") != std::string::npos &&
+            text.find("cells2 = \"x.../.xx.\"") != std::string::npos &&
+            text.find("cells = \"..../x...\"") != std::string::npos)
+            ok("the sequencer shows, clicks, keys and keeps the pattern "
+               "playing");
+        else
+        {
+            printf("%s\n%s\n", seq.trackCells(0).c_str(), text.c_str());
+            fail("the sequencer shows, clicks, keys and keeps the pattern "
+                 "playing");
+        }
+    }
+    else
+        fail("the sequencer does not show the pattern playing");
+
+    if (win->setTrackInstrument(0, 0, "kick909.dsp", false))
+    {
+        pump(6);
+
+        const std::string text = readAll(win->workPath_);
+
+        if (text.find("rows = 1;") != std::string::npos &&
+            text.find("cells = \"x...\"") != std::string::npos &&
+            text.find("cells2 = \".xx.\"") != std::string::npos &&
+            text.find("cells3 = \"..x.\"") != std::string::npos &&
+            text.find("cells4") == std::string::npos)
+            ok("every written pattern keeps its root row, one row tall");
+        else
+        {
+            printf("%s\n", text.c_str());
+            fail("every written pattern keeps its root row, one row tall");
+        }
+    }
+    else
+        fail("the pattern track's instrument could not be changed");
+
+    host->unset_child();
+    delete host;
+    delete win;
+    pump(2);
+
+    std::error_code ec;
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
 /* The sequencer pane: one track per `gen::grid', as tall as its grid has
  * rows, and a gesture on one written into the work file when it ends --
  * which is what makes Save keep a pattern drawn there.
@@ -1935,6 +2036,8 @@ runSequencer (const std::string &pluginPath)
 
         std::filesystem::remove_all(tmp, ec);
     }
+
+    runSequencerPattern(pluginPath);
 
     return failures;
 }
