@@ -245,6 +245,28 @@ for (const page of pages)
     }
 }
 
+/* ---- the solo page's frame ---- */
+
+{
+    const source = read('main.js');
+    const areas = literal(source, 'AREAS') ?? [];
+    const views = Object.values(literal(source, 'VIEWS') ?? {});
+    const ids = [...areas.flatMap((a) => a.holds),
+                 ...views.flatMap((v) => v.views.flat())];
+    const unknown = ids.filter((id) => !pages[0].catalog.includes(id));
+    const least = areas.filter((a) => a.side !== 'bottom')
+        .reduce((n, a) => n + a.min, 0);
+
+    check(ids.length > 0 && unknown.length === 0,
+          `the frame's areas and views name only panes this page has: ${
+              unknown.join(' ')}`);
+
+    /* 320 is what frame.js keeps for the stage. */
+    check(least > 0 && least + 320 < 58 * 16,
+          `its columns at their narrowest, ${least}, leave the stage room ` +
+          'in the narrowest window it turns on at');
+}
+
 /* ---- and what the two share ---- */
 
 /* The same pane on both pages is the same pane: the markup is written

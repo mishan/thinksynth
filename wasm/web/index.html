@@ -11,6 +11,7 @@
 <meta name="theme-color" content="#241c3a">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="panes.css">
+<link rel="stylesheet" href="frame.css">
 </head>
 <body data-unstarted>
 <!-- The chrome: the title, what to play, the transport, and whatever the
@@ -153,13 +154,13 @@
     <input id="openfile" type="file" accept=".gen,text/plain" hidden>
   </span>
 
-  <!-- The panes put away, and the way back to the mode's own layout. A phone
-       has them in its menu. -->
+  <!-- The areas to show, what else there is to put on the stage, and the way
+       back to the defaults (frame.js). A phone has its menu. -->
   <details id="panesmenu" hidden>
-    <summary>Panes</summary>
+    <summary>View</summary>
     <div class="panesmenubox">
       <div id="closedpanes">
-        <p class="hint menunone">None closed: every pane is open.</p>
+        <p class="hint menunone">Everything is on the page.</p>
       </div>
       <button id="panesreset">Reset layout</button>
     </div>

@@ -1274,6 +1274,13 @@ jobs:
         working-directory: wasm/web
         run: node panecheck.mjs ../../build-web
 
+      # The solo page's fixed frame, over a page of its own: what goes where
+      # in any table of areas and views, the borders, and what is kept.
+      - name: The frame
+        if: matrix.browser == 'chromium'
+        working-directory: wasm/web
+        run: node framecheck.mjs ../../build-web
+
       # Who has the computer keyboard: the letters are the instrument, and
       # every control on the page is something that would rather have them.
       # A list chosen from used to keep them until something else was

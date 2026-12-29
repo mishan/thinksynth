@@ -18,7 +18,7 @@
  */
 
 /*
- * panecheck.mjs -- the tiled page, in a browser.
+ * panecheck.mjs -- the pages laid out, in a browser.
  *
  *   cd wasm/web && npm ci && npx playwright install chromium
  *   node panecheck.mjs [BUILD_DIR]
@@ -119,6 +119,21 @@ const photograph = () => page.evaluate(() =>
                 el.tagName === 'DETAILS' ? el.open : null];
     }));
 
+/* Onto the stage from the View menu, as a person gets there. */
+const view = async (on, id) =>
+{
+    await on.click('#panesmenu summary');
+    await on.click(`#panereopen-${id}`);
+};
+
+/* An area shown or hidden by its check in the View menu. */
+const area = async (on, id) =>
+{
+    await on.click('#panesmenu summary');
+    await on.click(`#frameshow-${id}`);
+    await on.keyboard.press('Escape');
+};
+
 let page = null;
 
 try
@@ -164,8 +179,7 @@ try
     await pickMode(page, 'patch');
 
     /* And the verbs a pane has, asked of a page that has never tiled:
-       there is no layout yet to raise one in and no drawer to put one
-       into, because the page is the document it always was. Asking anyway
+       there is no layout yet to raise one in and no drawer to shut, because the page is the document it always was. Asking anyway
        is quiet rather than an error -- whatever calls them does not know
        which side of the threshold it is on. */
     check(await page.evaluate(() =>
@@ -173,7 +187,7 @@ try
               try
               {
                   window.solo.pane('present', 'detail');
-                  window.solo.pane('close', 'detail');
+                  window.solo.pane('dismiss', 'devices');
 
                   return window.solo.layout() === null &&
                          document.getElementById('detail').isConnected &&
@@ -185,7 +199,7 @@ try
                   return false;
               }
           }),
-          'and raising or closing a pane there is quiet, not an error');
+          'and raising or dismissing a pane there is quiet, not an error');
 
     const before = await photograph();
 
@@ -256,38 +270,39 @@ try
     await page.waitForFunction(
         () => document.body.classList.contains('tiled'));
 
+    /* What a mode has: on the screen, or in the View menu. */
     const inMode = () => page.evaluate(() =>
         window.solo.panes().filter(
             (id) => document.getElementById(`pane-${id}`)
-                            .checkVisibility()));
+                            .checkVisibility() ||
+                    document.getElementById(`panereopen-${id}`) !== null));
 
     const patching = await inMode();
 
     await pickMode(page, 'piece');
     await page.waitForFunction(
-        () => document.getElementById('pane-roll').checkVisibility());
+        () => document.getElementById('pane-composerview').checkVisibility());
 
     const piecing = await inMode();
 
     check(!patching.includes('roll') && piecing.includes('roll') &&
           patching.includes('patchsource') &&
           !piecing.includes('patchsource'),
-          'a mode switch takes its panes out of the layout and puts the ' +
-          `other mode's in: ${patching.length} panes to ${piecing.length}`);
+          'a mode switch takes its panes away and puts the other mode\'s ' +
+          `in: ${patching.length} panes to ${piecing.length}`);
 
     await pickMode(page, 'patch');
     await page.waitForFunction(
-        () => !document.getElementById('pane-roll').checkVisibility());
+        () => !document.getElementById('pane-composerview').checkVisibility());
 
     check(JSON.stringify(await inMode()) === JSON.stringify(patching),
           'and switching back puts the first mode\'s panes where they were');
 
     /* ---- a pane nobody is looking at ---- */
 
-    /* The frame loop, which is what a tiler is for on a page with two
-       canvases in it. The graph is folded away in the document, so it is
-       in the drawer rather than in the layout, and neither of them should
-       be asking the mirror for anything in patch mode. */
+    /* The frame loop, which is what hiding is for on a page with canvases
+       in it: in patch mode neither the piece's picture nor its tracks
+       should be asking the mirror for anything. */
     await started(page);
 
     /* ---- and the chrome, which is one strip ---- */
@@ -321,10 +336,9 @@ try
 
     await pickMode(page, 'piece');
 
-    /* Piece mode opens on the piece's picture, with the sequencer the tab
-       behind it, so it is the picture that starts asking for frames --
-       and the two of them share a leaf, which is the whole point: one
-       picture is drawn and not two. */
+    /* Piece mode opens on the piece's picture, with the sequencer another
+       view of the stage, so it is the picture that starts asking for
+       frames: one picture is drawn and not two. */
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
@@ -332,26 +346,23 @@ try
           'the piece\'s picture asks for frames when its pane is in front, ' +
           'and the tracks behind it do not');
 
-    await page.click('#panetab-seqview');
+    await view(page, 'seqview');
     await page.waitForFunction(() => window.solo.drawing().seq,
                                null, { timeout: 60000 });
 
     check(!await page.evaluate(() => window.solo.drawing().composer),
           'and raising the tracks turns the picture off');
 
-    await page.click('#panetab-composerview');
+    await view(page, 'composerview');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
-    /* ---- two canvases, one leaf ---- */
+    /* ---- two canvases, one stage ---- */
 
-    /* Which is the whole of the performance argument for tabs. Both of
+    /* Which is the whole of the performance argument for one stage. Both of
        these are a wasm instance drawing a frame a frame: stacked, one of
        them stops, and the page pays for one picture rather than two. */
-    await page.click('#pane-composerview .panebody');
-    await page.click('#panesmenu summary');
-    await page.getByRole('button', { name: 'Patch graph', exact: true })
-              .click();
+    await view(page, 'nodeview');
     await page.waitForFunction(() => window.solo.drawing().nodes,
                                null, { timeout: 60000 });
 
@@ -362,12 +373,11 @@ try
           'drawing, not two');
 
     check(await page.evaluate(() =>
-              document.getElementById('pane-composerview')
-                      .closest('.paneleaf') ===
-              document.getElementById('pane-nodeview').closest('.paneleaf')),
-          'and they are two tabs of one leaf');
+              document.getElementById('pane-composerview').parentElement ===
+              document.getElementById('pane-nodeview').parentElement),
+          'and they are two views of one stage');
 
-    await page.click('#panetab-composerview');
+    await view(page, 'composerview');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
@@ -379,7 +389,7 @@ try
     /* ---- and the tracks in the mode they are for ---- */
 
     /* A sequence is a pane of its own in a layout of its own, so the
-     * pane is raised the moment the mode switches and onShow says so.
+     * pane is up the moment the mode switches and onShow says so.
      *
      * Which is where it went wrong. Every other caller asks the page
      * whether it is composing -- a sequence and a piece are the same
@@ -399,9 +409,9 @@ try
 
     /* Put away and raised again, which is the call the mode switch does
        not make: pickMode turns the tracks on itself after the layout has
-       settled, so it papered over the callback being wrong. Closing the
-       pane and presenting it is onShow and nothing else. */
-    await page.evaluate(() => window.solo.pane('close', 'seqview'));
+       settled, so it papered over the callback being wrong. Putting
+       another view up and this one back is onShow and nothing else. */
+    await page.evaluate(() => window.solo.pane('present', 'piecesource'));
     await page.waitForFunction(() => !window.solo.drawing().seq,
                                null, { timeout: 30000 });
 
@@ -428,13 +438,13 @@ try
        maximum width. Off the right edge of a 60em document was rare; off
        the right edge of a 400-pixel pane is every time.
      *
-     * And out of the pane it belongs beside, into the layout's overlay:
+     * And out of the pane it belongs beside, into the frame's overlay:
      * a pane is a box that scrolls, and a popover inside one is clipped
      * by it. */
     await page.selectOption('#piece', 'colony.gen');
     await page.waitForSelector('#composerpaint:not([hidden])',
                                { timeout: 60000 });
-    await page.click('#panetab-composerview').catch(() => {});
+    await page.evaluate(() => window.solo.pane('present', 'composerview'));
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 30000 });
 
@@ -485,8 +495,8 @@ try
     await pickMode(page, 'patch');
     await page.waitForFunction(() => window.solo.node()?.boxes > 0,
                                null, { timeout: 60000 });
-    await page.click('#pane-nodeview .panebody');
-    await page.keyboard.press('Alt+Enter');
+    /* The stage out to the window's edge. */
+    await area(page, 'side');
     await page.waitForTimeout(300);
 
     const port = await page.evaluate(() =>
@@ -559,55 +569,35 @@ try
         await page.mouse.click(port.x - 200, port.y);
     }
 
-    await page.keyboard.press('Alt+Enter');
+    await area(page, 'side');
 
-    /* ---- and closing one beside it ---- */
+    /* ---- and hiding what is beside it ---- */
 
-    /* A leaf keeps which of its tabs is in front as an index, and closing
-       a tab before that one moves everything after it up. Three tabs with
-       the middle one in front, and the first closed: what was in front is
-       still in front, one place to its left. */
-    /* Put up as one leaf rather than closed and presented: a pane
-       presented goes back where it was, which is three leaves. */
-    const was = await page.evaluate(() =>
-    {
-        const before = window.solo.pane('layout');
+    await area(page, 'foot');
 
-        window.solo.pane('setLayout',
-                         { tabs: ['keyboard', 'paramview', 'detail'],
-                           active: 1 });
-        window.solo.pane('close', 'keyboard');
+    const hid = await page.evaluate(() =>
+        ['nodeview', 'paramview', 'keyboard'].map(
+            (id) => document.getElementById(id).checkVisibility()).join());
 
-        return before;
-    });
-    await page.waitForTimeout(150);
+    await area(page, 'foot');
 
-    check(await page.evaluate(() =>
-              document.getElementById('pane-paramview').checkVisibility() &&
-              !document.getElementById('pane-detail').checkVisibility()),
-          'closing the tab before the one in front leaves it in front');
-
-    await page.evaluate((before) => window.solo.pane('setLayout', before),
-                        was);
-    await page.waitForTimeout(150);
+    check(hid === 'true,true,false' && await page.isVisible('#keyboard'),
+          `hiding the keys leaves the view and the instrument up: ${hid}`);
 
     /* ---- and the box a message points at ---- */
 
     /* "See below" is a document's sentence: the box is under the message
      * and opening its fold is the whole of it. Tiled, the fold is open
      * already and held that way, and what is between the message and the
-     * box is another tab in front of it -- or the drawer, if somebody
-     * closed the pane. A page that says see below and shows nothing is
-     * worse than one that says nothing.
+     * box is that the stage is showing something else. A page that says
+     * see below and shows nothing is worse than one that says nothing.
      *
      * And it does not take the focus doing it: the .dsp that did not
      * parse is read by whoever was editing it, and the box is put beside
      * their text rather than over it.
      */
     await page.evaluate(() => document.activeElement.blur());
-    await page.keyboard.press('Alt+Digit0');
-    await page.waitForTimeout(200);
-    await page.evaluate(() => window.solo.pane('close', 'detail'));
+    await view(page, 'patchsource');
     await page.waitForTimeout(150);
 
     await page.click('#dsp');
@@ -695,7 +685,7 @@ try
         await lap.context().close();
     }
 
-    /* ---- more tabs than a column is wide ---- */
+    /* ---- the View menu's names ---- */
 
     {
         const many = await browser.newPage({ viewport: { width: 1440,
@@ -705,29 +695,152 @@ try
         await many.waitForFunction(
             () => document.body.classList.contains('tiled'));
         await pickMode(many, 'band');
+        await many.click('#panesmenu summary');
 
-        const row = '.panetabs:has(#panetab-devices)';
-        const cut = await many.$$eval(`${row} .panetab`, (tabs) =>
-            tabs.filter((t) => t.scrollWidth > t.clientWidth + 1 ||
-                        [...t.querySelectorAll('*')].some(
-                            (e) => e.scrollWidth > e.clientWidth + 1 &&
-                                   getComputedStyle(e).overflow !== 'visible'))
-                .map((t) => t.textContent));
-        const inRow = () => many.$eval('#panetab-devices', (t) =>
-            t.getBoundingClientRect().right <=
-            t.closest('.panetabs').getBoundingClientRect().right + 1);
-        const before = await inRow();
+        const names = await many.$$eval('#closedpanes .paneclosed', (all) =>
+            all.map((b) =>
+            {
+                const r = b.getBoundingClientRect();
 
-        await many.hover(row);
-        await many.mouse.wheel(0, 2000);
-        await many.waitForTimeout(100);
+                return [b.textContent, b.scrollWidth <= b.clientWidth + 1 &&
+                        r.right <= innerWidth && r.bottom <= innerHeight];
+            }));
 
-        const after = await inRow();
-
-        check(cut.length === 0 && !before && after,
-              `six tabs in a column keep their names, and a wheel reaches ` +
-              `the last: ${JSON.stringify({ cut, before, after })}`);
+        check(names.length > 0 && names.every(([name, whole]) =>
+              name !== '' && whole),
+              'what the View menu offers is named whole, inside the window: ' +
+              JSON.stringify(names));
         await many.close();
+    }
+
+    /* ---- the borders, and what is kept of them ---- */
+
+    {
+        const kept = await browser.newPage({ viewport: WIDE });
+
+        kept.on('pageerror', (e) => errors.push(`kept: ${e.message}`));
+        await kept.goto(base);
+        await kept.evaluate(() =>
+        {
+            localStorage.setItem('thinksynth:panes:solo:seq', '{}');
+            localStorage.setItem('panes:solo:piece', '{}');
+            localStorage.setItem('thinksynth:panes:jam:room', '{}');
+        });
+        await kept.reload();
+        await kept.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await pickMode(kept, 'piece');
+
+        const layouts = await kept.evaluate(() =>
+            Object.keys(localStorage).filter((k) => k.includes('panes:')));
+
+        check(layouts.join() === 'thinksynth:panes:jam:room',
+              'the tiled solo layouts are dropped, and the room\'s left: ' +
+              layouts.join(' '));
+
+        const sizes = () => kept.evaluate(() =>
+            ['rail', 'side', 'foot'].map((id) =>
+            {
+                const r = document.getElementById(`frame-${id}`)
+                                  .getBoundingClientRect();
+
+                return Math.round(id === 'foot' ? r.height : r.width);
+            }).join());
+        const borders = await kept.$$eval('#panes [role="separator"]',
+            (all) => all.filter((e) => e.checkVisibility() && e.tabIndex === 0)
+                        .map((e) => e.getAttribute('aria-label')).join(', '));
+        const first = await sizes();
+
+        await kept.focus('#framesep-rail');
+        await kept.keyboard.press('ArrowRight');
+        await kept.focus('#framesep-foot');
+        await kept.keyboard.press('ArrowUp');
+        await area(kept, 'side');
+
+        const moved = await sizes();
+
+        await kept.reload();
+        await kept.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await pickMode(kept, 'piece');
+
+        const again = await sizes();
+
+        check(borders === 'Channels width, Instrument width, Keys height' &&
+              first === '260,340,210' && moved === '276,0,226' &&
+              again === moved,
+              'the borders are named and move by the keyboard, and a ' +
+              `reload keeps them: ${borders}; ${first}, ${moved}, ${again}`);
+
+        await kept.click('#panesmenu summary');
+        await kept.click('#panesreset');
+        check(await sizes() === first,
+              `Reset layout puts them back: ${await sizes()}`);
+
+        /* ---- nothing done to the frame touches the music ---- */
+
+        await started(kept);
+        await kept.evaluate(() => window.solo.settled());
+
+        const changed = [];
+
+        for (const mode of ['seq', 'band', 'piece', 'patch', 'grow'])
+        {
+            await pickMode(kept, mode);
+            await kept.evaluate(() => window.solo.settled());
+
+            if (mode !== 'patch' && mode !== 'grow')
+                await play(kept);
+
+            const state = () => kept.evaluate(() => JSON.stringify([
+                window.solo.pieces(),
+                document.getElementById('gen').value,
+                document.getElementById('dsp').value,
+                document.getElementById('play').textContent,
+                document.getElementById('growlist').childElementCount]));
+            const was = await state();
+            const acts = [];
+
+            await kept.click('#panesmenu summary');
+
+            for (const id of await kept.$$eval('#closedpanes .paneclosed',
+                (all) => all.map((b) => b.id.replace('panereopen-', ''))))
+                acts.push([id, () => kept.evaluate(
+                    (i) => window.solo.pane('present', i), id)]);
+
+            await kept.keyboard.press('Escape');
+
+            for (const id of ['rail', 'side', 'foot'])
+                if (await kept.$eval(`#frameshow-${id}`, (c) => !c.disabled))
+                    acts.push([`${id} hidden`, () => area(kept, id)],
+                              [`${id} shown`, () => area(kept, id)],
+                              [`${id} sized`, async () =>
+                              {
+                                  await kept.focus(`#framesep-${id}`);
+                                  await kept.keyboard.press(
+                                      id === 'foot' ? 'ArrowUp' : 'ArrowLeft');
+                              }]);
+
+            for (const [what, act] of acts)
+            {
+                await act();
+                await kept.evaluate(() => window.solo.settled());
+
+                if (await state() !== was)
+                    changed.push(`${mode}: ${what}`);
+            }
+
+            if (acts.length < 3)
+                changed.push(`${mode}: only ${acts.length} acts`);
+
+            if (mode !== 'patch' && mode !== 'grow')
+                await stop(kept);
+        }
+
+        check(changed.length === 0,
+              'in every mode, another view or an area hidden, shown or ' +
+              `sized loads and stops nothing: ${changed.join(', ')}`);
+        await kept.close();
     }
 
     /* ---- the mode tabs, while the synth loads ---- */
@@ -765,11 +878,11 @@ try
         await early.close();
     }
 
-    /* ---- the tracks, loaded behind another tab ---- */
+    /* ---- the tracks, loaded behind another view ---- */
 
     /* The pane is built from the `piece' message a load sends once. Made
        only when its pane was first in front, the view missed it if the
-       load came first, and raising the tab showed an empty pane. */
+       load came first, and raising it showed an empty pane. */
     const behind = await browser.newPage({ viewport: WIDE });
 
     behind.on('pageerror', (e) => errors.push(`behind: ${e.message}`));
@@ -779,39 +892,30 @@ try
         () => document.body.classList.contains('tiled'));
     await pickMode(behind, 'piece');
     await behind.selectOption('#piece', 'scratch.gen');
-    await behind.click('#panetab-composerview');
     await started(behind);
     await behind.evaluate(() => window.solo.settled());
-    await behind.click('#panetab-seqview');
+    await view(behind, 'seqview');
 
     check(await behind.evaluate(() => window.solo.tracks().length) > 0,
-          'a piece loaded with the tracks behind a tab has its tracks ' +
-          'when the tab is raised');
+          'a piece loaded with the tracks out of sight has its tracks ' +
+          'when they are raised');
 
-    /* ---- the closed panes, in the header ---- */
+    /* ---- what is not up, in the header ---- */
 
-    const front = () => behind.evaluate(() =>
-        [...document.querySelectorAll('#panes [role="tab"]')]
-            .map((t) => t.id).sort().join(' '));
     const listed = () => behind.$$eval('#closedpanes .paneclosed',
-                                       (all) => all.map((b) => b.textContent));
-    const full = await front();
-    const none = await listed();
+        (all) => all.map((b) => b.textContent));
+    const before2 = await listed();
 
-    await behind.focus('#panetab-seqview');
-    await behind.keyboard.press('Delete');
+    await view(behind, 'composerview');
 
-    const shut = await listed();
-
-    await behind.click('#panesmenu summary');
-    await behind.click('#closedpanes .paneclosed >> text=Sequencer');
-
-    const back = await front();
+    const after2 = await listed();
     const folded = await behind.$eval('#panesmenu', (m) => !m.open);
 
-    check(shut.length === none.length + 1 && back === full && folded,
-          `a pane closed is in the Panes menu, and comes back from it: ` +
-          `${none.join(', ')} | ${shut.join(', ')}`);
+    check(before2.includes('The piece') && !before2.includes('Sequencer') &&
+          after2.includes('Sequencer') && !after2.includes('The piece') &&
+          folded,
+          'what the stage is not showing is in the View menu, which shuts ' +
+          `on a pick: ${after2.join(', ')}`);
 
     await behind.close();
 

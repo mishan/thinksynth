@@ -538,6 +538,7 @@ await suite(async () =>
                 await pickMode(v, 'piece');
                 await v.selectOption('#piece', 'belfry.gen');
                 await started(v);
+                await v.evaluate(() => window.solo.pane('present', 'piecesource'));
                 await v.click('#loadpiece');
                 await v.evaluate(() => window.solo.settled());
                 await v.evaluate(() => window.solo.pane('present', 'videoview'));
@@ -634,6 +635,7 @@ await suite(async () =>
         await pickMode(v, 'piece');
         await v.selectOption('#piece', 'belfry.gen');
         await started(v);
+        await v.evaluate(() => window.solo.pane('present', 'piecesource'));
         await v.click('#loadpiece');
         await v.evaluate(() => window.solo.settled());
         await v.evaluate(() => window.solo.pane('present', 'videoview'));
