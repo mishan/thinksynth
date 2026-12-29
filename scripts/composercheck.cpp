@@ -1762,7 +1762,7 @@ runSequencerPattern (const std::string &pluginPath)
             "chain line {\n"
             "    stage seq gen::grid { steps = 4; rows = 2; "
             "cells = \"..../x...\"; cells2 = \"..../.x..\"; "
-            "cells3 = \"..../..x.\"; pattern = @pattern; };\n"
+            "cells3 = \"..x.\"; pattern = @pattern; };\n"
             "    sink { instrument = bass; };\n"
             "};\n");
 
@@ -1820,22 +1820,43 @@ runSequencerPattern (const std::string &pluginPath)
     else
         fail("the sequencer does not show the pattern playing");
 
+    /* A note on the bottom row of the unwritten fourth, there in the grid
+       alone. */
+    const auto turnTo = [win] (float n)
+    {
+        thArg *knob = win->sched_->knob("pattern");
+
+        knob->setValue(n);
+        win->sched_->knobMoved(knob, false);
+        pump(2);
+    };
+
+    turnTo(4);
+    seq.input(0, THC_IN_PRESS, line->get_width() * 0.9,
+              line->get_height() * 0.75, 1);
+    seq.input(0, THC_IN_RELEASE, line->get_width() * 0.9,
+              line->get_height() * 0.75, 1);
+    turnTo(2);
+
     if (win->setTrackInstrument(0, 0, "kick909.dsp", false))
     {
         pump(6);
 
         const std::string text = readAll(win->workPath_);
 
+        /* The third's one line is its top row: its root row is empty. */
         if (text.find("rows = 1;") != std::string::npos &&
             text.find("cells = \"x...\"") != std::string::npos &&
             text.find("cells2 = \".xx.\"") != std::string::npos &&
-            text.find("cells3 = \"..x.\"") != std::string::npos &&
-            text.find("cells4") == std::string::npos)
-            ok("every written pattern keeps its root row, one row tall");
+            text.find("cells3 = \"....\"") != std::string::npos &&
+            text.find("cells4 = \"x..x\"") != std::string::npos)
+            ok("every pattern written or drawn on keeps its root row, one "
+               "row tall");
         else
         {
             printf("%s\n", text.c_str());
-            fail("every written pattern keeps its root row, one row tall");
+            fail("every pattern written or drawn on keeps its root row, one "
+                 "row tall");
         }
     }
     else

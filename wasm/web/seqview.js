@@ -387,7 +387,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                                rows: 1, rowsParam: -1,
                                steps: 16, grid: [[]], pitches: [null],
                                cursor: { r: 0, s: 0 },
-                               text: '', landsBy: 0,
+                               text: '', landsBy: 0, pattern: 1,
                                canvas: null, ctx: null, mark: null,
                                frame: null, left: 0,
                                w: 0, h: 0, dpr: 0 });
@@ -966,6 +966,13 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                    to where they started, so a match does not end it. A
                    change of size is the grid's own, and always taken. */
                 const n = Math.trunc(param('pattern')?.value ?? 1);
+
+                /* What the keys foretold was of the pattern before. */
+                if (n !== track.pattern)
+                    track.landsBy = 0;
+
+                track.pattern = n;
+
                 /* The pattern playing, which unwritten is the first. */
                 const text = (n > 1 && param(`cells${Math.min(4, n)}`)?.text) ||
                              (param('cells')?.text ?? '');

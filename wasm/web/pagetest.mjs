@@ -8463,6 +8463,25 @@ await suite(async () =>
               await params('cells2') === differs,
               'both are as they were');
 
+        /* The page's clock slowed, so that what the keys foretell of A is
+           still waited for when B comes. */
+        await pg.locator('#tracks .track:nth-child(4) canvas').focus();
+        await pg.keyboard.press('Home');
+        await pg.evaluate(() =>
+        {
+            const from = performance.now();
+
+            performance.now = () =>
+                from + (Performance.prototype.now.call(performance) - from) /
+                       10;
+        });
+        await pg.keyboard.press('Enter');
+        await is(async () => (await params('cells')).split(' ')[3]
+                     .split('/')[0][0], 'x', 'Enter on A is in cells');
+        await press('B');
+        await is(told, '3: note', 'the keys read B right after an edit on A');
+        await pg.evaluate(() => { delete performance.now; });
+
         /* ---- quick choices ---- */
 
         /* All in one turn, so that each is pressed with another going in. */
@@ -8491,6 +8510,15 @@ await suite(async () =>
               await params('cells3') === others[1], 'and no other');
         await pg.click('#undo');
         await is(text, before, 'one Undo brings it back');
+
+        await load(first
+            .replace('tempo 112;', 'tempo 112;\n@pattern = 2;\n' +
+                     '@pattern.min = 1;\n@pattern.max = 4;')
+            .replace(/(cells {2}= "[^"]*";)/g,
+                     '$1 cells2 = ""; pattern = @pattern;'));
+        await press('C');
+        check(await params('cells3') === cells && await knob() === '3',
+              'C opened from an unwritten B copies what B plays');
 
         /* ---- heard at a bar line ---- */
 
@@ -8639,6 +8667,33 @@ await suite(async () =>
         check(long.length > 20 && long.every((n) => n.off < 0.02 &&
                   (n.channel === 3 || n.step % 2 === 1)),
               'the longer pattern plays on the step');
+
+        /* A Clear waiting on a switch, and another piece loaded first. */
+        await load(two);
+        await pg.click('#rewind');
+        await play(pg);
+        await early();
+        await press('B');
+        await pg.waitForFunction((bar) =>
+        {
+            const left = bar - window.solo.transport().now % bar;
+
+            return left > 0.1 && left < 0.25;
+        }, BAR_S, { polling: 5, timeout: 15000 });
+        await pg.evaluate((next) =>
+        {
+            document.getElementById('seqclear').click();
+            document.getElementById('gen').value = next;
+            document.getElementById('loadpiece').click();
+        }, first);
+        await settled();
+        check(await text() === first &&
+              !/not loaded/.test(await pg.textContent('#status')),
+              'a Clear still waiting is dropped by a load: ' +
+              await pg.textContent('#status'));
+        await load(two);
+        await pg.click('#rewind');
+        await play(pg);
 
         /* A first opening while playing, and its one Undo. */
         await early();
@@ -8795,6 +8850,8 @@ await suite(async () =>
         await is(hidden, '', 'grids of two lengths offer none of it');
         await load(first.replace(/period = 0.25 beats;/, 'period = 0.5 beats;'));
         await is(hidden, '', 'nor grids of two steps');
+        await load(first.replace(/steps {2}= 16;/g, 'steps = 0;'));
+        await is(hidden, '', 'nor grids of no steps');
         await load(first);
         await is(hidden, 'seqpatternseqclearseqlength', 'alike, all of it');
         await pickMode(pg, 'piece');

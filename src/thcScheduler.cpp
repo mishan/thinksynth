@@ -6657,6 +6657,10 @@ thcScheduler::injectMidiEvent (const thcEvent &ev)
 
         if (match || c.sinks.empty())
         {
+            /* A replay under way is played through first: its ticks are
+               from before the key, and are not to hear it. */
+            landReplays([ci] (const Replay &r) { return r.chain == ci; });
+
             injectingLive_ = !running_;
             propagate(c, 0, ev);
             injectingLive_ = false;

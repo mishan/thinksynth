@@ -2786,6 +2786,7 @@ function gridScale ()
 /* One at a time, the last asked of each kind winning. */
 const seqWanted = new Map();      /* kind -> an edit, resolving to went */
 let seqBusy = false;
+let seqGoingIn = false;           /* an edit past its wait, loads and all */
 let seqEditing = Promise.resolve();   /* for settled() */
 
 function seqDo (kind, job)
@@ -2805,23 +2806,39 @@ async function seqRun ()
     {
         while (seqWanted.size > 0)
         {
+            await switchClear();
+
+            if (seqWanted.size === 0)
+                break;
+
             const [kind, job] = seqWanted.entries().next().value;
 
             seqWanted.delete(kind);
-            await switchClear();
+            seqGoingIn = true;
 
             if (!await job())
                 seqWanted.clear();
+
+            seqGoingIn = false;
         }
     }
     finally
     {
         seqWanted.clear();
-        seqBusy = false;
+        seqBusy = seqGoingIn = false;
         patternAsked = null;
         showSeqKey();
         showSeqPattern();
     }
+}
+
+/* Another document, or this one loaded again: what waits is not for it. */
+function dropSeqWaiting ()
+{
+    switching = null;
+
+    if (!seqGoingIn)
+        seqWanted.clear();
 }
 
 function showSeqKey ()
@@ -2877,6 +2894,10 @@ let patternAsked = null;           /* a pattern pressed and not yet sent */
 let patternStep = null;     /* the text a switch's write belongs with */
 
 const cellsName = (n) => n === 1 ? 'cells' : `cells${n}`;
+const isWritten = (cells) => (cells ?? '""') !== '""';
+/* The cells pattern `n' of a grid plays, which unwritten are the first's. */
+const cellsOf = (g, n) => isWritten(g.params[cellsName(n)])
+    ? g.params[cellsName(n)] : g.params.cells;
 
 const gridsOf = (chains) => (chains ?? []).flatMap((c) =>
     c.stages.map((s, at) => ({ chain: c.name, at, plugin: s.plugin,
@@ -2897,7 +2918,8 @@ function seqShape (chains)
     };
     const steps = Number(shared('steps', '16'));
 
-    return Number.isInteger(steps) && shared('period', '') !== undefined &&
+    return Number.isInteger(steps) && steps >= 1 &&
+           shared('period', '') !== undefined &&
            grids.every((g) => g.params.cells !== undefined)
         ? { grids, steps } : undefined;
 }
@@ -2982,9 +3004,8 @@ async function goToPattern (n)
         if (g.params.pattern !== '@pattern')
             ops.push(['param', g.chain, g.at, 'pattern', '@pattern']);
 
-        if (n > 1 && (g.params[cellsName(n)] ?? '""') === '""')
-            ops.push(['param', g.chain, g.at, cellsName(n),
-                      g.params[cellsName(now)] || g.params.cells]);
+        if (n > 1 && !isWritten(g.params[cellsName(n)]))
+            ops.push(['param', g.chain, g.at, cellsName(n), cellsOf(g, now)]);
     }
 
     if (ops.length > 0)
@@ -3112,11 +3133,11 @@ function clearPattern ()
     {
         const { chains } = await synth.pieceChains();
         const shape = seqShape(chains);
-        const name = cellsName(patternShown());
+        const n = patternShown();
 
         return shape !== undefined && edit(shape.grids.map((g) =>
-            ['param', g.chain, g.at, name, '"' +
-             rowsOf(g.params[name] || g.params.cells, shape.steps)
+            ['param', g.chain, g.at, cellsName(n), '"' +
+             rowsOf(cellsOf(g, n), shape.steps)
                  .map((row) => '.'.repeat(row.length)).join('/') + '"']));
     });
 }
@@ -3151,7 +3172,7 @@ function chooseLength ()
         return edit(shape.grids.flatMap((g) => [
             ['param', g.chain, g.at, 'steps', String(length)],
             ...[1, 2, 3, 4].map(cellsName)
-                .filter((name) => (g.params[name] ?? '""') !== '""')
+                .filter((name) => isWritten(g.params[name]))
                 .map((name) => ['param', g.chain, g.at, name, '"' +
                     rowsOf(g.params[name], shape.steps).map(resized)
                         .join('/') + '"'])]));
@@ -3455,7 +3476,7 @@ async function loadPiece ()
        statement back into the text, and it may only do that to a document
        nobody has since typed into -- see showTempo. */
     dropEdits();
-    switching = null;
+    dropSeqWaiting();
     setLoaded($('gen').value);
 
     /* The mirror answers the load before the aiming is done, and the
@@ -6214,7 +6235,7 @@ async function pickMode ()
     const which = mode();
 
     composer?.forgetMix();
-    switching = null;
+    dropSeqWaiting();
 
     document.querySelector(`#modes [value="${which}"]`).checked = true;
 

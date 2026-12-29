@@ -1324,6 +1324,77 @@ checkReplayLandAt (const std::map<std::string, thcPlugin *> &plugins,
     }
 }
 
+/* A key held while its chain's replay is under way is heard by the chain
+   as it is now, not by the replay's ticks from before the press. */
+static void
+checkReplayKeyed (const std::map<std::string, thcPlugin *> &plugins,
+                  const std::string &pluginDir,
+                  const std::filesystem::path &dir)
+{
+    const double at = 20.3, until = 24, window = 1024.0 / 44100;
+    const auto piece = [] (const char *hold)
+    {
+        return std::string("chain a {\n    input midi;\n    stage g "
+                           "gen::arp { octaves = 3; period = 0.13 s; pass = 0; "
+                           "hold = ") + hold + " s; };\n"
+               "    sink { channel = 1; };\n};\n";
+    };
+    std::vector<std::string> errors;
+    Peer edited(plugins, pluginDir, dir, "rk"),
+         top(plugins, pluginDir, dir, "rkt");
+    bool replaying = false;
+
+    edited.sched.setReplayDeferred(true);
+
+    if (!edited.load(piece("0.1"), errors) || !top.load(piece("0.05"), errors))
+    {
+        fail("replay keyed", "the piece does not load");
+        return;
+    }
+
+    for (Peer *p : { &edited, &top })
+    {
+        int w = 0;
+
+        play(*p, "replay keyed", {}, at, [=] { return window; });
+        p->sched.start();
+
+        if (p == &edited && !p->edit(piece("0.05"), errors))
+        {
+            fail("replay keyed", "the edit did not apply");
+            return;
+        }
+
+        playReplaying(*p, until, 2, -1, [&] (Peer &q)
+        {
+            if (++w != 4)
+                return;
+
+            thcEvent ev = {};
+
+            ev.type = THC_EV_NOTE;
+            ev.at = q.sched.now();
+            ev.u.note.level = 1;
+            ev.u.note.note = 60;
+            ev.u.note.velocity = 90;
+            replaying = replaying || q.sched.replaying();
+            q.sched.injectMidiEvent(ev);
+        });
+    }
+
+    const std::string want = notesBetween(top.tape, { 0 }, at, until);
+    const std::string got = notesBetween(edited.tape, { 0 }, at, until);
+
+    if (!replaying)
+        fail("replay keyed", "the replay had landed before the key");
+    else if (want.empty() || got != want)
+        fail("replay keyed", "a key pressed while its chain is replayed is "
+             "not played as from the top: " + firstDifference(want, got));
+    else
+        printf("ok    a key pressed while its chain is replayed is played as "
+               "from the top\n");
+}
+
 /* A breeding population that listens, edited while it plays, through an
    ear that answers at once as the browser's does: what it would have heard
    until then is not rendered again, which would be every generation of it
@@ -2311,6 +2382,7 @@ main (int argc, char *argv[])
     checkReplayDeferred(plugins, pluginDir, dir);
     checkReplayHeld(plugins, pluginDir, dir);
     checkReplayLandAt(plugins, pluginDir, dir);
+    checkReplayKeyed(plugins, pluginDir, dir);
     checkListener(plugins, pluginDir, dir);
     checkPainted(plugins, pluginDir, dir);
     checkCueEdit(plugins, pluginDir, dir);

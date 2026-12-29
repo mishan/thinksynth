@@ -1452,6 +1452,22 @@ Composer::setInlineGraph (const std::string &instrument,
     return true;
 }
 
+/* `cells' as a grid of `rows' rows reads it, from the top down: the rows
+   it leaves out empty, and any past the last not there. */
+static std::string
+gridRows (std::string cells, int rows, int steps)
+{
+    int have = 1 + (int)std::count(cells.begin(), cells.end(), '/');
+
+    for (; have < rows; have++)
+        cells += "/" + std::string((size_t)steps, '.');
+
+    for (; have > rows; have--)
+        cells.erase(cells.rfind('/'));
+
+    return cells;
+}
+
 /* A kick, a hat, a clap ignores the note it is sent, so a ladder over one
  * is rows that all make the same sound: one row is all it has to say. A
  * graph that is played at pitch gets a ladder back if it was down to one,
@@ -1492,6 +1508,8 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
        line was written on. From the bottom instead, as the grid itself
        does for one somebody has drawn on. */
     std::vector<std::pair<std::string, std::string> > patterns;
+    const int steps = std::max(1, (int)s->params.get(
+        s->plugin->paramIndex("steps")));
 
     for (const char *cells : { "cells", "cells2", "cells3", "cells4" })
     {
@@ -1501,12 +1519,14 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
             continue;
 
         /* Captured for the one playing and any drawn on; as written for
-           the rest, and an unwritten pattern stays so. */
+           the rest, and one that is neither stays so. */
         const std::string written = s->params.getString(at);
         const std::string drawn = s->plugin->capture(s->state, at);
 
-        if (std::string(cells) == "cells" || !written.empty())
-            patterns.emplace_back(cells, drawn.empty() ? written : drawn);
+        if (!drawn.empty())
+            patterns.emplace_back(cells, drawn);
+        else if (!written.empty())
+            patterns.emplace_back(cells, gridRows(written, have, steps));
     }
 
     const std::string name = doc_.chains[ci].name;
@@ -1516,8 +1536,7 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
         return false;
 
     for (const auto &p : patterns)
-        if (!p.second.empty() &&
-            !editOk(thcGenEdit::setParam(workPath_, name, (int)si, p.first,
+        if (!editOk(thcGenEdit::setParam(workPath_, name, (int)si, p.first,
                                          "\"" + bottomRows(p.second, want) +
                                              "\"",
                                          why), why))
