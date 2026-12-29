@@ -8459,28 +8459,76 @@ await suite(async () =>
         await press('A');
         await is(knob, '1', 'back to A');
         await is(told, '3: empty', 'and of A');
+
+        const twoPatterns = await text();
         check(await params('cells') === cells &&
               await params('cells2') === differs,
               'both are as they were');
 
         /* The page's clock slowed, so that what the keys foretell of A is
            still waited for when B comes. */
-        await pg.locator('#tracks .track:nth-child(4) canvas').focus();
-        await pg.keyboard.press('Home');
-        await pg.evaluate(() =>
+        const enterThenB = async (row) =>
         {
-            const from = performance.now();
+            await pg.locator('#tracks .track:nth-child(4) canvas').focus();
+            await pg.keyboard.press('Home');
+            await pg.evaluate(() =>
+            {
+                const from = performance.now();
 
-            performance.now = () =>
-                from + (Performance.prototype.now.call(performance) - from) /
-                       10;
-        });
-        await pg.keyboard.press('Enter');
-        await is(async () => (await params('cells')).split(' ')[3]
-                     .split('/')[0][0], 'x', 'Enter on A is in cells');
+                performance.now = () => from +
+                    (Performance.prototype.now.call(performance) - from) / 10;
+            });
+            await pg.keyboard.press('ArrowRight');
+            await pg.keyboard.press('ArrowRight');
+            await pg.keyboard.press('Enter');
+            await is(async () => (await params('cells')).split(' ')[3]
+                         .split('/')[0], row, 'Enter on A is in cells');
+            await press('B');
+        };
+
         await press('B');
-        await is(told, '3: note', 'the keys read B right after an edit on A');
+        await cell(3, 0, 2);
+        await is(async () => (await params('cells2')).split(' ')[3]
+                     .split('/')[0][2], 'X', 'B is accented there');
+        await press('A');
+        await is(told, '3: empty', 'and A is empty');
+        await enterThenB('..x.............');
+        await is(told, '3: accent', 'the keys read B right after an edit on A');
         await pg.evaluate(() => { delete performance.now; });
+
+        const setUp = (more) => first
+            .replace('tempo 112;', 'tempo 112;\n@pattern = 1;\n' +
+                     '@pattern.min = 1;\n@pattern.max = 4;')
+            .replace(/cells {2}= ("[^"]*");/g, more);
+
+        await load(setUp('cells = $1; cells2 = $1; pattern = @pattern;'));
+        await is(told, '3: empty', 'A and B alike');
+        /* Which they are once on the screen: a gesture needs their size. */
+        await is(() => pg.$eval('#tracks .track:nth-child(4) canvas',
+                                (c) => c.style.height), '144px',
+                 'the tracks drawn');
+        await enterThenB('..x.............');
+        await is(told, '3: empty', 'and read apart after an edit on A');
+        await pg.evaluate(() => { delete performance.now; });
+
+        /* ---- a pattern the text names without a knob ---- */
+
+        await load(first.replace(/cells {2}= "([^"]*)";/g, (all, c) =>
+            `${all} cells2 = "${c.replaceAll('.', 'x')}"; pattern = 2;`));
+        await is(buttons, 'B', 'a pattern written as a number is shown');
+
+        const full = await params('cells2');
+
+        await pg.click('#seqclear');
+        await settled();
+        check(!(await params('cells2')).includes('x') &&
+              await params('cells') === cells, 'and is the one Clear empties');
+        await pg.click('#undo');
+        await settled();
+        await press('C');
+        check(await params('cells3') === full && await knob() === '3',
+              'and the one C is a copy of');
+        await load(twoPatterns);
 
         /* ---- quick choices ---- */
 
@@ -8511,11 +8559,8 @@ await suite(async () =>
         await pg.click('#undo');
         await is(text, before, 'one Undo brings it back');
 
-        await load(first
-            .replace('tempo 112;', 'tempo 112;\n@pattern = 2;\n' +
-                     '@pattern.min = 1;\n@pattern.max = 4;')
-            .replace(/(cells {2}= "[^"]*";)/g,
-                     '$1 cells2 = ""; pattern = @pattern;'));
+        await load(setUp('cells = $1; cells2 = ""; pattern = @pattern;')
+            .replace('@pattern = 1;', '@pattern = 2;'));
         await press('C');
         check(await params('cells3') === cells && await knob() === '3',
               'C opened from an unwritten B copies what B plays');
@@ -8850,8 +8895,12 @@ await suite(async () =>
         await is(hidden, '', 'grids of two lengths offer none of it');
         await load(first.replace(/period = 0.25 beats;/, 'period = 0.5 beats;'));
         await is(hidden, '', 'nor grids of two steps');
-        await load(first.replace(/steps {2}= 16;/g, 'steps = 0;'));
-        await is(hidden, '', 'nor grids of no steps');
+        for (const n of [0, 65])
+        {
+            await load(first.replace(/steps {2}= 16;/g, `steps = ${n};`));
+            await is(hidden, '', `nor grids of ${n} steps`);
+        }
+
         await load(first);
         await is(hidden, 'seqpatternseqclearseqlength', 'alike, all of it');
         await pickMode(pg, 'piece');

@@ -1838,6 +1838,22 @@ runSequencerPattern (const std::string &pluginPath)
               line->get_height() * 0.75, 1);
     turnTo(2);
 
+    if (win->setTrackInstrument(0, 0, "rhodes.dsp", true))
+    {
+        pump(6);
+
+        if (readAll(win->workPath_).find("cells4 = \"..../x..x\"") !=
+            std::string::npos)
+            ok("notes not yet written survive a change of instrument");
+        else
+        {
+            printf("%s\n", readAll(win->workPath_).c_str());
+            fail("notes not yet written survive a change of instrument");
+        }
+    }
+    else
+        fail("the pattern track's instrument could not be changed");
+
     if (win->setTrackInstrument(0, 0, "kick909.dsp", false))
     {
         pump(6);
@@ -1870,6 +1886,77 @@ runSequencerPattern (const std::string &pluginPath)
     std::error_code ec;
 
     std::filesystem::remove_all(tmp, ec);
+}
+
+/* A pitched track made a drum: the file's patterns before and after, with
+   sizes the grid holds in range and patterns nobody wrote. */
+static void
+runDrumPatterns (const std::string &pluginPath)
+{
+    const struct { const char *what, *grid, *has, *hasNot; } cases[] = {
+        { "a height of 0 is one row",
+          "rows = 0; steps = 4; cells = \"x...\"; pattern = 2;",
+          "cells = \"x...\"", "cells2" },
+        { "an unwritten pattern playing stays unwritten",
+          "rows = 2; steps = 4; cells = \"x.../.x..\"; pattern = 2;",
+          "cells = \".x..\"", "cells2" },
+        { "a row filled in is no longer than the grid plays",
+          "rows = 2; steps = 100; cells = \"/x\"; cells3 = \"x\";",
+          "cells3 = \"................................"
+          "................................\"", "cells2" },
+    };
+
+    for (const auto &c : cases)
+    {
+        const std::string tmp = stagePiece(
+            std::string("name \"drum\";\n"
+                        "instrument bass { dsp \"ebass.dsp\"; };\n"
+                        "chain line {\n    stage seq gen::grid { ") +
+            c.grid + " };\n    sink { instrument = bass; };\n};\n");
+
+        if (tmp.empty())
+        {
+            fail("could not make a scratch piece");
+            return;
+        }
+
+        thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH,
+                      TH_DEFAULT_SAMPLES);
+        TestComposer *win = new TestComposer(&synth);
+        bool changed = false;
+
+        pump(4);
+
+        try
+        {
+            changed = win->setTrackInstrument(0, 0, "kick909.dsp", false);
+        }
+        catch (const std::exception &e)
+        {
+            printf("%s\n", e.what());
+        }
+
+        pump(4);
+
+        const std::string text = readAll(win->workPath_);
+
+        if (changed && text.find("kick909") != std::string::npos &&
+            text.find(c.has) != std::string::npos &&
+            text.find(c.hasNot) == std::string::npos)
+            ok((std::string("made a drum: ") + c.what).c_str());
+        else
+        {
+            printf("%s\n", text.c_str());
+            fail((std::string("made a drum: ") + c.what).c_str());
+        }
+
+        delete win;
+        pump(2);
+
+        std::error_code ec;
+
+        std::filesystem::remove_all(tmp, ec);
+    }
 }
 
 /* The sequencer pane: one track per `gen::grid', as tall as its grid has
@@ -2059,6 +2146,7 @@ runSequencer (const std::string &pluginPath)
     }
 
     runSequencerPattern(pluginPath);
+    runDrumPatterns(pluginPath);
 
     return failures;
 }

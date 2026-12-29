@@ -969,7 +969,10 @@ export function createSeqView ({ root = document, toMirror, onGesture,
 
                 /* What the keys foretold was of the pattern before. */
                 if (n !== track.pattern)
+                {
                     track.landsBy = 0;
+                    track.text = null;
+                }
 
                 track.pattern = n;
 

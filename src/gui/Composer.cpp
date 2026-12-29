@@ -666,6 +666,10 @@ Composer::setTrackInstrument (size_t ci, size_t si, const std::string &dsp,
         return false;
     }
 
+    /* The reload plays the file: notes only the grids hold go into it. */
+    if (!reloadPending_)
+        captureGrids(false);
+
     /* Several edits, and all of them or none: what the file said before
        goes back if any is refused, so the work file never holds half a
        change the live piece does not. */
@@ -1496,7 +1500,8 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
     if (rowsAt < 0)
         return true;
 
-    const int have = (int)(s->params.get(rowsAt) + 0.5);
+    /* Held in range as the grid holds them (grid.cpp). */
+    const int have = (int)std::clamp(s->params.get(rowsAt) + 0.5, 1.0, 32.0);
     const int want = !readsNote ? 1 : have <= 1 ? 6 : have;
 
     if (want == have)
@@ -1508,8 +1513,8 @@ Composer::fitRows (size_t ci, size_t si, bool readsNote, std::string &why)
        line was written on. From the bottom instead, as the grid itself
        does for one somebody has drawn on. */
     std::vector<std::pair<std::string, std::string> > patterns;
-    const int steps = std::max(1, (int)s->params.get(
-        s->plugin->paramIndex("steps")));
+    const int steps = (int)std::clamp(
+        (double)s->params.get(s->plugin->paramIndex("steps")), 1.0, 64.0);
 
     for (const char *cells : { "cells", "cells2", "cells3", "cells4" })
     {

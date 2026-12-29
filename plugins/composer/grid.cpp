@@ -253,13 +253,17 @@ written (const Pattern &p)
     return p.touched || !p.text.empty();
 }
 
-/* The cells of the current pattern, to read: `cells' until it is written. */
+/* The pattern whose cells play: the first until the current is written. */
+static int
+playing (const State *st)
+{
+    return written(st->pattern[st->current]) ? st->current : 0;
+}
+
 static const std::vector<char> &
 shown (const State *st)
 {
-    const Pattern &p = st->pattern[st->current];
-
-    return st->current && !written(p) ? st->pattern[0].cells : p.cells;
+    return st->pattern[playing(st)].cells;
 }
 
 /* The same to write, which makes it the pattern's own. */
@@ -988,8 +992,8 @@ composer_input (void *state, const thcInputEvent *ev)
 
 /* The patterns as text, for the host to write back into the file. Only
    the cells params have anything to say; everything else about this
-   plugin is already in the file, unchanged. Of the patterns not playing,
-   only one somebody drew on, so that a click in one never writes or
+   plugin is already in the file, unchanged. Beside the cells playing, only
+   a pattern somebody drew on, so that a click in one never writes or
    shortens another. */
 extern "C" THINK_PLUGIN_API const char *
 composer_capture (void *state, int index)
@@ -1009,10 +1013,10 @@ composer_capture (void *state, int index)
 
         Pattern &p = st->pattern[k];
 
-        if (k != st->current && !p.touched)
+        if (k != playing(st) && !p.touched)
             return NULL;
 
-        p.captured = cellsToString(st, k == st->current ? shown(st) : p.cells);
+        p.captured = cellsToString(st, p.cells);
 
         return p.captured.c_str();
     }

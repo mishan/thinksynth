@@ -2898,6 +2898,10 @@ const isWritten = (cells) => (cells ?? '""') !== '""';
 /* The cells pattern `n' of a grid plays, which unwritten are the first's. */
 const cellsOf = (g, n) => isWritten(g.params[cellsName(n)])
     ? g.params[cellsName(n)] : g.params.cells;
+const patternIn = (value) => Math.max(1, Math.min(4, Math.trunc(value)));
+/* The pattern a grid plays: the knob's, or a number of its own. */
+const patternOf = (g) => g.params.pattern === '@pattern'
+    ? patternShown() : patternIn(Number(g.params.pattern ?? 1));
 
 const gridsOf = (chains) => (chains ?? []).flatMap((c) =>
     c.stages.map((s, at) => ({ chain: c.name, at, plugin: s.plugin,
@@ -2918,9 +2922,10 @@ function seqShape (chains)
     };
     const steps = Number(shared('steps', '16'));
 
-    return Number.isInteger(steps) && steps >= 1 &&
+    return Number.isInteger(steps) && steps >= 1 && steps <= 64 &&
            shared('period', '') !== undefined &&
-           grids.every((g) => g.params.cells !== undefined)
+           grids.every((g) => g.params.cells !== undefined &&
+                              !Number.isNaN(patternOf(g)))
         ? { grids, steps } : undefined;
 }
 
@@ -2928,12 +2933,14 @@ function seqShape (chains)
 const rowsOf = (text, steps) => text.replace(/["| \t\r]/g, '').split('/')
     .map((row) => row.padEnd(steps, '.').slice(0, steps));
 
-/* The pattern the piece says is playing. */
+/* The pattern the piece says is playing: its knob's, or without one its
+   first grid's. */
 function patternShown ()
 {
     const m = /^@pattern\s*=\s*(-?[\d.]+)\s*;/m.exec(loadedText);
+    const grid = gridsOf(piece?.chains)[0];
 
-    return m === null ? 1 : Math.max(1, Math.min(4, Math.round(Number(m[1]))));
+    return patternIn(Number(m?.[1] ?? grid?.params.pattern ?? 1) || 1);
 }
 
 function showSeqPattern ()
@@ -2993,11 +3000,11 @@ async function goToPattern (n)
     if (shape === undefined)
         return false;
 
-    const now = patternShown();
     const ops = [];
 
     if (!/^@pattern\s*=/m.test(loadedText))
-        ops.push(['knob', 'pattern', '1', '1', '4', 'Pattern']);
+        ops.push(['knob', 'pattern', String(patternShown()), '1', '4',
+                  'Pattern']);
 
     for (const g of shape.grids)
     {
@@ -3005,7 +3012,8 @@ async function goToPattern (n)
             ops.push(['param', g.chain, g.at, 'pattern', '@pattern']);
 
         if (n > 1 && !isWritten(g.params[cellsName(n)]))
-            ops.push(['param', g.chain, g.at, cellsName(n), cellsOf(g, now)]);
+            ops.push(['param', g.chain, g.at, cellsName(n),
+                      cellsOf(g, patternOf(g))]);
     }
 
     if (ops.length > 0)
@@ -3133,11 +3141,10 @@ function clearPattern ()
     {
         const { chains } = await synth.pieceChains();
         const shape = seqShape(chains);
-        const n = patternShown();
 
         return shape !== undefined && edit(shape.grids.map((g) =>
-            ['param', g.chain, g.at, cellsName(n), '"' +
-             rowsOf(cellsOf(g, n), shape.steps)
+            ['param', g.chain, g.at, cellsName(patternOf(g)), '"' +
+             rowsOf(cellsOf(g, patternOf(g)), shape.steps)
                  .map((row) => '.'.repeat(row.length)).join('/') + '"']));
     });
 }
