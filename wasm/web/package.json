@@ -8,7 +8,7 @@
     "piececheck": "node piececheck.mjs",
     "protocoltest": "node protocoltest.mjs",
     "browsertest": "node browsertest.mjs",
-    "pagetest": "node pagetest.mjs",
+    "pagetest": "node suites.mjs ../../build-web pagetest linkpagetest picturetest",
     "sdkcheck": "node sdkcheck.mjs",
     "livecheck": "node livecheck.mjs",
     "keycheck": "node keycheck.mjs",

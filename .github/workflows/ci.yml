@@ -482,11 +482,11 @@ jobs:
   # not six. And this one, the longest job there is: waiting made it the
   # last to finish by five minutes.
   #
-  # Sharded three ways because its tests take twice its build: eight
-  # of them are most of the test time under the sanitizers, so they are
-  # split two shards' worth by what they took, and every other test, a new
-  # one included, is the third shard's. editorcheck runs alone (RUN_SERIAL),
-  # so it goes where the fewest tests wait on it.
+  # Sharded three ways because its tests take longer than its build: the
+  # longest are split by what they took under the sanitizers, so that the
+  # shards end together, and every other test, a new one included, is the
+  # third shard's. editorcheck runs alone (RUN_SERIAL), so it goes where the
+  # least runs beside it.
   asan:
     name: linux asan + ubsan (${{ matrix.shard }})
     timeout-minutes: 50
@@ -515,12 +515,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: flock, edit, dspwrite
-            tests: -R '^(flockcheck|editcheck|dspwrite\.[0-3])$'
-          - shard: pool, gencheck, editor
-            tests: -R '^(poolcheck|gencheck\.rest|gencheck\.presets|editorcheck|mutatecheck)$'
+          - shard: editor, dspwrite
+            tests: -R '^(editorcheck|dspwrite\.[23]|gencheck\.corpus|poolcheck\.window|mpecheck)$'
+          - shard: pool, gencheck, dspprobe
+            tests: -R '^(gencheck\.rest|dspprobe|poolcheck|statecheck|editcheck|mutatecheck|dspsweep|templatecheck\.fuzz)$'
           - shard: the rest
-            tests: -E '^(flockcheck|editcheck|dspwrite\.[0-3]|poolcheck|gencheck\.rest|gencheck\.presets|editorcheck|mutatecheck)$'
+            tests: -E '^(editorcheck|dspwrite\.[23]|gencheck\.corpus|poolcheck\.window|mpecheck|gencheck\.rest|dspprobe|poolcheck|statecheck|editcheck|mutatecheck|dspsweep|templatecheck\.fuzz)$'
 
     env:
       CMAKE_C_COMPILER_LAUNCHER: ccache
@@ -531,7 +531,7 @@ jobs:
 
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: asan
+          key: asan-g1
           max-size: 500M
           # The shards build the same tree; one saving it is enough.
           save: ${{ github.event_name == 'push' && strategy.job-index == 0 }}
@@ -544,13 +544,15 @@ jobs:
       # 474 s at -O0 and 180 s at -O1 under the same sanitizers, and at -O0
       # it was closing on its 900 s TIMEOUT. -O1 is what the ASan docs
       # recommend; it keeps stack traces usable with the frame pointers
-      # THINK_SANITIZE already asks for.
+      # THINK_SANITIZE already asks for. -g1 is the line numbers those
+      # traces print and no more: with all of -g the objects are three
+      # times the size, and the cache holds one build rather than several.
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Debug \
-            "-DCMAKE_C_FLAGS_DEBUG=-O1 -g" \
-            "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g" \
+            "-DCMAKE_C_FLAGS_DEBUG=-O1 -g1" \
+            "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g1" \
             -DTHINK_SANITIZE=address,undefined
 
       - name: Build
@@ -1102,8 +1104,9 @@ jobs:
   #
   # One runner per engine for browsertest.mjs, the bulk of the job: every
   # seeded piece at two windows, and the two engines were sharing four cores.
-  # The page's own gates after it drive both engines in one script each and
-  # are under a minute together, so they run on the chromium leg only.
+  # The page's own gates after it run on the chromium leg only, but for its
+  # picture, which is on the firefox leg: that has the time, and the checks of
+  # a slow machine want a runner to themselves.
   wasm-browsers:
     name: wasm (emscripten) in ${{ matrix.browser }}
     runs-on: ubuntu-latest
@@ -1144,10 +1147,9 @@ jobs:
       # a null sink by itself; Firefox's AudioContext.resume() never resolves
       # without a backend, and an unresolved promise inside page.evaluate has
       # no timeout of its own. Same module and same reasoning as the jam job,
-      # which needs one for jamtest's two live peers. The chromium leg only:
-      # browsertest.mjs is offline, and mictest.mjs runs there.
+      # which needs one for jamtest's two live peers. picturetest.mjs, on the
+      # firefox leg, plays in both browsers.
       - name: An audio sink for the live-context tests
-        if: matrix.browser == 'chromium'
         run: |
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=mictest
@@ -1192,11 +1194,17 @@ jobs:
       # from the mirror worker and is replayed, a stage is enlarged, a
       # drag on it leaves as a command and comes back as a board that
       # has changed, and a number typed into a stage's params popover
-      # leaves the same way and comes back in the description.
-      - name: The page's keys, knobs, parameters and composer view
+      # leaves the same way and comes back in the description. Beside it,
+      # Share and the links it makes.
+      - name: The page's keys, knobs, parameters, composer view and links
         if: matrix.browser == 'chromium'
         working-directory: wasm/web
-        run: node pagetest.mjs ../../build-web
+        run: node suites.mjs ../../build-web pagetest linkpagetest
+
+      - name: The page's picture
+        if: matrix.browser == 'firefox'
+        working-directory: wasm/web
+        run: node picturetest.mjs ../../build-web
 
       # The hand tracker as the site serves it (mediapipe/, its model
       # fetched at configure): a module worker loads it from this server
