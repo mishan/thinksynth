@@ -33,7 +33,8 @@
 
 import { IDEAS as GALLERY, PHRASE, SOUNDS, addOps, freeName, ideaNamed,
          removeOps } from './bandideas.js';
-import { MOODS, ROOTS, inKey, keyNotes, keyOf, keyOps } from './bandkey.js';
+import { ROOTS, inKey, keyNotes, keyOf, keyOps, keySelects }
+    from './bandkey.js';
 import { fitChords, followers } from './bandchords.js';
 import { colorBy } from './channelcolor.js';
 import { replay } from './replay.js';
@@ -2018,12 +2019,7 @@ export function createBand ({ piece, params, vary, keep, rest, say, tell,
         /* The bar above the cards: New, and the gallery of ideas. */
         bar ()
         {
-            $('bandroot').replaceChildren(...ROOTS.map((r, i) =>
-                new Option(r, String(i))));
-            $('bandmood').replaceChildren(...MOODS.map(([m]) =>
-                new Option(m, m)));
-            $('bandroot').addEventListener('change', chooseKey);
-            $('bandmood').addEventListener('change', chooseKey);
+            keySelects($('bandroot'), $('bandmood'), chooseKey);
             $('bandnew').addEventListener('click', () => newBand());
             $('bandphrase').addEventListener('click', startPhrase);
             $('bandphraseuse').addEventListener('click', usePhrase);

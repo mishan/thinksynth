@@ -66,6 +66,7 @@ import { pathToFileURL } from 'node:url';
 
 import { axeFindings } from './a11y.mjs';
 import { holdSynth, pickMode, play, started, stop } from './controls.mjs';
+import { MOODS, ROOTS, keyOf, nearNotes, pitchOf } from './bandkey.js';
 
 const PIECE = 'airports.gen';
 
@@ -8014,6 +8015,306 @@ await suite(async () =>
         await kickIs('false false false', 'and takes it back');
         await pg.click('.player[data-chain="kick"] .rest');
         await kickIs('true true true', "a Rest shows on the channel's M");
+
+        await pg.context().close();
+    }
+
+    /* ---- the sequence's key, and each row's note ---- */
+    {
+        const off = MOODS.flatMap(([mood]) => ROOTS.map((r, root) =>
+        {
+            const notes = nearNotes({ root, mood });
+            const read = keyOf({ scales: [{ name: 'key', notes }] },
+                               new Set());
+            const far = Math.abs(pitchOf(notes.split(' ')[0]) - 48);
+
+            return read.written && read.root === root &&
+                   read.mood === mood && far <= 6
+                ? null : `${r} ${mood}: ${notes}`;
+        })).filter((w) => w !== null);
+
+        check(off.length === 0,
+              'every key\'s scale reads back as it, its root within a ' +
+              `tritone of C3: ${off.join('; ')}`);
+
+        const pg = await (await browser.newContext()).newPage();
+
+        pg.on('pageerror', (e) => errors.push(e.message));
+        await pg.goto(url);
+        await started(pg);
+        await pickMode(pg, 'seq');
+        await pg.evaluate(() => window.solo.settled());
+        await pg.waitForFunction(
+            () => window.solo.tracks().filter((t) => t.rows === 6)
+                      .length === 2, null, { timeout: 30000 });
+
+        const eventually = async (read, want) =>
+        {
+            let got;
+
+            for (let i = 0; i < 80; i++)
+            {
+                got = await read();
+
+                if (got === want)
+                    break;
+
+                await new Promise((r) => setTimeout(r, 100));
+            }
+
+            return got;
+        };
+        const is = async (read, want, what) =>
+        {
+            const got = await eventually(read, want);
+
+            check(got === want, `${what}: ${got}`);
+        };
+        const text = () => pg.evaluate(() => window.solo.genText());
+        const shown = () => pg.evaluate(() => (
+            document.getElementById('seqkey').checkVisibility()
+                ? `${document.getElementById('seqroot').selectedOptions[0]
+                      .text} ${document.getElementById('seqmood').value}`
+                : 'hidden'));
+        const names = () => pg.$$eval('#tracks .rownames', (all) => all.map(
+            (n) => [...n.children].map((c) => c.textContent).join(' '))
+            .join('|'));
+        const choose = async (which, label) =>
+        {
+            await pg.selectOption(`#seq${which}`, { label });
+            await pg.evaluate(() => window.solo.settled());
+        };
+        const bass = '#tracks .track:nth-child(4) canvas';
+        const press = async (...keys) =>
+        {
+            for (const k of keys)
+                await pg.keyboard.press(k);
+        };
+        /* The bass's cursor, its cell said, and the focus still there. */
+        const cursor = () => pg.evaluate((sel) =>
+            `${document.activeElement === document.querySelector(sel)} ` +
+            document.querySelector('#seqview [role="status"]').textContent,
+        bass);
+        const played = () => pg.evaluate(() => [...new Set(
+            window.solo.notes().filter((n) => n.channel === 3)
+                .map((n) => n.note))].sort((a, b) => a - b).join());
+        const heard = async (want, what) =>
+        {
+            await pg.click('#rewind');
+            await play(pg);
+            await is(played, want, what);
+            await stop(pg);
+        };
+        /* How far each name's middle is from its row's, at worst, and
+           whether the grids still line up inside the pane. */
+        const placed = () => pg.evaluate(() =>
+        {
+            const pane = document.getElementById('tracks');
+            const right = pane.getBoundingClientRect().right;
+            const grids = new Set();
+            let worst = 0, wide = 0, inside = true, named = 0;
+
+            for (const track of pane.children)
+            {
+                const canvas = track.querySelector('canvas');
+                const box = canvas.getBoundingClientRect();
+                const names = track.querySelector('.rownames');
+                const h = canvas.clientHeight / names.childElementCount;
+
+                /* A grid's border is outside its width. */
+                grids.add(`${box.left} ${box.width}`);
+                inside &&= box.right <= right + 2.5;
+                wide = Math.max(wide, names.getBoundingClientRect().width);
+
+                [...names.children].forEach((n, i) =>
+                {
+                    const r = n.getBoundingClientRect();
+
+                    named++;
+                    worst = Math.max(worst, Math.abs((r.top + r.bottom) / 2 -
+                        (box.top + canvas.clientTop + (i + 0.5) * h)));
+                });
+            }
+
+            return { worst, wide, inside, named, columns: grids.size };
+        });
+        /* A grid takes its height on a frame after its names have theirs,
+           and only while it is on the screen. */
+        const sits = async (what) =>
+        {
+            let at, ok = false;
+
+            await pg.locator('#tracks').scrollIntoViewIfNeeded();
+
+            for (let i = 0; i < 80 && !ok; i++)
+            {
+                await new Promise((r) => setTimeout(r, i && 100));
+                at = await placed();
+                ok = at.named > 0 && at.worst <= 1 && at.wide <= 36 &&
+                     at.inside && at.columns === 1;
+            }
+
+            check(ok, `${what}: ${JSON.stringify(at)}`);
+        };
+
+        const first = await text();
+
+        check(first.includes('scale key "C3 D3 E3 G3 A3";') &&
+              !/\bpent\b/.test(first), 'a new sequence names its scale key');
+        await is(shown, 'C open', 'and the sequencer shows that key');
+        await is(names, '|||C4 A3 G3 E3 D3 C3|C4 A3 G3 E3 D3 C3',
+                 'each row of a ladder has its note, and a drum\'s one row ' +
+                 'none');
+        check(await pg.$$eval('#tracks .rownames', (all) => all.every(
+                  (n) => n.getAttribute('aria-hidden') === 'true' &&
+                         [...n.children].every((c) =>
+                             (getComputedStyle(c).fontWeight === '700') ===
+                             /^C\d/.test(c.textContent)))),
+              'the names are for the eye, the root\'s bolder');
+        await sits('the names sit on their rows, the grids in one column');
+
+        await pg.focus(bass);
+        await press('ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowDown',
+                    'ArrowDown', 'Enter', 'ArrowRight', 'ArrowRight',
+                    'ArrowRight', 'ArrowRight', 'ArrowUp', 'Enter');
+        await pg.waitForFunction(() => window.solo.genText().includes(
+            '....x.........../x...............'), null, { timeout: 15000 });
+        await heard('48,50', 'the bottom two rows play C3 and D3');
+
+        const drawn = await text();
+        const scaled = (notes) => drawn.replace('C3 D3 E3 G3 A3', notes);
+        const kept = await pg.evaluate(() =>
+            window.solo.genText().match(/cells[^;]*;/g).join());
+
+        await pg.focus(bass);
+        await press('ArrowRight');
+        await choose('root', 'Eb');
+        await is(text, scaled('Eb3 F3 G3 Bb3 C4'),
+                 'a new root rewrites the scale and nothing else');
+        await choose('mood', 'dark');
+        await is(text, scaled('Eb3 F3 Gb3 Ab3 Bb3 B3 Db4'), 'and a mood');
+        await is(names,
+                 '|||B3 Bb3 Ab3 Gb3 F3 Eb3|B3 Bb3 Ab3 Gb3 F3 Eb3',
+                 'the names follow the key');
+        await press('ArrowRight');
+        await is(cursor, 'true F3, step 7: empty',
+                 'the focus and the cursor stay through it');
+        await heard('51,53', 'the same rows now play Eb3 and F3');
+
+        await pg.click('#undo');
+        await is(shown, 'Eb open', 'Undo moves the menus');
+        await pg.click('#undo');
+        await is(shown, 'C open', 'and again');
+        check(await text() === drawn, 'to the text as it was');
+        await pg.click('#redo');
+        await is(shown, 'Eb open', 'and Redo moves them');
+
+        await choose('root', 'C');
+        await is(text, drawn, 'the first key again is the first text');
+
+        /* Faster than a load each: the last one is what stays. Tabbed to,
+           as a menu that was not lets go of the focus (keyfocus.js). */
+        await pg.focus('#seqroot');
+        await press('Tab', 'Shift+Tab', 'ArrowDown', 'ArrowDown',
+                    'ArrowDown');
+        await is(text, scaled('Eb3 F3 G3 Bb3 C4'),
+                 'arrowing through the roots ends on the last');
+        check(await shown() === 'Eb open' && await pg.evaluate(
+                  () => document.activeElement.id) === 'seqroot',
+              'the menu still on it, with the focus');
+        await choose('root', 'C');
+        await is(text, drawn, 'and back');
+
+        const stood = await pg.textContent('#position');
+
+        await play(pg);
+        /* An edit made before the tape says it plays is a load, which
+           stops it. */
+        await pg.waitForFunction(
+            (was) => document.getElementById('position').textContent !== was,
+            stood, { timeout: 15000 });
+        await pg.focus(bass);
+        await pg.selectOption('#seqroot', { label: 'G' });
+        await pg.selectOption('#seqmood', { label: 'bright' });
+        await is(text, scaled('G2 A2 B2 C3 D3 E3 F#3'),
+                 'while playing, a root above F goes below C3');
+        await is(names, '|||E3 D3 C3 B2 A2 G2|E3 D3 C3 B2 A2 G2',
+                 'and the names follow');
+        await press('ArrowRight');
+        await is(cursor, 'true A2, step 8: empty',
+                 'with the focus and the cursor kept');
+        /* The tape holds only what is near, so what it has carried is
+           gathered as it goes by. */
+        const since = new Set();
+
+        await is(async () =>
+        {
+            for (const n of (await played()).split(','))
+                since.add(n);
+
+            return String(since.has('43') && since.has('45'));
+        }, 'true', 'and G2 and A2 are heard');
+        await stop(pg);
+        check(await pg.evaluate(() =>
+                  window.solo.genText().match(/cells[^;]*;/g).join()) === kept,
+              'no cell moved');
+
+        const was = await pg.evaluate(() => window.solo.picksOf(3));
+        const before = await text();
+
+        await pg.selectOption('#keychan', '0');
+        await pg.locator('#tracks .track:nth-child(4) .rownames span').first()
+            .click();
+        check(was === 3 && await pg.inputValue('#keychan') === '0' &&
+              await text() === before, 'a click on a name does nothing');
+
+        const load = async (next) =>
+        {
+            await pg.$eval('#gen', (box, v) => { box.value = v; }, next);
+            await pg.click('#loadpiece');
+            await pg.evaluate(() => window.solo.settled());
+        };
+        /* As saved before the scale was called `key', and no mood's. */
+        const old = drawn.replace(/\bkey;/g, 'pent;')
+            .replace('scale key "C3 D3 E3 G3 A3"',
+                     'scale pent "C3 D3 E3 F3 A3"');
+
+        await load(old);
+        await is(shown, 'C bright', 'an older scale shows its best fit');
+        check(await pg.getAttribute('#seqkey', 'title') ===
+                  'The key this piece sounds in; choosing one writes it',
+              'and says choosing one writes it');
+        await choose('mood', 'dark');
+        await is(text, old.replace('C3 D3 E3 F3 A3',
+                                   'C3 D3 Eb3 F3 G3 Ab3 Bb3'),
+                 'which writes it under its own name');
+
+        await load(drawn.replace('notes  = key;', 'notes  = "C2";'));
+        await is(shown, 'hidden',
+                 'grids that do not share a scale offer no key');
+        await load(drawn);
+        await is(shown, 'C open', 'and ones that do, loaded, offer it');
+
+        await pg.setViewportSize({ width: 390, height: 844 });
+        await sits('on a phone\'s width the names still sit on their rows');
+
+        await pickMode(pg, 'piece');
+        await load(drawn.replace(/rows   = 6;/, 'rows   = 12;'));
+        await is(async () => String(await pg.evaluate(
+                     () => window.solo.tracks()[3]?.rows)), '12',
+                 'the sequence read as a piece has a taller ladder');
+        await is(shown, 'hidden', 'and no key control');
+        await is(async () => (await names()).split('|')[3].split(' ')[0],
+                 'D5', 'its names climbing by octaves');
+        await sits('sitting on their rows at that height');
+
+        await pg.selectOption('#piece', 'nineteen-boards.gen');
+        await pg.evaluate(() => window.solo.settled());
+        await is(async () => String(await pg.evaluate(() =>
+                     window.solo.tracks().some((t) => t.rows === 8))),
+                 'true', 'a grid under a mode is eight rows');
+        check((await names()).replace(/\|/g, '') === '',
+              'and has no names, its ladder not being its notes');
 
         await pg.context().close();
     }

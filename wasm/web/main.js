@@ -71,6 +71,7 @@ import { createComposerView } from './composerview.js';
 import { createEvolve } from './evolveui.js';
 import { createGrow } from './growui.js';
 import { createSeqView } from './seqview.js';
+import { keyOf, keySelects, nearNotes } from './bandkey.js';
 import { mixButtons } from './mixbuttons.js';
 import { LEVEL, createSessionView } from './sessionview.js';
 import { createSynth } from './host.js';
@@ -2723,6 +2724,103 @@ const takes = createTakes({
     say: (text) => status(text),
 });
 
+/* tw_gen_ops' edits made to the piece as one. Resolves to whether they went
+   in. */
+async function edit (ops)
+{
+    const was = $('gen').value;
+
+    if (synth === null || was !== loadedText || loading > 0)
+    {
+        status('The piece\'s source has edits that are not loaded; ' +
+               'load them first.', true);
+        return false;
+    }
+
+    const { text, why } = await synth.genOps(was, ops);
+
+    if (text === '' || $('gen').value !== was)
+    {
+        status('Could not make that change: ' +
+               `${why || 'the piece changed meanwhile'}.`, true);
+        return false;
+    }
+
+    return applyText(text);
+}
+
+/* ---- the sequence's key ---- */
+
+/* The scale every grid of the piece names, or undefined where they do not
+   share one. */
+function gridScale ()
+{
+    const named = new Set((piece?.chains ?? []).flatMap((c) => c.stages)
+        .filter((s) => s.plugin === 'grid')
+        .map((s) => s.params.find((p) => p.name === 'notes')?.valueText
+            .trim()));
+
+    return named.size === 1
+        ? piece.scales.find((s) => named.has(s.name)) : undefined;
+}
+
+/* The key chosen while an earlier choice is still going in, or null. */
+let keyWanted = null;
+let keyGoingIn = false;
+
+function showSeqKey ()
+{
+    const scale = mode() === 'seq' ? gridScale() : undefined;
+
+    $('seqkey').hidden = scale === undefined;
+
+    if (scale === undefined || keyWanted !== null)
+        return;
+
+    /* Read as a piece's `key' is, whatever this one is called. */
+    const key = keyOf({ scales: [{ ...scale, name: 'key' }] }, new Set());
+
+    $('seqroot').value = String(key.root);
+    $('seqmood').value = key.mood;
+    $('seqkey').title = key.written
+        ? 'The key the tracks\' rows climb'
+        : 'The key this piece sounds in; choosing one writes it';
+}
+
+/* The scale alone, so that a row stays the same step of it; near C3, so
+   that no bass leaps up an octave. */
+async function chooseSeqKey ()
+{
+    keyWanted = { root: Number($('seqroot').value),
+                  mood: $('seqmood').value };
+
+    if (keyGoingIn)
+        return;
+
+    keyGoingIn = true;
+
+    try
+    {
+        while (keyWanted !== null)
+        {
+            const notes = nearNotes(keyWanted);
+            const scale = gridScale();
+
+            keyWanted = null;
+
+            if (scale === undefined ||
+                !await edit([['scale', scale.name, notes]]))
+                keyWanted = null;
+        }
+    }
+    finally
+    {
+        keyWanted = null;
+        keyGoingIn = false;
+        showSeqKey();
+    }
+}
+
 /* The band (bandview.js): each of its moves an edit by the door the
  * canvas uses for the same thing -- a param, a chain's seed, a freeze, a
  * mute -- on the terms those doors set about text that was never loaded.
@@ -2801,28 +2899,7 @@ const band = createBand({
     toMirror: (m) => synth?.toMirror(m),
     onGesture: (g) => synth?.input({ ...g, at: -1 }),
 
-    edit: async (ops) =>
-    {
-        const was = $('gen').value;
-
-        if (synth === null || was !== loadedText || loading > 0)
-        {
-            status('The piece\'s source has edits that are not loaded; ' +
-                   'load them first.', true);
-            return false;
-        }
-
-        const { text, why } = await synth.genOps(was, ops);
-
-        if (text === '' || $('gen').value !== was)
-        {
-            status('The band could not make that change: ' +
-                   `${why || 'the piece changed meanwhile'}.`, true);
-            return false;
-        }
-
-        return applyText(text);
-    },
+    edit,
 
     sounds: () => dspGroups,
 
@@ -3151,6 +3228,7 @@ async function followPiece ()
     showPieceEffect();
     evolve.show();
     fitTracks();
+    showSeqKey();
 
     $('about').textContent = piece === null ? '' : piece.description;
     $('about').title = $('about').textContent;
@@ -3380,7 +3458,7 @@ chain track${n} {
     input midi;
 
     stage seq gen::grid {
-        notes  = pent;
+        notes  = key;
         steps  = ${SEQ_STEPS};
         rows   = ${rows};
         cells  = "${grid}";
@@ -3412,7 +3490,7 @@ description "A beat, a bass and keys. Fill in cells; pick what plays them.";
 
 tempo 112;
 
-scale pent "C3 D3 E3 G3 A3";
+scale key "C3 D3 E3 G3 A3";
 
 ${SEQ_VOICES.map((v, i) => track(v, i + 1)).join('\n\n')}
 `;
@@ -6237,6 +6315,7 @@ async function init ()
         picking = putSequence(sequenceText()).catch(() => {});
     });
     $('undo').addEventListener('click', () => undo(true));
+    keySelects($('seqroot'), $('seqmood'), chooseSeqKey);
     $('redo').addEventListener('click', () => undo(false));
     $('savepiece').addEventListener('click', savePiece);
     $('share').hidden = !share.canShare();

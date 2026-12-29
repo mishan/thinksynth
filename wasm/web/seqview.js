@@ -42,6 +42,7 @@
  * arithmetic. That is what keeps one tape.
  */
 
+import { moodOf, nameOf } from './bandkey.js';
 import { colorBy } from './channelcolor.js';
 import { mixButtons } from './mixbuttons.js';
 import { replay } from './replay.js';
@@ -173,11 +174,9 @@ const gridOf = (text, rows, steps) =>
         Array.from({ length: steps }, (_, s) => read[r]?.[s] ?? '.'));
 };
 
-/* The pitch of each row, top first, from the grid's `notes' as the grid
-   reads it (grid.cpp, parseLadder: numbers, only on the MIDI range, and
-   middle C for none), climbing from the bottom an octave each time round
-   it (noteOf). null for a row above the range, which plays nothing. */
-const pitchesOf = (text, rows) =>
+/* The grid's `notes' as the grid reads it (grid.cpp, parseLadder: numbers,
+   only on the MIDI range, and middle C for none). */
+const ladderOf = (text) =>
 {
     const ladder = [];
 
@@ -195,14 +194,21 @@ const pitchesOf = (text, rows) =>
     if (ladder.length === 0)
         ladder.push(60);
 
-    return Array.from({ length: rows }, (_, r) =>
+    return ladder;
+};
+
+/* The pitch of each row, top first, climbing from the bottom an octave each
+   time round the ladder (grid.cpp, noteOf). null for a row above the range,
+   which plays nothing. */
+const pitchesOf = (ladder, rows) =>
+    Array.from({ length: rows }, (_, r) =>
     {
         const y = rows - 1 - r;
-        const p = ladder[y % ladder.length] + 12 * Math.floor(y / ladder.length);
+        const p = ladder[y % ladder.length] +
+                  12 * Math.floor(y / ladder.length);
 
         return p <= 127 ? p : null;
     });
-};
 
 /* A pitch as it is said: in flats, as a piece spells them
    (thcGenLoader::noteName), and "E flat 4", which a reader says right,
@@ -272,6 +278,36 @@ export function createSeqView ({ root = document, toMirror, onGesture,
 
     const ratio = () => globalThis.devicePixelRatio || 1;
 
+    const heightOf = (rows) => Math.min(MAX_H, Math.max(MIN_H, rows * ROW));
+
+    /* Each row's note, beside it, for the eye: the grid says its own. None
+       where there is one row, or under a `mode', whose ladder this page
+       cannot work out. */
+    const showNames = (track, ladder, moded) =>
+    {
+        const key = moodOf(ladder);
+        const said = track.rows < 2 || moded ? [] : track.pitches.map((p) =>
+            ({ name: p === null ? '' : nameOf(p, key),
+               root: p !== null && p % 12 === ladder[0] % 12 }));
+        const now = JSON.stringify(said);
+
+        if (now === track.named)
+            return;
+
+        track.named = now;
+        track.names.style.height = `${heightOf(track.rows)}px`;
+        track.names.style.setProperty('--row',
+            `${heightOf(track.rows) / track.rows}px`);
+        track.names.replaceChildren(...said.map(({ name, root }) =>
+        {
+            const span = document.createElement('span');
+
+            span.textContent = name;
+            span.classList.toggle('root', root);
+            return span;
+        }));
+    };
+
     /* ---- the rows ---- */
 
     /* What the piece has that this pane can show: every `gen::grid', with
@@ -308,6 +344,12 @@ export function createSeqView ({ root = document, toMirror, onGesture,
 
         for (const track of tracks)
             track.drop?.();
+
+        /* An edit builds the tracks again, and the keys stay where they
+           were. */
+        const was = tracks;
+        const focused = was.find((t) => t.canvas === document.activeElement);
+        const same = (a, b) => a?.name === b.name && a.label === b.label;
 
         tracks = gridsIn(chains);
         box.replaceChildren();
@@ -372,6 +414,17 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                frame before the first fit. */
             canvas.style.height = `${MIN_H}px`;
 
+            const lane = document.createElement('div');
+            const names = document.createElement('div');
+
+            lane.className = 'tracklane';
+            names.className = 'rownames';
+            names.setAttribute('aria-hidden', 'true');
+            lane.append(names, frame);
+            track.names = names;
+            track.cursor = was.find((t) => same(t, track))?.cursor ??
+                           track.cursor;
+
             track.canvas = canvas;
             track.ctx = canvas.getContext('2d');
 
@@ -382,10 +435,17 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             /* A press anywhere on the track picks its channel: the name,
                the menu, a cell. Captured, so the grid and the menu still
                get theirs. */
-            row.addEventListener('pointerdown', () => pick(track), true);
+            row.addEventListener('pointerdown', (e) =>
+            {
+                if (!names.contains(e.target))
+                    pick(track);
+            }, true);
 
-            row.append(head, frame);
+            row.append(head, lane);
             box.append(row);
+
+            if (same(focused, track))
+                canvas.focus({ preventScroll: true });
         }
 
         say();
@@ -666,7 +726,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
     const fit = (track) =>
     {
         const w = Math.max(1, Math.round(track.canvas.clientWidth));
-        const h = Math.min(MAX_H, Math.max(MIN_H, track.rows * ROW));
+        const h = heightOf(track.rows);
         const dpr = ratio();
 
         if (w === track.w && h === track.h && dpr === track.dpr)
@@ -791,7 +851,10 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                     : Math.max(1, Math.min(32, Math.trunc(m.params[p].value)));
                 track.steps = Math.max(1, Math.min(64,
                     Math.trunc(param('steps')?.value ?? 16)));
-                track.pitches = pitchesOf(param('notes')?.text, track.rows);
+                const ladder = ladderOf(param('notes')?.text);
+
+                track.pitches = pitchesOf(ladder, track.rows);
+                showNames(track, ladder, !!param('mode')?.text);
 
                 /* The cells as written, except while an edit from the keys
                    has not landed: until then, only a frame that shows the

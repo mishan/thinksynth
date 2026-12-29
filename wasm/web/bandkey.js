@@ -60,11 +60,12 @@ export function pitchOf (name)
            (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
 }
 
-/* 63 as `Eb4', in flats or sharps as key `key' would be written. */
+/* 63 as `Eb4', in flats or sharps as key `key' would be written; in flats
+   where there is none. */
 export function nameOf (pitch, key)
 {
-    const major = (key.root + mood(key.mood)[3]) % 12;
-    const flats = [5, 10, 3, 8, 1, 6].includes(major);
+    const flats = key === null || [5, 10, 3, 8, 1, 6]
+        .includes((key.root + mood(key.mood)[3]) % 12);
     const names = flats
         ? ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']
         : ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -78,11 +79,36 @@ const mood = (name) => MOODS.find(([m]) => m === name);
 const wordsOf = (text) => text.replace(/"/g, '').trim().split(/[\s,]+/)
     .filter((w) => w !== '');
 
-/* The scale a piece writes for `key', one octave from the root. */
-export function keyNotes (key)
+/* The scale a piece writes for `key', one octave from the root, counted
+   from the C at `c'. */
+export function keyNotes (key, c = 48)
 {
-    return mood(key.mood)[1].map((s) => nameOf(48 + key.root + s, key))
+    return mood(key.mood)[1].map((s) => nameOf(c + key.root + s, key))
         .join(' ');
+}
+
+/* `key's scale with its root within a tritone of the C below middle C. */
+export const nearNotes = (key) => keyNotes(key, key.root < 6 ? 48 : 36);
+
+/* The key a scale is, its first note the root, or null for a scale that is
+   none of the moods. */
+export function moodOf (pitches)
+{
+    const set = [...new Set(pitches.map((p) =>
+        (((p - pitches[0]) % 12) + 12) % 12))].sort((a, b) => a - b).join();
+    const named = MOODS.find(([, s]) => s.join() === set)?.[0];
+
+    return named === undefined
+        ? null : { root: ((pitches[0] % 12) + 12) % 12, mood: named };
+}
+
+/* A key's two menus, filled and listened to. */
+export function keySelects (root, moods, chosen)
+{
+    root.replaceChildren(...ROOTS.map((r, i) => new Option(r, String(i))));
+    moods.replaceChildren(...MOODS.map(([m]) => new Option(m, m)));
+    root.addEventListener('change', chosen);
+    moods.addEventListener('change', chosen);
 }
 
 /* A quoted note list's pitches, or null when it is not one: a rest is
@@ -114,14 +140,10 @@ export function keyOf (piece, pitched)
     if (written !== undefined)
     {
         const pitches = wordsOf(written.notes).map(pitchOf);
-        const root = ((pitches[0] % 12) + 12) % 12;
-        const set = [...new Set(pitches.map((p) =>
-            (((p - pitches[0]) % 12) + 12) % 12))].sort((a, b) => a - b)
-            .join();
-        const named = MOODS.find(([, s]) => s.join() === set)?.[0];
+        const named = pitches.includes(null) ? null : moodOf(pitches);
 
-        if (named !== undefined && !pitches.includes(null))
-            return { root, mood: named, written: true };
+        if (named !== null)
+            return { ...named, written: true };
 
         /* A key of the piece's own that is none of these moods still says
            what it sounds in. */

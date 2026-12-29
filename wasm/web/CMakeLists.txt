@@ -688,7 +688,7 @@ set(BUNDLE_SOURCES jam.js chat.js room.js mesh.js editor.js doc.js uses.js clock
                    commands.js host.js keyboard.js panel.js patch.js mic.js
                    midi.js midiout.js midioutui.js channelcolor.js ../tape.mjs
                    canvasview.js composerview.js nodeview.js rollview.js
-                   tapediff.js offline.js layouts.js sourcebox.js seqview.js
+                   tapediff.js offline.js layouts.js sourcebox.js seqview.js bandkey.js
                    packs.js evolveui.js roomundo.js mixbuttons.js
                    thinklang.js bundle.mjs ../../package-lock.json)
 set(BUNDLE_DEPENDS "")

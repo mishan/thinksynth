@@ -885,6 +885,36 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
     outline-offset: -2px;
 }
 
+.tracklane { display: flex; min-width: 0; }
+
+.tracklane .trackframe { flex: 1; min-width: 0; }
+
+/* Each row's note, level with it inside the grid's border (seqview.js).
+   There for one-row tracks too, so that every track's steps line up. */
+.rownames
+{
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-self: flex-start;
+    width: 2.2em;
+    margin-top: 1px;
+    color: var(--dim);
+    user-select: none;
+}
+
+.rownames span
+{
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    min-height: 0;
+    font-size: min(0.75em, var(--row));
+    line-height: 1;
+}
+
+.rownames .root { font-weight: bold; }
+
 /* The cell a track's keys are on, over the picture while it has the
    focus (seqview.js). */
 .trackframe { position: relative; }
