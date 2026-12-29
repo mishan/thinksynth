@@ -89,7 +89,14 @@ static const double CHIP_GAP = 4;
 
 /* The canvas background, named because the boxes have to repaint it: a
  * box is opaque, so that a wire running behind it is behind it. */
-static const double BG_R = 0.09, BG_G = 0.09, BG_B = 0.11;
+static void
+setGround (const Cairo::RefPtr<Cairo::Context> &cr, double alpha = 1)
+{
+    double r, g, b;
+
+    gthGround(r, g, b);
+    cr->set_source_rgba(r, g, b, alpha);
+}
 
 /* A knob node. Wider than it is tall because what it holds is a name and
  * a track, and shorter than a stage box because it has no picture. Six
@@ -670,14 +677,18 @@ ComposerCanvas::drawKnob (const Cairo::RefPtr<Cairo::Context> &cr,
                           const Box &box, bool selected) const
 {
     roundedRect(cr, box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1, 5);
-    cr->set_source_rgb(0.16, 0.15, 0.10);
+    if (gthCanvasLight())
+        cr->set_source_rgb(0.99, 0.97, 0.91);
+    else
+        cr->set_source_rgb(0.16, 0.15, 0.10);
+
     cr->fill_preserve();
     cr->set_line_width(selected ? 2 : 1);
-    cr->set_source_rgba(1.0, 0.85, 0.3, selected ? 0.95 : 0.4);
+    gthMark(cr, selected ? 0.95 : 0.4, selected ? 1.0 : 0.8);
     cr->stroke();
 
     cr->set_font_size(10);
-    cr->set_source_rgba(1, 1, 1, 0.85);
+    gthInk(cr, 0.85);
     fitText(cr, box.title, box.x + 8, box.y + 14, box.w - 52);
 
     char v[32];
@@ -687,7 +698,7 @@ ComposerCanvas::drawKnob (const Cairo::RefPtr<Cairo::Context> &cr,
     Cairo::TextExtents ext;
 
     cr->get_text_extents(v, ext);
-    cr->set_source_rgba(1.0, 0.9, 0.5, 0.9);
+    gthMark(cr, 0.9, 1.0, 0.9, 0.5);
     cr->move_to(box.x + box.w - 8 - ext.width, box.y + 14);
     cr->show_text(v);
 
@@ -702,19 +713,19 @@ ComposerCanvas::drawKnob (const Cairo::RefPtr<Cairo::Context> &cr,
     cr->set_line_width(3.0);
     cr->set_line_cap(Cairo::Context::LineCap::ROUND);
 
-    cr->set_source_rgba(1, 1, 1, 0.14);
+    gthInk(cr, 0.14);
     cr->move_to(x0, ty);
     cr->line_to(x1, ty);
     cr->stroke();
 
-    cr->set_source_rgba(1.0, 0.85, 0.3, 0.75);
+    gthMark(cr, 0.75, 1.0);
     cr->move_to(x0, ty);
     cr->line_to(x0 + (x1 - x0) * t, ty);
     cr->stroke();
 
     cr->set_line_cap(Cairo::Context::LineCap::BUTT);
 
-    cr->set_source_rgba(1.0, 0.92, 0.6, 0.95);
+    gthMark(cr, 0.95, 1.0, 0.92, 0.6);
     cr->arc(x0 + (x1 - x0) * t, ty, 3.5, 0, 2 * M_PI);
     cr->fill();
 
@@ -724,7 +735,7 @@ ComposerCanvas::drawKnob (const Cairo::RefPtr<Cairo::Context> &cr,
 
     knobPortAt(box, px, py);
 
-    cr->set_source_rgba(1.0, 0.85, 0.3, 0.9);
+    gthMark(cr, 0.9, 1.0);
     cr->arc(px, py, 4, 0, 2 * M_PI);
     cr->fill();
 }
@@ -752,7 +763,7 @@ ComposerCanvas::drawWires (const Cairo::RefPtr<Cairo::Context> &cr) const
         const bool lit = sel_.kind != Selection::NONE &&
             (sel_ == kb.what || sel_ == st.what);
 
-        cr->set_source_rgba(1.0, 0.85, 0.3, lit ? 0.8 : 0.22);
+        gthMark(cr, lit ? 0.8 : 0.22, lit ? 1.0 : 0.75);
 
         /* Down out of the port and in from the left, rather than down
            into the top.
@@ -784,7 +795,7 @@ ComposerCanvas::drawWires (const Cairo::RefPtr<Cairo::Context> &cr) const
         std::vector<double> dashes = { 4.0, 3.0 };
 
         cr->set_dash(dashes, 0);
-        cr->set_source_rgba(1.0, 0.9, 0.5, 0.9);
+        gthMark(cr, 0.9, 1.0, 0.9, 0.5);
         cr->move_to(x0, y0);
         cr->line_to(wireX_, wireY_);
         cr->stroke();
@@ -806,7 +817,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
     {
         std::vector<double> dashes = { 3.0, 3.0 };
 
-        cr->set_source_rgba(1, 1, 1, selected ? 0.7 : 0.3);
+        gthInk(cr, selected ? 0.7 : 0.3, selected ? 0.9 : 0.65);
         cr->set_line_width(1);
         cr->set_dash(dashes, 0);
         roundedRect(cr, box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1, 5);
@@ -847,7 +858,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
             double dx, dy, ds;
 
             discloseRect(box, dx, dy, ds);
-            cr->set_source_rgba(1, 1, 1, 0.5);
+            gthInk(cr, 0.5);
 
             if (small)
             {
@@ -873,13 +884,16 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
             ? box.w - DISCLOSE - 8 - CHIPS * (CHIP_W + CHIP_GAP)
             : box.w - DISCLOSE - 8;
 
-        cr->set_source_rgba(1, 1, 1, chainAudible(box.what.chain)
-                                         ? 0.85 : 0.35);
+        if (chainAudible(box.what.chain))
+            gthInk(cr, 0.85);
+        else
+            gthInk(cr, 0.35, 0.5);
+
         cr->set_font_size(12);
         fitText(cr, box.title, titleX, box.y + (small ? 19 : 16), titleW);
 
         cr->set_font_size(9);
-        cr->set_source_rgba(1, 1, 1, 0.4);
+        gthInk(cr, 0.4, 0.68);
 
         if (small)
             ;
@@ -902,7 +916,11 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
 
             if (on)
             {
-                if (which == 0)
+                if (gthCanvasLight())
+                    cr->set_source_rgb(which == 0 ? 0.72 : 0.08,
+                                       which == 0 ? 0.14 : 0.45,
+                                       which == 0 ? 0.11 : 0.20);
+                else if (which == 0)
                     cr->set_source_rgba(0.90, 0.35, 0.30, 0.85);
                 else
                     cr->set_source_rgba(0.40, 0.80, 0.45, 0.85);
@@ -910,7 +928,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
                 cr->fill_preserve();
             }
 
-            cr->set_source_rgba(1, 1, 1, on ? 0.0 : 0.3);
+            gthInk(cr, on ? 0.0 : 0.3, on ? 0.0 : 0.55);
             cr->set_line_width(1);
             cr->stroke();
 
@@ -919,8 +937,11 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
 
             cr->set_font_size(10);
             cr->get_text_extents(label, ext);
-            cr->set_source_rgba(on ? BG_R : 1, on ? BG_G : 1, on ? BG_B : 1,
-                                on ? 1.0 : 0.55);
+            if (on)
+                setGround(cr);
+            else
+                gthInk(cr, 0.55);
+
             cr->move_to(cx + (cw - ext.width) / 2 - ext.x_bearing,
                         cy + (ch - ext.height) / 2 - ext.y_bearing);
             cr->show_text(label);
@@ -928,7 +949,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
 
         if (selected)
         {
-            cr->set_source_rgba(1.0, 0.85, 0.3, 0.9);
+            gthMark(cr, 0.9, 1.0);
             cr->set_line_width(1.5);
             roundedRect(cr, box.x + 0.5, box.y + 0.5, box.w - 1,
                         box.h - 1, 5);
@@ -941,6 +962,9 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
     /* Stage and sink boxes share the body; sinks wear their channel. */
     double r = 1, g = 1, b = 1;
     bool isSink = box.what.kind == Selection::SINK;
+
+    if (gthCanvasLight())
+        r = g = 0.10, b = 0.13;
 
     /* The box carries the file's number, from 1; gthChannelColor speaks
        the engine's, from 0, and the piano roll draws delivered notes
@@ -964,19 +988,21 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
        of box this is. Before, the tint was the only fill and every wire
        to a stage below showed straight through every stage above it. */
     roundedRect(cr, box.x, box.y, box.w, box.h, 5);
-    cr->set_source_rgb(BG_R, BG_G, BG_B);
+    setGround(cr);
     cr->fill_preserve();
     cr->set_source_rgba(r, g, b, isSink ? 0.13 : 0.07);
     cr->fill();
 
     if (selected)
     {
-        cr->set_source_rgba(1.0, 0.85, 0.3, 0.9);
+        gthMark(cr, 0.9, 1.0);
         cr->set_line_width(1.5);
     }
     else
     {
-        cr->set_source_rgba(r, g, b, isSink ? 0.6 : 0.25);
+        cr->set_source_rgba(r, g, b,
+                            gthCanvasLight() ? (isSink ? 0.9 : 0.55)
+                                             : (isSink ? 0.6 : 0.25));
         cr->set_line_width(1);
     }
 
@@ -987,14 +1013,14 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
        light and the handle. */
     const bool pill = box.h < STAGE_H;
 
-    cr->set_source_rgba(1, 1, 1, 0.8);
+    gthInk(cr, 0.8);
     cr->set_font_size(10);
     fitText(cr, box.title, box.x + 4,
             pill ? box.y + box.h / 2 + 4 : box.y + 11,
             pill && box.what.kind == Selection::STAGE && box.live != NULL
                 ? box.w - 30 : box.w - 8);
 
-    cr->set_source_rgba(1, 1, 1, 0.45);
+    gthInk(cr, 0.45, 0.7);
     cr->set_font_size(9);
     fitText(cr, box.sub, box.x + 4, box.y + box.h - 4, box.w - 8);
 
@@ -1012,7 +1038,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
         twistyRect(box, tx, ty, ts);
 
         cr->set_line_width(1.0);
-        cr->set_source_rgba(1, 1, 1, 0.45);
+        gthInk(cr, 0.45);
 
         for (int i = 0; i < 3; i++)
         {
@@ -1037,8 +1063,11 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
 
         cr->arc(box.x + box.w - TWISTY - 11, box.y + TITLE_H / 2, 2.5, 0,
                 2 * M_PI);
-        cr->set_source_rgba(0.45 + 0.55 * lit, 0.85 + 0.15 * lit,
-                            0.5 + 0.5 * lit, 0.15 + 0.85 * lit);
+        if (gthCanvasLight())
+            cr->set_source_rgba(0.08, 0.45, 0.20, 0.25 + 0.75 * lit);
+        else
+            cr->set_source_rgba(0.45 + 0.55 * lit, 0.85 + 0.15 * lit,
+                                0.5 + 0.5 * lit, 0.15 + 0.85 * lit);
         cr->fill();
     }
 
@@ -1066,7 +1095,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
         const thcGenEdit::Stage &st =
             doc_->chains[box.what.chain].stages[box.what.index];
 
-        cr->set_source_rgba(1, 1, 1, 0.4);
+        gthInk(cr, 0.4, 0.68);
         cr->set_font_size(8);
 
         for (size_t i = 0; i < st.params.size() && i < 4; i++)
@@ -1080,7 +1109,7 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
     if (!chainAudible(box.what.chain))
     {
         roundedRect(cr, box.x, box.y, box.w, box.h, 5);
-        cr->set_source_rgba(BG_R, BG_G, BG_B, 0.55);
+        setGround(cr, 0.55);
         cr->fill();
     }
 }
@@ -1337,7 +1366,7 @@ void
 ComposerCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr,
                       int width, int height)
 {
-    cr->set_source_rgb(BG_R, BG_G, BG_B);
+    setGround(cr);
     cr->paint();
 
     if (doc_ == NULL)
@@ -1369,12 +1398,12 @@ ComposerCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr,
         else
             label += "  --  Escape to go back";
 
-        cr->set_source_rgba(1, 1, 1, 0.55);
+        gthInk(cr, 0.55);
         cr->set_font_size(11);
         cr->move_to(rx, ry - 6);
         cr->show_text(label);
 
-        cr->set_source_rgba(1, 1, 1, 0.06);
+        gthInk(cr, 0.06);
         cr->rectangle(rx, ry, rw, rh);
         cr->fill();
 
@@ -1507,9 +1536,13 @@ ComposerCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr,
             lit = flash(b.live->lastIn);
 
         if (gated)
-            cr->set_source_rgba(0.90, 0.35, 0.30, 0.25 + 0.7 * lit);
+            cr->set_source_rgba(gthCanvasLight() ? 0.72 : 0.90,
+                                gthCanvasLight() ? 0.14 : 0.35,
+                                gthCanvasLight() ? 0.11 : 0.30,
+                                gthCanvasLight() ? 0.75 + 0.25 * lit
+                                                 : 0.25 + 0.7 * lit);
         else
-            cr->set_source_rgba(1, 1, 1, 0.25 + 0.7 * lit);
+            gthInk(cr, 0.25 + 0.7 * lit, 0.5 + 0.5 * lit);
 
         cr->set_line_width(1 + 1.5 * lit);
         cr->move_to(x0 + 2, y);
@@ -1545,7 +1578,7 @@ ComposerCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr,
             double cx = rowX_[ci] + LABEL_W + ARROW_W +
                 dropAt_ * (STAGE_W + ARROW_W) - ARROW_W / 2;
 
-            cr->set_source_rgba(1.0, 0.85, 0.3, 0.9);
+            gthMark(cr, 0.9, 1.0);
             cr->set_line_width(2);
             cr->move_to(cx, rowY_[ci] - 4);
             cr->line_to(cx, rowY_[ci] + rowH_[ci] + 4);
@@ -1810,7 +1843,7 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
     const double bottom = cells_.empty() ? laneY_ + LANE_HEAD_H
         : cells_.back().y + cells_.back().h;
 
-    cr->set_source_rgb(BG_R, BG_G, BG_B);
+    setGround(cr);
     cr->rectangle(M, laneY_ - 2, laneRight_ - M + 2, bottom - laneY_ + 4);
     cr->fill();
 
@@ -1826,12 +1859,12 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
         roundedRect(cr, h.x, h.y, h.w, h.h, 3);
 
         if ((int)si == playing)
-            cr->set_source_rgba(1.0, 0.85, 0.3, 0.35);
+            gthMark(cr, 0.35);
         else
-            cr->set_source_rgba(1, 1, 1, 0.08);
+            gthInk(cr, 0.08);
 
         cr->fill();
-        cr->set_source_rgba(1, 1, 1, 0.75);
+        gthInk(cr, 0.75);
         fitText(cr, secs[si].hold ? secs[si].name + " (hold)"
                                   : secs[si].name,
                 h.x + 3, h.y + 12, h.w - 6);
@@ -1843,7 +1876,7 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
         const double ry = laneY_ + LANE_HEAD_H + LANE_GAP +
                           ci * (LANE_ROW_H + LANE_GAP);
 
-        cr->set_source_rgba(1, 1, 1, chainAudible(ci) ? 0.6 : 0.3);
+        gthInk(cr, chainAudible(ci) ? 0.6 : 0.3, chainAudible(ci) ? 0.8 : 0.5);
         fitText(cr, doc_->chains[ci].name, M + 2, ry + 10, LABEL_W - 4);
     }
 
@@ -1855,6 +1888,9 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
         const double level = laneLevel(c.section, c.chain);
         double r = 1, g = 1, b = 1;
 
+        if (gthCanvasLight())
+            r = g = 0.10, b = 0.13;
+
         if (chainHues_)
             gthChannelColor((int)c.chain, r, g, b);
 
@@ -1862,12 +1898,15 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
 
         if (level > 0)
         {
+            /* Fainter on a light ground, where the level is written in
+               dark ink over it. */
             cr->set_source_rgba(r, g, b,
-                                0.12 + 0.4 * std::min(level, 1.5) / 1.5);
+                                (0.12 + 0.4 * std::min(level, 1.5) / 1.5) *
+                                (gthCanvasLight() ? 0.6 : 1.0));
             cr->fill_preserve();
         }
 
-        cr->set_source_rgba(1, 1, 1, level > 0 ? 0.0 : 0.18);
+        gthInk(cr, level > 0 ? 0.0 : 0.18, level > 0 ? 0.0 : 0.5);
         cr->set_line_width(1);
         cr->stroke();
 
@@ -1876,7 +1915,7 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
             char t[16];
 
             snprintf(t, sizeof(t), "%g", level);
-            cr->set_source_rgba(1, 1, 1, 0.85);
+            gthInk(cr, 0.85);
             fitText(cr, t, c.x + 3, c.y + 10, c.w - 6);
         }
     }
@@ -1898,7 +1937,7 @@ ComposerCanvas::drawLane (const Cairo::RefPtr<Cairo::Context> &cr) const
         const LaneRect &h = heads_[playing];
         const double px = h.x + f * h.w;
 
-        cr->set_source_rgba(1.0, 0.85, 0.3, 0.9);
+        gthMark(cr, 0.9, 1.0);
         cr->set_line_width(1.5);
         cr->move_to(px, laneY_ - 1);
         cr->line_to(px, bottom + 1);
@@ -2129,9 +2168,12 @@ ComposerCanvas::drawProbe (const Cairo::RefPtr<Cairo::Context> &cr) const
     const double t0 = now - 3, t1 = now + 1;
 
     roundedRect(cr, px, py, W, H, 5);
-    cr->set_source_rgb(0.13, 0.13, 0.16);
+    if (gthCanvasLight())
+        cr->set_source_rgb(1, 1, 1);
+    else
+        cr->set_source_rgb(0.13, 0.13, 0.16);
     cr->fill_preserve();
-    cr->set_source_rgba(1.0, 0.85, 0.3, 0.8);
+    gthMark(cr, 0.8, 1.0);
     cr->set_line_width(1);
     cr->stroke();
 
@@ -2141,7 +2183,7 @@ ComposerCanvas::drawProbe (const Cairo::RefPtr<Cairo::Context> &cr) const
     cr->stroke();
 
     cr->set_font_size(9);
-    cr->set_source_rgba(1, 1, 1, 0.75);
+    gthInk(cr, 0.75);
     fitText(cr, "out of " + doc_->chains[probe_.chain].stages[probe_.index]
                                 .plugin +
                 (before != NULL ? "  (outlines: what went in)" : ""),
@@ -2169,7 +2211,7 @@ ComposerCanvas::drawProbe (const Cairo::RefPtr<Cairo::Context> &cr) const
 
     if (hi < lo)
     {
-        cr->set_source_rgba(1, 1, 1, 0.4);
+        gthInk(cr, 0.4, 0.68);
         fitText(cr, "nothing in these four seconds", gx, gy + gh / 2, gw);
         return;
     }
@@ -2198,14 +2240,14 @@ ComposerCanvas::drawProbe (const Cairo::RefPtr<Cairo::Context> &cr) const
 
             if (outline)
             {
-                cr->set_source_rgba(1, 1, 1, 0.45);
+                gthInk(cr, 0.45);
                 cr->set_line_width(1);
                 cr->stroke();
             }
             else
             {
-                cr->set_source_rgba(1.0, 0.85, 0.3,
-                                    0.35 + 0.6 * p.velocity / 127.0);
+                gthMark(cr, 0.35 + 0.6 * p.velocity / 127.0,
+                        0.7 + 0.3 * p.velocity / 127.0);
                 cr->fill();
             }
         }
@@ -2217,7 +2259,7 @@ ComposerCanvas::drawProbe (const Cairo::RefPtr<Cairo::Context> &cr) const
     bars(st->out, false);
 
     /* Now. */
-    cr->set_source_rgba(1, 1, 1, 0.5);
+    gthInk(cr, 0.5);
     cr->move_to(xOf(now), gy);
     cr->line_to(xOf(now), gy + gh);
     cr->stroke();

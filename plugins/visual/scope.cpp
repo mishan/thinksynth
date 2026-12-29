@@ -39,6 +39,7 @@
 #include <new>
 
 #include "thVisual.h"
+#include "thvdraw.h"
 
 namespace {
 
@@ -213,7 +214,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     if (s == NULL)
         return 0;
 
-    cairo_set_source_rgb(cr, 0.11, 0.12, 0.14);
+    thvGround(cr);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
@@ -225,7 +226,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     /* The rails and the centre. Full scale is TH_MAX == 1, so the top and
        bottom of the box are +1 and -1 and a waveform that touches them is at
        the limiter's ceiling. */
-    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.10);
+    thvColor(cr, 1.0, 1.0, 1.0, 0.10, 0.10, 0.13, 0.10, 0.15);
     cairo_set_line_width(cr, 1.0);
     cairo_move_to(cr, 0, (double)(int)mid + 0.5);
     cairo_line_to(cr, w, (double)(int)mid + 0.5);
@@ -241,7 +242,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     if (s->seen == 0)
     {
-        cairo_set_source_rgb(cr, 0.55, 0.57, 0.62);
+        thvDim(cr);
         drawText(cr, 4.0, h - 4.0, "--", 8.0);
         return 0;
     }
@@ -252,7 +253,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
        at 2 samples per pixel a polyline through every other sample aliases
        badly on anything bright, and drawing the min and max of what falls in
        each column is what makes a square wave look square. */
-    cairo_set_source_rgb(cr, 0.45, 0.80, 0.60);
+    thvColor(cr, 0.45, 0.80, 0.60, 0.08, 0.45, 0.20);
     cairo_set_line_width(cr, 1.0);
 
     bool clipped = false;
@@ -298,12 +299,12 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     /* Two things worth saying over the trace, and only when they are true. */
     if (s->sawNonFinite)
     {
-        cairo_set_source_rgb(cr, 0.95, 0.35, 0.35);
+        thvAlarm(cr);
         drawText(cr, 4.0, 10.0, "NOT FINITE", 8.0);
     }
     else if (clipped)
     {
-        cairo_set_source_rgb(cr, 0.95, 0.65, 0.30);
+        thvColor(cr, 0.95, 0.65, 0.30, 0.60, 0.40, 0.0);
         drawText(cr, 4.0, 10.0, "over", 8.0);
     }
 

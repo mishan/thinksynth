@@ -592,6 +592,10 @@ extern "C" {
     THINK_PLUGIN_API void composer_draw (void *state, cairo_t *cr,
                                          double w, double h);
 
+    /* Optional, for a composer_draw with colors of its own: called before
+       a draw with the ground the host draws on, a light one or a dark. */
+    THINK_PLUGIN_API void composer_light (int light);
+
     /* Optional. A gesture on the area composer_draw painted, in the
        coordinates it painted them in. Exporting this is what makes a
        visualizer a control; a plugin without one is drawn and not

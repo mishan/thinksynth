@@ -59,6 +59,7 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcdraw.h"
 
 /* How many steps an empty pattern offers to be drawn into. */
 #define EMPTY_STEPS 16
@@ -270,16 +271,16 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         cairo_rectangle(cr, i * cw + 1, top, cw - 2, ch);
 
         if (on)
-            cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, 0.85);
+            thcMark(cr, 0.85);
         else
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.12);
+            thcInk(cr, 0.12);
 
         cairo_fill(cr);
 
         if (i == st->lastStep && !empty)
         {
             cairo_rectangle(cr, i * cw + 0.5, top - 0.5, cw - 1, ch + 1);
-            cairo_set_source_rgba(cr, 1, 1, 1, 0.8);
+            thcInk(cr, 0.8);
             cairo_set_line_width(cr, 1);
             cairo_stroke(cr);
         }
@@ -294,7 +295,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         /* A multiplier of 1 a tenth of the way up from the foot. */
         const double base = h - 3, span = h * 0.1;
 
-        cairo_set_source_rgba(cr, 0.45, 0.8, 1.0, 0.8);
+        thcColor(cr, 0.45, 0.8, 1.0, 0.8, 0.05, 0.38, 0.66);
         cairo_set_line_width(cr, 1.5);
         cairo_move_to(cr, 0, base - span * from);
         cairo_line_to(cr, w, base - span * to);

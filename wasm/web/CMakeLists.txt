@@ -66,7 +66,7 @@ list(PREPEND CMAKE_MODULE_PATH
 # display list the page replays. The composers draw through that,
 # unchanged.
 set(THINK_COMPOSER_EXPORTS init create tick receive param_changed input
-                           capture destroy draw)
+                           capture destroy draw light)
 
 set(THINK_COMPOSER_PROTO_init          "int @ (thcComposerInfo *)")
 set(THINK_COMPOSER_PROTO_create        "void *@ (const thcParams *)")
@@ -79,17 +79,19 @@ set(THINK_COMPOSER_PROTO_input         "void @ (void *, const thcInputEvent *)")
 set(THINK_COMPOSER_PROTO_capture       "const char *@ (void *, int)")
 set(THINK_COMPOSER_PROTO_draw
     "void @ (void *, cairo_t *, double, double)")
+set(THINK_COMPOSER_PROTO_light         "void @ (int)")
 set(THINK_COMPOSER_PROTO_destroy       "void @ (void *)")
 
 # And what a visual module may export, with the same treatment: a probe's
 # display is a module like any other (src/thVisual.h), and the page opens
 # one per armed probe.
-set(THINK_VISUAL_EXPORTS init open feed draw close cleanup)
+set(THINK_VISUAL_EXPORTS init open feed draw light close cleanup)
 
 set(THINK_VISUAL_PROTO_init    "int @ (thVisual *)")
 set(THINK_VISUAL_PROTO_open    "void *@ (thVisual *, unsigned int)")
 set(THINK_VISUAL_PROTO_feed    "int @ (void *, const float *, unsigned int)")
 set(THINK_VISUAL_PROTO_draw    "int @ (void *, cairo_t *, int, int)")
+set(THINK_VISUAL_PROTO_light   "void @ (int)")
 set(THINK_VISUAL_PROTO_close   "void @ (void *)")
 set(THINK_VISUAL_PROTO_cleanup "void @ (thVisual *)")
 

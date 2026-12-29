@@ -67,6 +67,7 @@
 #endif
 
 #include "thcomposer.h"
+#include "thcdraw.h"
 
 enum { P_NOTES, P_LENGTH, P_POP, P_MUTATE, P_DENSITY, P_SMOOTH,
        P_BOREDOM, P_STEP, P_HOLD, P_VEL, P_COUNT };
@@ -465,7 +466,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
     {
         double cellW = iw / st->champion.size();
 
-        cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, 0.85);
+        thcMark(cr, 0.85);
 
         for (size_t i = 0; i < st->champion.size(); i++)
         {
@@ -496,7 +497,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         if (hi - lo < 1e-9)
             hi = lo + 1e-9;
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.4);
+        thcInk(cr, 0.4);
         cairo_set_line_width(cr, 1);
 
         for (size_t i = 0; i < st->fitHistory.size(); i++)

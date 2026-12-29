@@ -58,6 +58,7 @@
 
 #include "thcomposer.h"
 #include "thcMode.h"
+#include "thcdraw.h"
 
 enum { P_RULE, P_WIDTH, P_SCATTER, P_TRIGGER, P_NOTES, P_PERIOD,
        P_HOLD, P_VEL, P_MODE, P_COUNT };
@@ -345,7 +346,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
 
     if (empty)
     {
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
+        thcInk(cr, 0.45, 0.68);
         cairo_select_font_face(cr, "sans", CAIRO_FONT_SLANT_NORMAL,
                                CAIRO_FONT_WEIGHT_NORMAL);
         cairo_set_font_size(cr, h > 60 ? 11 : 8);
@@ -365,12 +366,12 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         if (by < 0)
             by = 0;
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.10);
+        thcInk(cr, 0.10);
         cairo_rectangle(cr, 0, by, w, h - by);
         cairo_fill(cr);
     }
 
-    cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, 0.9);
+    thcMark(cr, 0.9);
 
     for (int i = 0; i < width; i++)
         if (st->cells[i])
@@ -389,7 +390,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         if (ry + ch < 0)
             break;
 
-        cairo_set_source_rgba(cr, 1.0, 0.85, 0.3, age);
+        thcMark(cr, age);
 
         for (int i = 0; i < width && i < (int)row.size(); i++)
             if (row[i])

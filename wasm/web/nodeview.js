@@ -117,6 +117,12 @@ export function loadModel ()
         const M = await create({ print: () => {}, printErr: () => {} });
 
         M._tw_catalog_take();
+
+        const dark = matchMedia('(prefers-color-scheme: dark)');
+        const theme = () => M._tw_canvas_light(dark.matches ? 0 : 1);
+
+        theme();
+        dark.addEventListener('change', theme);
         return M;
     });
 

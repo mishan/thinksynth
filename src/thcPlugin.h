@@ -82,6 +82,10 @@ public:
     bool hasParamChanged (void) const { return paramChanged_ != NULL; }
     bool hasDraw (void) const { return draw_ != NULL; }
 
+    /* The ground every draw() is made on: a light one or, by default, a
+       dark. */
+    inline static bool light = false;
+
     /* A module that exports composer_input is one whose picture is also
        a control: the canvas routes clicks into it. Without one the draw
        stays what it always was, something to look at. */
@@ -151,6 +155,7 @@ private:
                                        thcEventSink *);
     typedef void   (*ComposerParamChanged) (void *, int);
     typedef void   (*ComposerDraw)    (void *, cairo_t *, double, double);
+    typedef void   (*ComposerLight)   (int);
     typedef void   (*ComposerInput)   (void *, const thcInputEvent *);
     typedef const char *(*ComposerCapture) (void *, int);
     typedef void   (*ComposerDestroy) (void *);
@@ -170,6 +175,7 @@ private:
     ComposerReceive      receive_;
     ComposerParamChanged paramChanged_;
     ComposerDraw         draw_;
+    ComposerLight        light_;
     ComposerInput        input_;
     ComposerCapture      capture_;
     ComposerDestroy      destroy_;

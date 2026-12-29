@@ -25,7 +25,8 @@ thVisual::thVisual (const string &path)
     : path_(path), state_(NOTLOADED), handle_(NULL),
       prefW_(128), prefH_(64),
       feedComplained_(false), drawComplained_(false),
-      open_(NULL), feed_(NULL), draw_(NULL), close_(NULL), cleanup_(NULL)
+      open_(NULL), feed_(NULL), draw_(NULL), light_(NULL), close_(NULL),
+      cleanup_(NULL)
 {
     if (moduleLoad() == 0)
         state_ = LOADED;
@@ -79,6 +80,7 @@ int thVisual::moduleLoad (void)
 
     /* Optional; the others are not. */
     cleanup_ = (VisualCleanup)thDynLib::symbol(handle_, "visual_cleanup");
+    light_ = (VisualLight)thDynLib::symbol(handle_, "visual_light");
 
     if (init == NULL || open_ == NULL || feed_ == NULL || draw_ == NULL ||
         close_ == NULL)
@@ -126,6 +128,7 @@ loaderr:
     open_ = NULL;
     feed_ = NULL;
     draw_ = NULL;
+    light_ = NULL;
     close_ = NULL;
     cleanup_ = NULL;
 
@@ -194,6 +197,9 @@ int thVisual::draw (void *inst, cairo_t *cr, int w, int h)
     cairo_save(cr);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_clip(cr);
+
+    if (light_ != NULL)
+        light_(light);
 
     const int rc = draw_(inst, cr, w, h);
 

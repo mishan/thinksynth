@@ -90,6 +90,7 @@
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
 #include "thMath.h"
+#include "thcdraw.h"
 
 enum { P_FROM, P_TOWARD, P_POPULATION, P_MUTATION, P_ELITES, P_SPREAD,
        P_AIM, P_DRIFT, P_REACH, P_PERIOD, P_TARGET, P_LISTEN, P_COUNT };
@@ -789,16 +790,16 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         const double y = pad + lane * (i + 0.5);
         const double span = g.hi - g.lo;
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.45);
+        thcInk(cr, 0.45, 0.68);
         cairo_move_to(cr, pad, y + 3);
         cairo_show_text(cr, g.name.c_str());
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.18);
+        thcInk(cr, 0.18);
         cairo_move_to(cr, x0, y);
         cairo_line_to(cr, x1, y);
         cairo_stroke(cr);
 
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.30);
+        thcInk(cr, 0.30, 0.5);
 
         for (size_t k = 0; k < st->pop.size(); k++)
         {
@@ -817,7 +818,7 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             const double f = span > 1e-9
                 ? (st->champion[i] - g.lo) / span : 0.5;
 
-            cairo_set_source_rgba(cr, 0.6, 0.9, 0.65, 0.95);
+            thcColor(cr, 0.6, 0.9, 0.65, 0.95, 0.08, 0.45, 0.20);
             cairo_arc(cr, x0 + (x1 - x0) * f, y, 3.0, 0, 2 * M_PI);
             cairo_fill(cr);
         }

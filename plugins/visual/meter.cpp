@@ -44,6 +44,7 @@
 #include <new>
 
 #include "thVisual.h"
+#include "thvdraw.h"
 
 namespace {
 
@@ -203,7 +204,7 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     const double rms = sqrt(m->meanSquare);
 
     /* Background. */
-    cairo_set_source_rgb(cr, 0.11, 0.12, 0.14);
+    thvGround(cr);
     cairo_rectangle(cr, 0, 0, w, h);
     cairo_fill(cr);
 
@@ -226,19 +227,20 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
     if (rmsFrac > 1.0) rmsFrac = 1.0;
     if (peakFrac > 1.0) peakFrac = 1.0;
 
-    cairo_set_source_rgb(cr, 0.18, 0.19, 0.22);
+    thvColor(cr, 0.18, 0.19, 0.22, 0.86, 0.87, 0.90);
     cairo_rectangle(cr, pad, pad, barW, barH);
     cairo_fill(cr);
 
     if (rmsFrac > 0.0)
     {
         if (m->peak > 1.0)
-            cairo_set_source_rgb(cr, 0.85, 0.25, 0.25);   /* over full scale */
+            /* over full scale */
+            thvColor(cr, 0.85, 0.25, 0.25, 0.72, 0.14, 0.11);
         else if (m->peak > KNEE)
-            cairo_set_source_rgb(cr, 0.85, 0.65, 0.20);   /* the limiter is
-                                                             bending it */
+            /* the limiter is bending it */
+            thvColor(cr, 0.85, 0.65, 0.20, 0.60, 0.40, 0.0);
         else
-            cairo_set_source_rgb(cr, 0.35, 0.70, 0.45);
+            thvColor(cr, 0.35, 0.70, 0.45, 0.08, 0.45, 0.20);
 
         cairo_rectangle(cr, pad, pad, barW * rmsFrac, barH);
         cairo_fill(cr);
@@ -246,13 +248,13 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
 
     if (peakFrac > 0.0)
     {
-        cairo_set_source_rgb(cr, 0.92, 0.92, 0.95);
+        thvColor(cr, 0.92, 0.92, 0.95, 0.10, 0.10, 0.13);
         cairo_rectangle(cr, pad + barW * peakFrac - 1.0, pad, 2.0, barH);
         cairo_fill(cr);
     }
 
     /* The knee, so "the limiter starts here" is visible rather than implied. */
-    cairo_set_source_rgba(cr, 1.0, 1.0, 1.0, 0.25);
+    thvColor(cr, 1.0, 1.0, 1.0, 0.10, 0.10, 0.13, 0.25, 0.45);
     cairo_rectangle(cr, pad + barW * KNEE, pad, 1.0, barH);
     cairo_fill(cr);
 
@@ -267,18 +269,18 @@ extern "C" THINK_PLUGIN_API int visual_draw (void *inst, cairo_t *cr, int w, int
            signal was actually a NaN would be the most misleading thing on the
            canvas. */
         snprintf(label, sizeof(label), "NOT FINITE");
-        cairo_set_source_rgb(cr, 0.95, 0.35, 0.35);
+        thvAlarm(cr);
     }
     else if (m->seen == 0)
     {
         snprintf(label, sizeof(label), "--");
-        cairo_set_source_rgb(cr, 0.55, 0.57, 0.62);
+        thvDim(cr);
     }
     else
     {
         snprintf(label, sizeof(label), "%.1f pk  %.1f rms", dB(m->truePeak),
                  dB(rms));
-        cairo_set_source_rgb(cr, 0.78, 0.80, 0.85);
+        thvColor(cr, 0.78, 0.80, 0.85, 0.22, 0.23, 0.27);
     }
 
     drawText(cr, pad, h - pad - 1.0, label, (h >= 24) ? 9.0 : 8.0);

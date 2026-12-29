@@ -59,6 +59,13 @@
     --key-c:     #eaf7fa;
     --key-label: #202020;
 
+    /* The ground the canvases and plots draw on, and the plots' lines. */
+    --canvas:      #f7f7fa;
+    --canvas-line: #202020;
+    --canvas-mark: #1a64c8;
+    --canvas-dim:  #6e6e6e;
+    --canvas-note: #666666;
+
     /* The source boxes' syntax colors (thinklang.js). */
     --tok-keyword: #7a3e9d;
     --tok-string:  #2e7d32;
@@ -70,8 +77,8 @@
 
     /* A color per channel, twelve and round again (channelcolor.js): --ink
        on a light ground, which the keys are in either theme; --ch on the
-       page's own ground; and --paint under white text. The dark theme's
-       --ch is what the canvases draw in (src/gui-util.h). */
+       page's own ground; and --paint under white text. The canvases draw in
+       the dark theme's --ch or, on a light ground, --ink (src/gui-util.h). */
     --ink1: #b43e35; --ink2: #0f7f5d; --ink3: #7f50b4; --ink4: #8b6408;
     --ink5: #017890; --ink6: #ad3c6f; --ink7: #477c06; --ink8: #4b62c4;
     --ink9: #ab4c03; --ink10: #0b7d73; --ink11: #95479f; --ink12: #7a6d0b;
@@ -146,6 +153,12 @@
            the keyboard rather than a C. */
         --key-c:     #c2d9de;
         --key-label: #101010;
+
+        --canvas:      #14161a;
+        --canvas-line: #e6e6e6;
+        --canvas-mark: #59a6ff;
+        --canvas-dim:  rgba(204, 204, 204, 0.5);
+        --canvas-note: #a0a4ab;
 
         --tok-keyword: #c792ea;
         --tok-string:  #9ccc65;
@@ -678,9 +691,9 @@ body[data-unstarted] #nodescroll::after
 {
     content: var(--until) ": the instrument's graph goes here.";
 
-    /* On the canvas's own dark ground in either scheme (.canvasview),
-       where --dim is too dark to read. */
-    color: #a0a4ab;
+    /* On the canvas's ground (.canvasview), where the dark scheme's --dim
+       is too dark to read. */
+    color: var(--canvas-note);
 }
 
 body[data-unstarted] #roll::after
@@ -839,7 +852,7 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
     width: 100%;
     border: 1px solid var(--line);
     border-radius: 4px;
-    background: #14161a;
+    background: var(--canvas);
     touch-action: none;
     cursor: crosshair;
 }
@@ -1301,7 +1314,7 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
     max-height: 60vh;
     border: 1px solid var(--line);
     border-radius: 4px;
-    background: #14161a;
+    background: var(--canvas);
 }
 
 .canvasview canvas {
@@ -1968,7 +1981,7 @@ body.tiled .panelrows
 /* The player's own picture, as its plugin draws it: a grid to click, a
    board to paint. */
 .player .bandpic { grid-area: pic; display: block; width: 100%;
-                   border-radius: 4px; background: #14161a; }
+                   border-radius: 4px; background: var(--canvas); }
 .player .bandpic.control { touch-action: none; }
 
 /* The pad: across calm to busy, up steady to wandering. */

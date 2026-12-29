@@ -323,6 +323,9 @@ export function createGrow ({ synth, name, setGraph, hear, targets,
             : `toward ${file.name}`;
     });
 
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change',
+        () => drawTrail($('growplot'), searching));
+
     return {
         /* A patch to grow from: its graph the first row, and nothing
            after. */
