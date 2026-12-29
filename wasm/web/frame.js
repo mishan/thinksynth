@@ -19,11 +19,13 @@
 /*
  * frame.js -- a window in fixed areas: columns and a strip around a stage.
  *
- * The page says what goes where (`areas', `drawers', `modes') and this
- * moves the elements there; a person can resize and hide an area and
- * cannot move anything. The verbs are a tiler's, so a page can have either
- * one behind them. `onShow' is told exactly when an element comes into or
- * leaves view, so that its work can stop while nobody sees it.
+ * The page says what goes where (`areas', `strips', `drawers', `modes') and
+ * this moves the elements there; a person can resize and hide an area and
+ * cannot move anything. The stage shows one of the mode's views at a time,
+ * or a guest: an element that is no view of the mode, up until Back. The
+ * verbs are a tiler's, so a page can have either one behind them. `onShow'
+ * is told exactly when an element comes into or leaves view, so that its
+ * work can stop while nobody sees it.
  *
  * On a window too narrow for it the elements go back where the document
  * had them, and are then in view as far as the scroll says.
@@ -40,6 +42,10 @@ const STEP_PX = 16;
    on the screen. */
 const NEAR_PX = 100;
 
+/* Where Escape is the box's own. */
+const TYPING = 'input:not([type="checkbox"], [type="radio"], ' +
+    '[type="range"]), textarea, select, [contenteditable], source-box, dialog';
+
 const make = (tag, className) =>
 {
     const el = document.createElement(tag);
@@ -48,8 +54,10 @@ const make = (tag, className) =>
     return el;
 };
 
-export function createFrame ({ root, catalog, areas, drawers = [], modes,
-                               mode, store, onShow = () => {}, on = false,
+export function createFrame ({ root, catalog, areas, strips = [],
+                               drawers = [], modes, mode, store,
+                               onShow = () => {}, onView = () => {},
+                               onTiled = () => {}, on = false,
                                media = '(min-width: 58rem)', menu = null,
                                param = 'panes' })
 {
@@ -62,9 +70,13 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
 
     let where = mode;
     let tiled = false;
-    let head = null;            /* the view the stage is showing */
-    let raised = null;          /* put under it for somebody to read */
+    let head = null;            /* the view chosen */
+    let guest = null;           /* on the stage in its place */
+    let raised = null;          /* put under either for somebody to read */
+    let opener = null;          /* what Back gives the focus to */
+    let front = null;           /* what onView was last told */
     let open = null;            /* the drawer that is up */
+    let ready = false;          /* the page has what this returns */
     let onScreen = new Set();
     let above = null;
     let saved = read();
@@ -98,7 +110,8 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
        if it is one this frame could have written. */
     function read ()
     {
-        const kept = { sizes: {}, hidden: new Set(), views: {} };
+        const kept = { sizes: {}, hidden: new Set(), open: new Set(),
+                       views: {} };
         let was = null;
 
         try
@@ -121,11 +134,15 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
                 kept.hidden.add(id);
         }
 
+        for (const { id } of strips)
+            if (Array.isArray(was?.open) && was.open.includes(id))
+                kept.open.add(id);
+
         for (const [name, { views }] of Object.entries(modes))
         {
             const view = was?.views?.[name];
 
-            if (views.some((v) => [v].flat()[0] === view))
+            if (views.some((v) => v.id === view))
                 kept.views[name] = view;
         }
 
@@ -137,7 +154,8 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         try
         {
             localStorage.setItem(store, JSON.stringify(
-                { ...saved, hidden: [...saved.hidden] }));
+                { ...saved, hidden: [...saved.hidden],
+                  open: [...saved.open] }));
         }
         catch
         {
@@ -233,12 +251,36 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
 
     const box = make('div', 'frame');
     const stage = make('div', 'framestage');
+    const bar = make('div', 'framehead');
+    const choices = make('fieldset', 'frameviews');
+    const backTo = make('button', 'frameback');
+    const body = make('div', 'framebody');
+    const rows = new Map();
     const boxes = new Map();
     const seps = new Map();
     const trays = new Map();
 
     root.classList.add('frameroot');
+    backTo.type = 'button';
+    backTo.addEventListener('click', () => back());
+    bar.append(choices, backTo);
+    stage.append(bar, body);
     box.append(stage);
+
+    for (const t of strips)
+    {
+        const row = make('div', 'framestrip');
+        const toggle = make('button', 'framestripname');
+
+        toggle.type = 'button';
+        toggle.id = `framestrip-${t.id}`;
+        toggle.textContent = t.name;
+        toggle.addEventListener('click', () => unfold(t.id,
+                                                     !saved.open.has(t.id)));
+        row.append(toggle);
+        rows.set(t.id, row);
+        stage.append(row);
+    }
 
     for (const a of areas)
     {
@@ -289,10 +331,18 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
 
     const areaOf = (id) => areas.find(
         (a) => a.holds.includes(id) && !modes[where]?.without?.includes(a.id));
+    const stripOf = (id) => strips.find((t) => t.holds.includes(id));
     const drawerOf = (id) => drawers.find((d) => d.holds.includes(id));
     const onStage = (id) => areaOf(id) === undefined &&
+                            stripOf(id) === undefined &&
                             drawerOf(id) === undefined;
-    const views = () => (modes[where]?.views ?? []).map((v) => [v].flat());
+    const views = () => modes[where]?.views ?? [];
+    const offered = () => views().filter(
+        (v) => v.when?.() !== false && playable(v.id) && onStage(v.id));
+    const isView = (id) => views().some((v) => v.id === id);
+    const guests = () => [...items.keys()].filter(
+        (id) => playable(id) && onStage(id) &&
+                !views().some((v) => v.id === id || v.with?.includes(id)));
 
     /* The size asked for, or the default, held to what the window has. */
     const sizeOf = (a) =>
@@ -388,17 +438,64 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
     function stack ()
     {
         const ok = (id) => playable(id) && onStage(id);
-        /* Not kept: a view that is away for now comes back. */
-        const front = [head, saved.views[where],
-                       ...views().map((v) => v[0]), ...items.keys()]
-            .find((id) => ok(id));
-        const view = views().find((v) => v[0] === front) ?? [front];
-        const up = view.filter(ok);
+        let up;
+
+        if (guest !== null && ok(guest))
+            up = [guest];
+        else
+        {
+            /* Not kept: a view that is away for now comes back. */
+            const here = offered();
+            const view = [head, saved.views[where]].map(
+                (id) => here.find((v) => v.id === id)).find(Boolean) ?? here[0];
+
+            up = view === undefined ? []
+                : [view.id, ...(view.with ?? []).filter(ok)];
+        }
 
         if (raised !== null && ok(raised) && !up.includes(raised))
             up.push(raised);
 
         return up;
+    }
+
+    /* ---- over the stage: the views to choose, or the way back ---- */
+
+    function drawHead (up)
+    {
+        const here = offered();
+        const key = here.map((v) => v.id).join();
+        const away = guest !== null && up[0] === guest;
+
+        /* Made again only when the views are others: the arrows move
+           through these, and a new radio has not the focus. */
+        if (choices.dataset.views !== key)
+        {
+            const legend = make('legend', '');
+
+            legend.textContent = 'View';
+            choices.dataset.views = key;
+            choices.replaceChildren(legend, ...here.map((v) =>
+            {
+                const label = make('label', '');
+                const radio = make('input', '');
+
+                radio.type = 'radio';
+                radio.name = 'frameview';
+                radio.value = v.id;
+                radio.addEventListener('change', () => choose(v.id));
+                label.append(radio, v.name);
+                return label;
+            }));
+        }
+
+        for (const radio of choices.querySelectorAll('input'))
+            radio.checked = radio.value === up[0];
+
+        choices.hidden = away || here.length < 2;
+        backTo.hidden = !away && !up.includes(raised);
+        backTo.textContent = `Back to ${modes[where]?.name}`;
+        bar.hidden = choices.hidden && backTo.hidden;
     }
 
     function render ()
@@ -413,11 +510,14 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         for (const p of items.values())
         {
             const a = areaOf(p.id);
+            const t = stripOf(p.id);
             const d = drawerOf(p.id);
             const host = adopt(p);
 
-            put(a ? boxes.get(a.id) : d ? trays.get(d.id) : stage, host);
-            host.hidden = !a && !d && !up.includes(p.id);
+            put(a ? boxes.get(a.id) : t ? rows.get(t.id)
+                  : d ? trays.get(d.id) : body, host);
+            host.hidden = t ? !saved.open.has(t.id)
+                            : !a && !d && !up.includes(p.id);
             host.classList.toggle('raised', p.id === raised);
         }
 
@@ -442,6 +542,20 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
                 a.holds.filter(playable).forEach((id) => onScreen.add(id));
         }
 
+        for (const t of strips)
+        {
+            const row = rows.get(t.id);
+            const toggle = row.querySelector(':scope > button');
+            const is = saved.open.has(t.id);
+
+            row.hidden = !t.holds.some(playable);
+            toggle.setAttribute('aria-expanded', String(is));
+            toggle.setAttribute('aria-controls', `pane-${t.holds[0]}`);
+
+            if (is)
+                t.holds.filter(playable).forEach((id) => onScreen.add(id));
+        }
+
         for (const d of drawers)
         {
             const is = open === d.id;
@@ -454,14 +568,29 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         }
 
         up.forEach((id) => onScreen.add(id));
+        drawHead(up);
         measure();
-        list(up);
+        list();
+
+        /* A focus left in what has gone would act on nothing in sight. */
+        if (stage.contains(document.activeElement) &&
+            !document.activeElement.checkVisibility())
+            document.activeElement.blur();
+
         settle();
+
+        const now = `${where} ${up[0]}`;
+
+        if (now !== front)
+        {
+            front = now;
+            onView(where, up[0]);
+        }
     }
 
-    /* ---- the menu: the areas as checks, then what is not in view ---- */
+    /* ---- the menu: what to show, then the mode's guests ---- */
 
-    function list (up)
+    function list ()
     {
         if (menu === null)
             return;
@@ -470,53 +599,46 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         const rest = make('div', 'panedrawer');
         const was = menu.contains(document.activeElement)
             ? document.activeElement.id : null;
-
-        for (const a of areas)
+        const add = (id, name, checked, disabled, set) =>
         {
             const label = make('label', '');
             const check = make('input', '');
 
             check.type = 'checkbox';
-            check.id = `frameshow-${a.id}`;
-            check.checked = !saved.hidden.has(a.id);
-            check.disabled = a.holds.every(
-                (id) => !playable(id) || areaOf(id) !== a);
-            check.addEventListener('change', () =>
-            {
-                saved.hidden[check.checked ? 'delete' : 'add'](a.id);
-                keep();
-                render();
-            });
-            label.append(check, ` ${a.name}`);
+            check.id = `frameshow-${id}`;
+            check.checked = checked;
+            check.disabled = disabled;
+            check.addEventListener('change', () => set(check.checked));
+            label.append(check, ` ${name}`);
             checks.append(label);
-        }
+        };
 
-        const out = [...items.values()].filter((p) =>
-        {
-            const d = drawerOf(p.id);
+        for (const a of areas)
+            add(a.id, a.name, !saved.hidden.has(a.id),
+                a.holds.every((id) => !playable(id) || areaOf(id) !== a),
+                (on) =>
+                {
+                    saved.hidden[on ? 'delete' : 'add'](a.id);
+                    keep();
+                    render();
+                });
 
-            if (!playable(p.id) || areaOf(p.id) !== undefined)
-                return false;
+        for (const t of strips)
+            add(t.id, t.name, saved.open.has(t.id), !t.holds.some(playable),
+                (on) => unfold(t.id, on));
 
-            if (d !== undefined)
-                return open !== d.id && p.id === d.id;
-
-            /* The view itself too, while something is under it. */
-            return !up.includes(p.id) || (p.id === up[0] && raised !== null);
-        });
-
-        for (const p of out)
+        for (const id of guests())
         {
             const b = make('button', 'paneclosed');
 
             b.type = 'button';
-            b.id = `panereopen-${p.id}`;
-            b.textContent = p.title;
-            b.addEventListener('click', () => present(p.id));
+            b.id = `panereopen-${id}`;
+            b.textContent = items.get(id).title;
+            b.addEventListener('click', () => present(id));
             rest.append(b);
         }
 
-        rest.hidden = out.length === 0;
+        rest.hidden = rest.childElementCount === 0;
         menu.querySelector(':scope > .framechecks')?.remove();
         menu.querySelector(':scope > .panedrawer')?.remove();
         menu.prepend(checks, rest);
@@ -527,17 +649,42 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
 
     /* ---- the verbs ---- */
 
+    function unfold (id, on)
+    {
+        saved.open[on ? 'add' : 'delete'](id);
+        keep();
+        render();
+    }
+
+    /* One of the mode's views, leaving the focus where it is. */
+    function choose (id)
+    {
+        if (!isView(id))
+            return;
+
+        head = saved.views[where] = id;
+        guest = raised = null;
+        keep();
+        render();
+    }
+
     function present (id, { focus = true } = {})
     {
         if (!tiled || !playable(id))
             return;
 
         const a = areaOf(id);
+        const t = stripOf(id);
         const d = drawerOf(id);
 
         if (a)
         {
             saved.hidden.delete(a.id);
+            keep();
+        }
+        else if (t)
+        {
+            saved.open.add(t.id);
             keep();
         }
         else if (d)
@@ -548,19 +695,21 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
             if (!stack().includes(id))
                 raised = id;
         }
+        else if (isView(id))
+            choose(id);
         else
         {
-            if (id === stack()[0] || !stack().includes(id))
+            if (guest === null)
             {
-                head = id;
-                raised = null;
+                const at = document.activeElement;
+
+                /* The menu shuts behind a pick, and the body is no place. */
+                opener = at === document.body || menu?.contains(at)
+                    ? menu?.closest('details')?.querySelector('summary') : at;
             }
 
-            if (views().some((v) => v[0] === id))
-            {
-                saved.views[where] = id;
-                keep();
-            }
+            guest = id;
+            raised = null;
         }
 
         render();
@@ -568,6 +717,32 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         if (focus)
             items.get(id).host.focus();
     }
+
+    function back ()
+    {
+        const to = guest === null ? null : opener;
+
+        guest = raised = null;
+        render();
+
+        if (to?.isConnected && to.checkVisibility())
+            to.focus();
+        else
+            items.get(stack()[0])?.host.focus();
+    }
+
+    /* Last to hear it, so that whatever wanted the key has had it. */
+    document.addEventListener('keydown', (e) =>
+    {
+        if (!tiled || e.key !== 'Escape' || e.defaultPrevented ||
+            (guest === null && raised === null) ||
+            (e.target !== document.body && !stage.contains(e.target)) ||
+            e.target.closest(TYPING))
+            return;
+
+        e.preventDefault();
+        back();
+    });
 
     function dismiss (id)
     {
@@ -605,7 +780,7 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
                 box.remove();
                 menu?.querySelector(':scope > .framechecks')?.remove();
                 menu?.querySelector(':scope > .panedrawer')?.remove();
-                open = raised = null;
+                open = guest = raised = front = null;
                 drawers.forEach(
                     (d) => d.opener?.setAttribute('aria-expanded', 'false'));
                 items.forEach((p) => sight.observe(p.el));
@@ -613,6 +788,9 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         }
 
         render();
+
+        if (ready)
+            onTiled(tiled);
     };
 
     screen.addEventListener('change', apply);
@@ -624,6 +802,7 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         items.forEach((p) => sight.observe(p.el));
 
     apply();
+    ready = true;
 
     return {
         visible,
@@ -641,20 +820,42 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
             render();
         },
 
+        choose,
+
+        /* When what a view's `when' reads has changed. */
+        refresh: () => render(),
+
+        framed: () => tiled,
+
+        /* The view kept for a mode. */
+        viewOf: (name) => saved.views[name],
+
+        /* What this mode has to be looked at, out of the table. */
+        offers: () => ({
+            modes: Object.keys(modes),
+            views: offered().map((v) => v.id),
+            guests: guests(),
+            areas: areas.filter((a) => a.holds.some(
+                (id) => playable(id) && areaOf(id) === a)).map((a) => a.id),
+            strips: strips.filter((t) => t.holds.some(playable))
+                .map((t) => t.id),
+        }),
+
         mode: (name) =>
         {
             if (name === where)
                 return;
 
             where = name;
-            head = raised = open = null;
+            head = guest = raised = open = null;
             render();
         },
 
         reset: () =>
         {
-            saved = { sizes: {}, hidden: new Set(), views: {} };
-            head = raised = open = null;
+            saved = { sizes: {}, hidden: new Set(), open: new Set(),
+                      views: {} };
+            head = guest = raised = open = null;
             keep();
             render();
         },
@@ -675,7 +876,7 @@ export function createFrame ({ root, catalog, areas, drawers = [], modes,
         layout: () => (!tiled ? null : {
             mode: where, stage: stack(), drawer: open,
             sizes: { ...saved.sizes }, hidden: [...saved.hidden],
-            views: { ...saved.views },
+            open: [...saved.open], views: { ...saved.views },
         }),
     };
 }

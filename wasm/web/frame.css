@@ -34,7 +34,7 @@
 
 .framestage, .framedrawer { grid-area: stage; }
 
-.framearea, .framestage
+.framearea, .framestage, .framebody
 {
     display: flex;
     flex-direction: column;
@@ -60,7 +60,98 @@
 .framearea > .pane { flex: 0 0 auto; }
 .framearea > .pane:last-child { flex: 1 0 auto; }
 .frame-bottom > .pane:last-child { flex: 1 1 0; }
-.framestage > .pane.raised { flex: 0 1 40%; }
+.framebody { flex: 1 1 auto; }
+.framebody > .pane.raised { flex: 0 1 40%; }
+
+/* The views, as one strip of tabs: each radio is laid over its own label,
+   as the modes' are. */
+.framehead { display: flex; flex-wrap: wrap; gap: 0.6em; }
+.frameviews
+{
+    display: flex;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ctl-edge);
+    border-radius: 5px;
+    background: var(--ctl);
+}
+.frameviews legend
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.frameviews label
+{
+    position: relative;
+    padding: 0.1em 0.7em;
+    border-radius: 4px;
+}
+.frameviews input
+{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.frameviews label:has(:checked)
+{
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--dim);
+    font-weight: 600;
+}
+.frameviews label:has(:focus-visible)
+{
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* Under the stage, folded to its name until asked for. */
+.framestrip { display: flex; flex-direction: column; flex: none; }
+.framestripname
+{
+    align-self: flex-start;
+    border: 0;
+    background: none;
+}
+.framestripname::before
+{
+    content: "\25B8" / "";
+    margin-right: 0.4em;
+}
+.framestripname[aria-expanded="true"]::before { content: "\25BE" / ""; }
+.framestrip > .pane { flex: none; height: 9rem; }
+
+/* A column too narrow for two columns of a panel: each row its own line,
+   the name over the slider only where the two do not fit side by side. */
+@container (max-width: 26em)
+{
+    body.tiled .frame #params .panelrow
+    {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 0.5rem;
+    }
+
+    body.tiled .frame #params .panelrow label
+    {
+        flex: 0 0 auto;
+        min-width: 9em;
+    }
+
+    .frame #params .panelrow > :not(label) { flex: 1 1 9rem; min-width: 0; }
+    .frame #params .panelcontrol input[type="range"]
+    {
+        flex: 1 1 4rem;
+        min-width: 4rem;
+    }
+    .frame #params .panelcontrol input[type="number"] { width: 4.5em; }
+}
 
 .frame .pane:has(> .panebody > [data-pane-off]) { display: none; }
 

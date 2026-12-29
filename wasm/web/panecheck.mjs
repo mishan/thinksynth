@@ -119,9 +119,15 @@ const photograph = () => page.evaluate(() =>
                 el.tagName === 'DETAILS' ? el.open : null];
     }));
 
-/* Onto the stage from the View menu, as a person gets there. */
+/* Onto the stage as a person gets there: a view of the mode by its tab,
+   anything else from the View menu. */
 const view = async (on, id) =>
 {
+    const tab = on.locator(`.frameviews label:has([value="${id}"])`);
+
+    if (await tab.isVisible())
+        return tab.click();
+
     await on.click('#panesmenu summary');
     await on.click(`#panereopen-${id}`);
 };
@@ -270,12 +276,17 @@ try
     await page.waitForFunction(
         () => document.body.classList.contains('tiled'));
 
-    /* What a mode has: on the screen, or in the View menu. */
+    /* What a mode has: on the screen, a tab or a fold away, or in the View
+       menu. */
     const inMode = () => page.evaluate(() =>
         window.solo.panes().filter(
             (id) => document.getElementById(`pane-${id}`)
                             .checkVisibility() ||
-                    document.getElementById(`panereopen-${id}`) !== null));
+                    document.getElementById(`panereopen-${id}`) !== null ||
+                    document.querySelector(
+                        `.frameviews [value="${id}"]`) !== null ||
+                    document.getElementById(`framestrip-${id}`)
+                            ?.checkVisibility() === true));
 
     const patching = await inMode();
 
@@ -335,10 +346,12 @@ try
           'patch mode');
 
     await pickMode(page, 'piece');
+    await page.selectOption('#piece', 'scratch.gen');
+    await page.evaluate(() => window.solo.settled());
 
     /* Piece mode opens on the piece's picture, with the sequencer another
-       view of the stage, so it is the picture that starts asking for
-       frames: one picture is drawn and not two. */
+       view of the stage for a piece with a grid, so it is the picture that
+       starts asking for frames: one picture is drawn and not two. */
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
@@ -377,14 +390,14 @@ try
               document.getElementById('pane-nodeview').parentElement),
           'and they are two views of one stage');
 
-    await view(page, 'composerview');
+    await page.click('.frameback');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
     const swapped = await page.evaluate(() => window.solo.drawing());
 
     check(swapped.composer && !swapped.nodes,
-          'and raising the other one turns the first one off');
+          'and Back turns the graph off and the picture on');
 
     /* ---- and the tracks in the mode they are for ---- */
 
@@ -676,6 +689,11 @@ try
                 if (!at.all || at.tall < 90 || midi !== devices)
                     cut.push(`${mode} ${JSON.stringify({ devices, midi,
                                                           ...at })}`);
+
+                /* Shut again: Grow is the patch's own view, and a view
+                   leaves the drawer up. */
+                if (devices)
+                    await lap.click('#showdevices');
             }
         }
 
@@ -687,15 +705,33 @@ try
 
     /* ---- the View menu's names ---- */
 
+    /* The header's lines put the button somewhere else in each mode, and
+       in a piece near the window's edge. */
+    for (const mode of ['seq', 'band', 'piece', 'patch'])
     {
-        const many = await browser.newPage({ viewport: { width: 1440,
-                                                         height: 900 } });
+        const many = await browser.newPage({ viewport: { width: 1366,
+                                                         height: 768 } });
 
         await many.goto(base);
         await many.waitForFunction(
             () => document.body.classList.contains('tiled'));
-        await pickMode(many, 'band');
+        await pickMode(many, mode);
+        await started(many);
+        await many.evaluate(() => window.solo.settled());
+
+        if (mode === 'piece')
+        {
+            /* A short description, which leaves View far to the right. */
+            await many.selectOption('#piece', 'scratch.gen');
+            await many.evaluate(() => window.solo.settled());
+            /* Playing, the clock is short too. */
+            await play(many);
+            await many.waitForTimeout(500);
+        }
+
         await many.click('#panesmenu summary');
+        /* The box is moved on `toggle', which comes a task later. */
+        await many.waitForTimeout(200);
 
         const names = await many.$$eval('#closedpanes .paneclosed', (all) =>
             all.map((b) =>
@@ -703,13 +739,14 @@ try
                 const r = b.getBoundingClientRect();
 
                 return [b.textContent, b.scrollWidth <= b.clientWidth + 1 &&
-                        r.right <= innerWidth && r.bottom <= innerHeight];
+                        r.left >= 0 && r.right <= innerWidth &&
+                        r.bottom <= innerHeight];
             }));
 
         check(names.length > 0 && names.every(([name, whole]) =>
               name !== '' && whole),
-              'what the View menu offers is named whole, inside the window: ' +
-              JSON.stringify(names));
+              `in ${mode} mode what the View menu offers is named whole, ` +
+              `inside the window: ${JSON.stringify(names)}`);
         await many.close();
     }
 
@@ -767,7 +804,7 @@ try
         const again = await sizes();
 
         check(borders === 'Channels width, Instrument width, Keys height' &&
-              first === '260,340,210' && moved === '276,0,226' &&
+              first === '260,340,170' && moved === '276,0,186' &&
               again === moved,
               'the borders are named and move by the keyboard, and a ' +
               `reload keeps them: ${borders}; ${first}, ${moved}, ${again}`);
@@ -777,70 +814,208 @@ try
         check(await sizes() === first,
               `Reset layout puts them back: ${await sizes()}`);
 
-        /* ---- nothing done to the frame touches the music ---- */
+        await kept.close();
+    }
 
-        await started(kept);
-        await kept.evaluate(() => window.solo.settled());
+    /* ---- nothing done to the frame touches the music ---- */
 
-        const changed = [];
+    /* Over what the frame's own table offers each mode, so that a view or
+       a strip added there is held to this too. Every act has to change what
+       is on the screen, and none may send the engine anything that loads,
+       stops or silences, or lose what is in a box or the grown list. */
+    {
+        const still = await browser.newPage({ viewport: WIDE });
 
-        for (const mode of ['seq', 'band', 'piece', 'patch', 'grow'])
+        still.on('pageerror', (e) => errors.push(`still: ${e.message}`));
+        await still.addInitScript(() =>
         {
-            await pickMode(kept, mode);
-            await kept.evaluate(() => window.solo.settled());
+            const post = MessagePort.prototype.postMessage;
 
-            if (mode !== 'patch' && mode !== 'grow')
-                await play(kept);
+            window.sent = [];
+            MessagePort.prototype.postMessage = function (m, ...rest)
+            {
+                if (/^(load|piece|piecefile|instrument|patch|patchforget|chanarg|transport|begin|batch|at|off|alloff|midioff|mute|solo)$/
+                    .test(m?.type))
+                    window.sent.push(m.type);
 
-            const state = () => kept.evaluate(() => JSON.stringify([
-                window.solo.pieces(),
-                document.getElementById('gen').value,
-                document.getElementById('dsp').value,
-                document.getElementById('play').textContent,
-                document.getElementById('growlist').childElementCount]));
-            const was = await state();
+                return post.call(this, m, ...rest);
+            };
+        });
+        await still.goto(base);
+        await still.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await started(still);
+
+        const settled = () =>
+            still.evaluate(() => window.solo.settled());
+        const offers = () =>
+            still.evaluate(() => window.solo.pane('offers'));
+        const screen = () => still.evaluate(() => JSON.stringify([
+            window.solo.panes().filter(
+                (id) => document.getElementById(id).checkVisibility()),
+            [...document.querySelectorAll('.framearea, .framedrawer')].map(
+                (e) => `${e.offsetWidth}x${e.offsetHeight}`)]));
+        const state = () => still.evaluate(() => JSON.stringify({
+            sent: window.sent,
+            pieces: window.solo.pieces(),
+            gen: document.getElementById('gen').value,
+            dsp: document.getElementById('dsp').value,
+            play: document.getElementById('play').textContent,
+            grown: [...document.querySelectorAll('#growlist li')].map(
+                (li) => `${li.className} ${li.textContent}`) }));
+        const tab = (id) =>
+            still.click(`.frameviews label:has([value="${id}"])`);
+        const changed = [];
+        let count = 0;
+
+        const passes = (await offers()).modes;
+
+        passes.push('patch, with a grown list',
+                    'patch, come back to with a grown list');
+
+        for (const pass of passes)
+        {
+            const mode = pass.split(',')[0];
+            const grown = pass === 'patch, with a grown list';
+
+            /* Left on its graph and come back to: a list, and no growing
+               going on. */
+            if (pass === 'patch, come back to with a grown list')
+            {
+                await tab('nodeview');
+                await pickMode(still, 'seq');
+                await settled();
+            }
+
+            await pickMode(still, mode);
+            await settled();
+
+            if (mode === 'piece')
+            {
+                /* One with a grid, so that Steps is offered. */
+                await still.selectOption('#piece', 'scratch.gen');
+                await settled();
+            }
+
+            if (grown)
+            {
+                await tab('growview');
+                await still.click('#growstep');
+                await still.waitForFunction(() =>
+                    document.getElementById('growlist')
+                            .childElementCount > 1);
+                await settled();
+            }
+
+            if (mode !== 'patch')
+                await play(still);
+
+            /* An edit nobody has loaded. */
+            await still.evaluate((box) =>
+            {
+                document.getElementById(box).value += '\n# kept';
+            }, mode === 'patch' ? 'dsp' : 'gen');
+            await settled();
+
+            const offer = await offers();
             const acts = [];
 
-            await kept.click('#panesmenu summary');
+            if (offer.views.length > 1)
+            {
+                const at = offer.views.indexOf(await still.$eval(
+                    '.frameviews input:checked', (r) => r.value));
 
-            for (const id of await kept.$$eval('#closedpanes .paneclosed',
-                (all) => all.map((b) => b.id.replace('panereopen-', ''))))
-                acts.push([id, () => kept.evaluate(
-                    (i) => window.solo.pane('present', i), id)]);
+                for (let i = 1; i <= offer.views.length; i++)
+                {
+                    const id = offer.views[(at + i) % offer.views.length];
 
-            await kept.keyboard.press('Escape');
+                    acts.push([`the ${id} view`, () => tab(id)]);
+                }
+            }
 
-            for (const id of ['rail', 'side', 'foot'])
-                if (await kept.$eval(`#frameshow-${id}`, (c) => !c.disabled))
-                    acts.push([`${id} hidden`, () => area(kept, id)],
-                              [`${id} shown`, () => area(kept, id)],
-                              [`${id} sized`, async () =>
-                              {
-                                  await kept.focus(`#framesep-${id}`);
-                                  await kept.keyboard.press(
-                                      id === 'foot' ? 'ArrowUp' : 'ArrowLeft');
-                              }]);
+            for (const id of offer.guests)
+                acts.push([`${id} as a guest`, () => view(still, id)],
+                          [`back from ${id}`,
+                           () => still.click('.frameback')]);
+
+            acts.push([`${offer.guests[0]} again`,
+                       () => view(still, offer.guests[0])],
+                      ['Escape', () => still.keyboard.press('Escape')]);
+
+            for (const id of offer.strips)
+                for (const what of ['opened', 'folded'])
+                    acts.push([`${id} ${what}`,
+                               () => still.click(`#framestrip-${id}`)]);
+
+            for (const what of ['opened', 'closed'])
+                acts.push([`devices ${what}`,
+                           () => still.click('#showdevices')]);
+
+            for (const id of offer.areas)
+                acts.push([`${id} hidden`, () => area(still, id)],
+                          [`${id} shown`, () => area(still, id)],
+                          [`${id} sized`, async () =>
+                          {
+                              await still.focus(`#framesep-${id}`);
+                              await still.keyboard.press(
+                                  id === 'foot' ? 'ArrowUp' : 'ArrowLeft');
+                          }]);
+
+            acts.push(['Reset layout', async () =>
+                      {
+                          await still.click('#panesmenu summary');
+                          await still.click('#panesreset');
+                      }],
+                      ['the window narrowed',
+                       () => still.setViewportSize(NARROW)],
+                      ['and wide again',
+                       () => still.setViewportSize(WIDE)]);
+
+            await still.evaluate(() => { window.sent = []; });
+
+            let was = await state();
 
             for (const [what, act] of acts)
             {
-                await act();
-                await kept.evaluate(() => window.solo.settled());
+                const before = await screen();
 
-                if (await state() !== was)
-                    changed.push(`${mode}: ${what}`);
+                await act();
+
+                /* A change of width is heard a task later. */
+                if (/window|wide/.test(what))
+                    await still.waitForTimeout(200);
+
+                await settled();
+                count++;
+
+                if (await screen() === before)
+                    changed.push(`${pass}: ${what} changed nothing`);
+
+                const now = await state();
+
+                const a = JSON.parse(was);
+                const b = JSON.parse(now);
+                /* The first visit to Grow begins a list, losing none. */
+                const lost = Object.keys(a).filter(
+                    (k) => (k !== 'grown' || a.grown.length > 0) &&
+                           JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+                    .map((k) => k === 'sent' ? `sent ${b.sent}` : k);
+
+                if (lost.length > 0)
+                    changed.push(`${pass}: ${what}: ${lost}`);
+
+                was = now;
             }
 
-            if (acts.length < 3)
-                changed.push(`${mode}: only ${acts.length} acts`);
-
-            if (mode !== 'patch' && mode !== 'grow')
-                await stop(kept);
+            if (mode !== 'patch')
+                await stop(still);
         }
 
         check(changed.length === 0,
-              'in every mode, another view or an area hidden, shown or ' +
-              `sized loads and stops nothing: ${changed.join(', ')}`);
-        await kept.close();
+              `${count} views, guests, folds, borders and widths, in every ` +
+              'mode: each changes the screen, and none loads, stops or ' +
+              `silences anything or loses a thing: ${changed.join('; ')}`);
+        await still.close();
     }
 
     /* ---- the mode tabs, while the synth loads ---- */
@@ -900,22 +1075,61 @@ try
           'a piece loaded with the tracks out of sight has its tracks ' +
           'when they are raised');
 
-    /* ---- what is not up, in the header ---- */
+    /* ---- the lane, to the Session view ---- */
 
-    const listed = () => behind.$$eval('#closedpanes .paneclosed',
-        (all) => all.map((b) => b.textContent));
-    const before2 = await listed();
-
+    /* The page focuses the cell as soon as it has asked for the view, so
+       the view has to be up by then. */
+    await behind.bringToFront();
     await view(behind, 'composerview');
+    await behind.selectOption('#piece', 'mirrorball.gen');
+    await behind.evaluate(() => window.solo.settled());
+    /* Asked of the mirror, so there is nothing until the canvas is drawn. */
+    let cells;
 
-    const after2 = await listed();
-    const folded = await behind.$eval('#panesmenu', (m) => !m.open);
+    for (let i = 0; i < 300 && !(cells?.length > 1); i++)
+    {
+        await behind.waitForTimeout(100);
+        cells = await behind.evaluate(
+            async () => (await window.solo.lane())?.cells);
+    }
 
-    check(before2.includes('The piece') && !before2.includes('Sequencer') &&
-          after2.includes('Sequencer') && !after2.includes('The piece') &&
-          folded,
-          'what the stage is not showing is in the View menu, which shuts ' +
-          `on a pick: ${after2.join(', ')}`);
+    const cell = cells[1][2];
+    const at = await behind.$eval('#composerscroll', (d) =>
+    {
+        const r = d.getBoundingClientRect();
+
+        return { x: r.x, y: r.y };
+    });
+
+    await behind.mouse.click(at.x + cell.x, at.y + cell.y);
+    await behind.waitForTimeout(200);
+
+    const landed = await behind.evaluate(() =>
+        [document.getElementById('sessiongrid')
+             .contains(document.activeElement),
+         document.querySelector('.frameviews input:checked').value,
+         document.activeElement.dataset.r, document.activeElement.dataset.c]);
+
+    check(JSON.stringify(landed) === '[true,"sessionview","3","2"]',
+          'a level pressed on the lane brings up Session with the focus on ' +
+          `its cell: ${JSON.stringify(landed)}`);
+
+    /* ---- the guests, in the header ---- */
+
+    await behind.click('#panesmenu summary');
+
+    const listed = await behind.$$eval('#closedpanes .paneclosed',
+        (all) => all.map((b) => b.textContent));
+
+    await behind.click('#panereopen-detail');
+
+    check(listed.includes('Debug') && listed.includes('Sample packs') &&
+          !listed.some((n) => ['The piece', 'Sequencer', 'Session', 'Video',
+                               'Piece source (.gen)'].includes(n)) &&
+          await behind.$eval('#panesmenu', (m) => !m.open) &&
+          await behind.textContent('.frameback') === 'Back to Piece',
+          'the View menu offers what is no view of the mode, shuts on a ' +
+          `pick, and the guest has a way back: ${listed.join(', ')}`);
 
     await behind.close();
 

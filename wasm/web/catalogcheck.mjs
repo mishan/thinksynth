@@ -251,14 +251,16 @@ for (const page of pages)
     const source = read('main.js');
     const areas = literal(source, 'AREAS') ?? [];
     const views = Object.values(literal(source, 'VIEWS') ?? {});
-    const ids = [...areas.flatMap((a) => a.holds),
-                 ...views.flatMap((v) => v.views.flat())];
+    const ids = [...[...areas, ...literal(source, 'STRIPS') ?? []]
+                     .flatMap((a) => a.holds),
+                 ...views.flatMap((v) => v.views)
+                     .flatMap((v) => [v.id, ...v.with ?? []])];
     const unknown = ids.filter((id) => !pages[0].catalog.includes(id));
     const least = areas.filter((a) => a.side !== 'bottom')
         .reduce((n, a) => n + a.min, 0);
 
     check(ids.length > 0 && unknown.length === 0,
-          `the frame's areas and views name only panes this page has: ${
+          `the frame's areas, strips and views name only panes this page has: ${
               unknown.join(' ')}`);
 
     /* 320 is what frame.js keeps for the stage. */

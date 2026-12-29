@@ -41,9 +41,10 @@ const build = path.resolve(process.argv[2] ??
 const WIDE = { width: 1200, height: 700 };
 const NARROW = { width: 700, height: 700 };
 
-/* `a' and `b' are views of one mode, `both' of them at once of another;
-   `l' and `r' sit beside the stage, `k' under it, `d' in a drawer and `g'
-   is in none of them. */
+/* `a', `b' and `c' are views of one mode, `c' only while the page has it;
+   another has `a' alone, with `b' under it. `l' and `r' sit beside the
+   stage, `k' under it, `t' in a strip, `d' in a drawer and `g' is in none
+   of them. */
 const FIXTURE = `<!doctype html>
 <meta charset="utf-8">
 <style>
@@ -57,21 +58,34 @@ body.tiled { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 <div id="menu"></div>
 <div id="root"></div>
 <div id="doc">
-  <section id="a" data-pane-title="A"><input id="kept"></section>
+  <section id="a" data-pane-title="A">
+    <input id="kept"><button id="ask">more</button>
+  </section>
   <details id="b"><summary>B</summary>b</details>
+  <section id="c" data-pane-title="C">c</section>
+  <section id="t" data-pane-title="T">t</section>
   <section id="l" data-pane-title="L">l</section>
   <section id="r" data-pane-title="R">r</section>
   <section id="k" data-pane-title="K">k</section>
   <section id="d" data-pane-title="D"><button id="ind">in</button></section>
-  <section id="g" data-pane-title="G">g</section>
+  <section id="g" data-pane-title="G">
+    <input id="typed"><button id="eats">takes Escape</button>
+  </section>
 </div>
 <script type="module">
 import { createFrame } from './frame.js';
 
 window.told = [];
+window.fronts = [];
+window.has = true;
+document.addEventListener('keydown', (e) =>
+{
+    if (e.key === 'Escape' && e.target.id === 'eats')
+        e.preventDefault();
+}, true);
 window.frame = createFrame({
     root: document.getElementById('root'),
-    catalog: ['a', 'b', 'l', 'r', 'k', 'd', 'g'],
+    catalog: ['a', 'b', 'c', 't', 'l', 'r', 'k', 'd', 'g'],
     areas: [
         { id: 'lft', name: 'Left', side: 'left', holds: ['l'], size: 200,
           min: 100 },
@@ -82,12 +96,21 @@ window.frame = createFrame({
     ],
     drawers: [{ id: 'dr', name: 'Drawer', holds: ['d'],
                 opener: document.getElementById('opener') }],
-    modes: { one: { views: ['a', 'b'] },
-             two: { views: [['a', 'b']], without: ['lft'] } },
+    strips: [{ id: 'str', name: 'Strip', holds: ['t'] }],
+    modes: {
+        one: { name: 'One', views: [{ id: 'a', name: 'A' },
+                                    { id: 'b', name: 'B' },
+                                    { id: 'c', name: 'C',
+                                      when: () => window.has }] },
+        two: { name: 'Two', views: [{ id: 'a', name: 'A', with: ['b'] }],
+               without: ['lft'] },
+    },
     mode: 'one', store: 'check:frame', on: true,
     menu: document.getElementById('menu'),
     onShow: (id, on) => window.told.push([id, on]),
+    onView: (mode, view) => window.fronts.push(mode + ' ' + view),
 });
+document.getElementById('ask').onclick = () => window.frame.present('g');
 document.getElementById('opener').onclick = () =>
     window.frame.dismiss('dr') || window.frame.present('d', { focus: false });
 </script>`;
@@ -121,9 +144,21 @@ const open = async (context, query = '', viewport = WIDE) =>
 };
 
 /* Which elements are on the screen, by the browser's own answer. */
-const seen = (page) => page.evaluate(() =>
-    ['a', 'b', 'l', 'r', 'k', 'd', 'g'].filter(
-        (id) => document.getElementById(id).checkVisibility()).join(' '));
+const IN_VIEW = `['a', 'b', 'c', 't', 'l', 'r', 'k', 'd', 'g'].filter(
+    (id) => document.getElementById(id).checkVisibility()).join(' ')`;
+const seen = (page) => page.evaluate(IN_VIEW);
+
+/* What is over the stage: the views to choose from, or the way back. */
+const over = (page) => page.evaluate(() =>
+{
+    const shown = (e) => e.checkVisibility();
+    const views = [...document.querySelectorAll('.frameviews input')]
+        .filter((r) => shown(r.parentElement))
+        .map((r) => r.checked ? `[${r.value}]` : r.value).join(' ');
+    const back = document.querySelector('.frameback');
+
+    return [views, shown(back) ? back.textContent : ''].join('|');
+});
 
 /* The frame's own answer, and onShow's last word, against the browser's:
    one rule, held after every act. */
@@ -149,7 +184,7 @@ const agrees = async (page, after) =>
         return { twice, wrong: wrong.map(([id]) => id), told: last.size };
     });
 
-    if (got.twice !== null || got.wrong.length > 0 || got.told !== 7)
+    if (got.twice !== null || got.wrong.length > 0 || got.told !== 9)
         check(false, `after ${after}, onShow and visible() say what is ` +
                      `in view, once each change: ${JSON.stringify(got)}`);
 };
@@ -191,40 +226,131 @@ try
 
     check(await seen(page) === 'a l r k',
           `the areas and the mode's first view are up: ${await seen(page)}`);
+    check(await over(page) === '[a] b c|',
+          `under a choice of the mode's views: ${await over(page)}`);
     await page.fill('#kept', 'typed');
     await agrees(page, 'loading');
 
-    /* Each act, then what is in view. */
+    /* Each act, then what is in view and what is over the stage. */
     const acts = [
-        ['present(b)', () => window.frame.present('b'), 'b l r k'],
-        ['present(g)', () => window.frame.present('g'), 'l r k g'],
-        ['mode two', () => window.frame.mode('two'), 'a b r k'],
-        ['mode one', () => window.frame.mode('one'), 'b l r k'],
-        ['present(a)', () => window.frame.present('a'), 'a l r k'],
+        ['present(b)', () => window.frame.present('b'), 'b l r k', 'a [b] c|'],
+        ['a guest', () => window.frame.present('g'), 'l r k g',
+         '|Back to One'],
+        ['mode two', () => window.frame.mode('two'), 'a b r k', '|'],
+        ['mode one again', () => window.frame.mode('one'), 'b l r k',
+         'a [b] c|'],
+        ['the view under another mode, as a guest',
+         () => { window.frame.mode('two'); window.frame.present('c'); },
+         'c r k', '|Back to Two'],
+        ['mode one once more', () => window.frame.mode('one'), 'b l r k',
+         'a [b] c|'],
+        ['present(c)', () => window.frame.present('c'), 'c l r k', 'a b [c]|'],
+        ['c not to be had',
+         () => { window.has = false; window.frame.refresh(); }, 'a l r k',
+         '[a] b|'],
+        ['and had again',
+         () => { window.has = true; window.frame.refresh(); }, 'c l r k',
+         'a b [c]|'],
+        ['choose(a)', () => window.frame.choose('a'), 'a l r k', '[a] b c|'],
         ['raising g', () => window.frame.present('g', { focus: false }),
-         'a l r k g'],
-        ['present(a) again', () => window.frame.present('a'), 'a l r k'],
-        ['a gone', () => window.frame.available('a', false), 'b l r k'],
-        ['a back', () => window.frame.available('a', true), 'a l r k'],
-        ['l gone', () => window.frame.available('l', false), 'a r k'],
-        ['l back', () => window.frame.available('l', true), 'a l r k'],
-        ['the drawer', () => window.frame.present('d'), 'a l r k d'],
-        ['dismissing it', () => window.frame.dismiss('dr'), 'a l r k'],
+         'a l r k g', '[a] b c|Back to One'],
+        ['present(a) again', () => window.frame.present('a'), 'a l r k',
+         '[a] b c|'],
+        ['a gone', () => window.frame.available('a', false), 'b l r k',
+         '[b] c|'],
+        ['a back', () => window.frame.available('a', true), 'a l r k',
+         '[a] b c|'],
+        ['l gone', () => window.frame.available('l', false), 'a r k',
+         '[a] b c|'],
+        ['l back', () => window.frame.available('l', true), 'a l r k',
+         '[a] b c|'],
+        ['the strip', () => window.frame.present('t'), 'a t l r k',
+         '[a] b c|'],
+        ['the drawer', () => window.frame.present('d'), 'a t l r k d',
+         '[a] b c|'],
+        ['dismissing it', () => window.frame.dismiss('dr'), 'a t l r k',
+         '[a] b c|'],
     ];
 
-    for (const [name, act, want] of acts)
+    for (const [name, act, want, above] of acts)
     {
         /* Read in the same task: what is presented is there at once. */
-        const got = await page.evaluate(`(${act})(); ` +
-            `['a','b','l','r','k','d','g'].filter((id) => document
-                .getElementById(id).checkVisibility()).join(' ')`);
+        const got = await page.evaluate(`(${act})(); ${IN_VIEW}`);
+        const head = await over(page);
 
-        check(got === want, `${name} shows ${want}: ${got}`);
+        check(got === want && head === above,
+              `${name} shows ${want}, ${above}: ${got}, ${head}`);
         await agrees(page, name);
     }
 
     check(await page.inputValue('#kept') === 'typed',
           'and what was typed into a view is still there');
+    check(await page.evaluate(() => window.fronts.slice(0, 3).join()) ===
+          'one a,one b,one g',
+          'the page is told what comes to the front');
+
+    /* ---- the strip ---- */
+
+    const strip = () => page.getAttribute('#framestrip-str', 'aria-expanded');
+
+    await page.click('#framestrip-str');
+    check(await strip() === 'false' && await seen(page) === 'a l r k',
+          `the strip's button folds it: ${await seen(page)}`);
+    await page.click('#framestrip-str');
+    check(await strip() === 'true' && await seen(page) === 'a t l r k',
+          `and opens it: ${await seen(page)}`);
+    await page.click('#frameshow-str');
+    check(await strip() === 'false' &&
+          !await page.isChecked('#frameshow-str'),
+          'as the menu\'s check does');
+
+    /* ---- the views, by hand ---- */
+
+    await page.click('.frameviews label:has([value="b"])');
+    check(await seen(page) === 'b l r k', `a tab picks its view: ${
+          await seen(page)}`);
+    await page.keyboard.press('ArrowRight');
+    check(await seen(page) === 'c l r k' && await page.evaluate(
+          () => document.activeElement.value) === 'c',
+          `the arrows move through them, keeping the focus: ${
+              await seen(page)}`);
+    await page.evaluate(() => window.frame.choose('a'));
+
+    /* ---- guests ---- */
+
+    for (const [name, leave] of [
+        ['Back', () => page.click('.frameback')],
+        ['Escape', () => page.keyboard.press('Escape')]])
+    {
+        await page.click('#ask');
+        check(await seen(page) === 'l r k g',
+              `a guest takes the stage: ${await seen(page)}`);
+        await leave();
+        check(await seen(page) === 'a l r k' &&
+              await page.evaluate(() => document.activeElement.id) === 'ask',
+              `${name} leaves it, the focus back where it was asked from: ` +
+              await seen(page));
+    }
+
+    await page.click('#ask');
+
+    for (const id of ['typed', 'eats'])
+    {
+        await page.focus(`#${id}`);
+        await page.keyboard.press('Escape');
+        check(await seen(page) === 'l r k g',
+              `an Escape that #${id} used leaves the guest up`);
+    }
+
+    check(await page.evaluate(() => JSON.stringify(window.frame.offers())) ===
+          JSON.stringify({ modes: ['one', 'two'], views: ['a', 'b', 'c'],
+                           guests: ['g'], areas: ['lft', 'rgt', 'bot'],
+                           strips: ['str'] }),
+          'the frame says what there is to look at');
+    await page.reload();
+    await page.waitForFunction(() => window.frame !== undefined);
+    check(await seen(page) === 'a l r k',
+          `a guest is not up after a reload: ${await seen(page)}`);
 
     /* Under, not over, and the focus left alone. */
     await page.focus('#kept');
@@ -238,9 +364,8 @@ try
     check(JSON.stringify(under) === '["kept",true]',
           `an element raised at somebody goes under their view: ` +
           JSON.stringify(under));
-    await page.click('#panereopen-a');
-    check(await seen(page) === 'a l r k',
-          'and the menu takes it away again');
+    await page.click('.frameback');
+    check(await seen(page) === 'a l r k', 'and Back takes it away again');
 
     await page.click('#opener');
     check(await page.getAttribute('#opener', 'aria-expanded') === 'true',
@@ -304,13 +429,14 @@ try
               await seen(page)}`);
     await agrees(page, 'hiding an area');
     await page.evaluate(() => window.frame.present('b'));
+    await page.click('#framestrip-str');
 
     /* ---- kept ---- */
 
     await page.reload();
     await page.waitForFunction(() => window.frame !== undefined);
-    check(await seen(page) === 'b l k' && await widths() === '200,0,166',
-          `a reload keeps the sizes, what was hidden and the view: ${
+    check(await seen(page) === 'b t l k' && await widths() === '200,0,166',
+          `a reload keeps the sizes, what was hidden or open and the view: ${
               await seen(page)} ${await widths()}`);
 
     await page.evaluate(() => window.frame.reset());
@@ -318,9 +444,10 @@ try
           `reset puts the lot back: ${await seen(page)} ${await widths()}`);
 
     const bad = [
-        'not json', 'null', '[]', '{"sizes":"x","hidden":"rgt","views":7}',
+        'not json', 'null', '[]',
+        '{"sizes":"x","hidden":"rgt","open":"str","views":7}',
         '{"sizes":{"lft":-5,"rgt":"300","bot":1e9},"hidden":["nope"],' +
-            '"views":{"one":"g"}}',
+            '"open":["nope"],"views":{"one":"g"}}',
     ];
 
     for (const value of bad)
@@ -346,7 +473,7 @@ try
     await page.setViewportSize(NARROW);
     await page.waitForFunction(
         () => !document.body.classList.contains('tiled'));
-    check(await shape() === 'a kept b:false l r k d ind g',
+    check(await shape() === 'a kept ask b:false c t l r k d ind g typed eats',
           `a window made narrow is the document again, folded as it was: ${
               await shape()}`);
     await page.setViewportSize(WIDE);

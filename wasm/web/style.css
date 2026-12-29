@@ -559,6 +559,9 @@ kbd
     cursor: pointer;
 }
 
+/* The frame has Grow among a patch's views. */
+#modes.framed label:has([value="grow"]) { display: none; }
+
 #modes label:has(:checked)
 {
     background: var(--bg);

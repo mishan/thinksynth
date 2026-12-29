@@ -24,7 +24,14 @@ export async function pickMode (page, mode)
     await page.locator('#modes, #modemenu').filter({ visible: true })
         .waitFor();
 
-    if (await page.isVisible('#modes'))
+    if (mode === 'grow' && await page.isVisible('#modes') &&
+        !await page.isVisible('#modes input[value="grow"]'))
+    {
+        /* The frame has Grow among a patch's views. */
+        await page.check('#modes input[value="patch"]');
+        await page.click('.frameviews label:has([value="growview"])');
+    }
+    else if (await page.isVisible('#modes'))
         await page.check(`#modes input[value="${mode}"]`);
     else
         await page.selectOption('#mode', mode);

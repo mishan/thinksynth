@@ -187,24 +187,35 @@ const modePanes = {
 };
 
 /* The window with room for it: what sits beside the stage and under it,
-   and what the stage shows in each mode, the mode's own view first. A
-   sequence has no rail, as each of its tracks heads its own channel. */
+   and what each mode's stage can show, its own view first. A sequence has
+   no rail, as each of its tracks heads its own channel. Growing is a view
+   of a patch (enterGrow). */
 const AREAS = [
     { id: 'rail', name: 'Channels', side: 'left',
       holds: ['knobs', 'channelbox'], size: 260, min: 200 },
     { id: 'side', name: 'Instrument', side: 'right',
       holds: ['paramview'], size: 340, min: 260 },
     { id: 'foot', name: 'Keys', side: 'bottom',
-      holds: ['keyboard'], size: 210, min: 150 },
+      holds: ['keyboard'], size: 170, min: 150 },
 ];
 
+const STRIPS = [{ id: 'roll', name: 'Piano roll', holds: ['roll'] }];
+
 const VIEWS = {
-    seq: { views: ['seqview'], without: ['rail'] },
-    band: { views: ['bandview'] },
-    piece: { views: ['composerview', 'sessionview', 'piecesource',
-                     'videoview', 'seqview'] },
-    patch: { views: ['nodeview', 'patchsource'] },
-    grow: { views: [['growview', 'nodeview'], 'patchsource'] },
+    seq: { name: 'Sequence', views: [{ id: 'seqview', name: 'Steps' }],
+           without: ['rail'] },
+    band: { name: 'Band', views: [{ id: 'bandview', name: 'Band' }] },
+    piece: { name: 'Piece', views: [
+        { id: 'composerview', name: 'Canvas' },
+        { id: 'sessionview', name: 'Session' },
+        { id: 'piecesource', name: 'Text' },
+        { id: 'videoview', name: 'Video' },
+        { id: 'seqview', name: 'Steps',
+          when: () => gridsOf(piece?.chains).length > 0 }] },
+    patch: { name: 'Patch', views: [
+        { id: 'nodeview', name: 'Graph' },
+        { id: 'patchsource', name: 'Text' },
+        { id: 'growview', name: 'Grow', with: ['nodeview'] }] },
 };
 
 /* A phone: a finger, on a screen that is narrow or held sideways with no
@@ -327,13 +338,30 @@ function tile (phone, forced)
     if (!phone)
     {
         panes = createFrame({
-            root: $('panes'), catalog: PANES, areas: AREAS, modes: VIEWS,
+            root: $('panes'), catalog: PANES, areas: AREAS, strips: STRIPS,
+            modes: VIEWS,
             drawers: [{ id: 'devices', name: 'Devices',
                         holds: ['devices', 'cameraview'],
                         opener: $('showdevices') }],
-            mode: mode(), on: true, store: 'thinksynth:frame',
+            mode: frameMode(mode()), on: true, store: 'thinksynth:frame',
             menu: $('closedpanes'), onShow,
+            onView: (_, view) =>
+            {
+                if (view === 'growview' && mode() === 'patch')
+                    enterGrow();
+            },
+            onTiled: (framed) =>
+            {
+                panesFor(mode());
+                showModeTab();
+
+                if (framed && mode() === 'grow')
+                    panes.choose('growview');
+            },
         });
+
+        /* A guest in every mode, so of no mode's list (modePanes). */
+        panes.available('packs', true);
         return;
     }
 
@@ -382,6 +410,20 @@ function dropTiledLayouts ()
 function showPanesMenu ()
 {
     const menu = $('panesmenu');
+    const box = menu.querySelector('.panesmenubox');
+
+    /* The header's lines can leave the button too near the window's edge
+       for a box hung from its left. */
+    menu.addEventListener('toggle', () =>
+    {
+        box.style.left = '';
+
+        const over = box.getBoundingClientRect().right -
+                     document.documentElement.clientWidth;
+
+        if (menu.open && over > 0)
+            box.style.left = `${-Math.ceil(over) - 8}px`;
+    });
     const close = () =>
     {
         menu.open = false;
@@ -1464,6 +1506,10 @@ function showLatency ()
 
 /* ---- the patch ---- */
 
+/* The .dsp patch mode last put on its channel: where a list begins, as the
+   box may hold an edit nobody has loaded. */
+let onChannel = null;
+
 /* `keep': the text box's graph again -- Load, an edit on the canvas, a
    grown graph -- whose tuning is the channel's and goes on. A patch chosen
    from the menu, or patch mode entered, starts in 12-TET. */
@@ -1504,8 +1550,12 @@ async function loadPatch (keep = false)
               : `That .dsp did not parse${why ? `: ${why}` : '; see below.'}`,
            !ok);
 
-    if (ok && mode() === 'grow')
+    /* A list, if there is one, records what the channel was given. */
+    if (ok)
+    {
+        onChannel = text;
         grow.loaded(text);
+    }
 
     showLiveIn();
 
@@ -1785,6 +1835,7 @@ async function edited (m)
 
     piece = m;
     piece.text = loadedText;
+    panes.refresh?.();
     pickSerial++;
     ownVoices(m);
     followRoutes();
@@ -3521,6 +3572,7 @@ async function loadPiece ()
     if (piece !== null)
         piece.text = loadedText;
 
+    panes.refresh?.();
     pickSerial++;
     followRoutes();
     placed = aiming.placed;
@@ -6200,20 +6252,58 @@ function panesFor (which)
 {
     const mine = new Set(modePanes[which] ?? []);
 
+    /* In the frame Grow is one of a patch's views, to be chosen there. */
+    if (which === 'patch' && panes.framed?.())
+        mine.add('growview');
+
     for (const id of new Set(Object.values(modePanes).flat()))
         panes.available(id, mine.has(id));
 
-    panes.mode(which);
+    panes.mode(panes.framed ? frameMode(which) : which);
+}
+
+/* The frame's name for a mode: growing is patch mode there. */
+function frameMode (which)
+{
+    return which === 'grow' ? 'patch' : which;
+}
+
+/* The mode's tab, with the frame's four where it is up. */
+function showModeTab ()
+{
+    const framed = panes.framed?.() ?? false;
+
+    $('modes').classList.toggle('framed', framed);
+    document.querySelector(
+        `#modes [value="${framed ? frameMode(mode()) : mode()}"]`)
+        .checked = true;
+}
+
+/* Grow chosen among a patch's views. The patch is already on its channel,
+   so nothing is loaded: the mode's rules change and the list comes up. */
+function enterGrow ()
+{
+    $('mode').value = 'grow';
+    document.body.dataset.mode = 'grow';
+    keysFor('grow');
+
+    if (!grow.started())
+        grow.reset(onChannel ?? $('dsp').value);
+
+    panesFor('grow');
 }
 
 async function pickMode ()
 {
+    /* Patch, left on its Grow view, is gone back into growing. */
+    if (mode() === 'patch' && panes.framed?.() &&
+        panes.viewOf('patch') === 'growview')
+        $('mode').value = 'grow';
+
     const which = mode();
 
     composer?.forgetMix();
     dropSeqWaiting();
-
-    document.querySelector(`#modes [value="${which}"]`).checked = true;
 
     /* For style.css, which has rules for one mode on a phone. */
     document.body.dataset.mode = which;
@@ -6231,6 +6321,11 @@ async function pickMode ()
     showAbout();
 
     panesFor(which);
+    showModeTab();
+
+    if (which === 'grow')
+        panes.choose?.('growview');
+
     showLiveIn();
 
     /* The list outlives a visit to another mode, and its search does not:
