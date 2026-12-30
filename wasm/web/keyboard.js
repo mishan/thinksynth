@@ -130,7 +130,7 @@ export class Keyboard
             4, Math.floor(width / (PER_OCTAVE * NARROWEST))));
 
         /* No taller than a piano's keys are for their width. The element
-           is as tall as whatever holds it makes it, and a phone's tiled
+           is as tall as whatever holds it makes it, and a phone's
            strip can be twice that: keys a finger wide and a hand long.
            Capped on the element, so what is left of the strip stays the
            page's and the viewBox below comes out the shape it is drawn. */

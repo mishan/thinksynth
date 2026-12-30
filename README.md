@@ -54,7 +54,7 @@ The same engine in a browser, playing the same piece, and on a phone.
 
 <p>
 <img src="docs/screenshots/web-piece.png" alt="The web page playing mirrorball.gen" width="74%">
-<img src="docs/screenshots/web-phone.png" alt="The web page on a phone, the roll in front" width="24%">
+<img src="docs/screenshots/web-phone.png" alt="The web page on a phone, the roll open under the canvas" width="24%">
 </p>
 
 More pictures, of sequence mode and the band, are in

@@ -9,7 +9,7 @@ loud as the strike was quick. Or as a theremin, which tracks your two hands
 
 Press **Devices** over the keys, then **Camera**, and let
 the page use the camera. Nine squares appear beside the button and light as the camera
-sees each zone move, and the **Camera** pane opens beside the keys: the
+sees each zone move, and the **Camera** box opens in Devices: the
 picture, mirrored, with the nine zones over it. Each zone lights as it
 moves, it strikes its note once the bar along its foot passes the tick,
 and a ring flashes round it as it does, wider the harder. A zone that has

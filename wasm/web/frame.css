@@ -1,0 +1,341 @@
+/*
+ * frame.js's areas. Nothing here applies until it has put the frame in the
+ * document; the page's own stylesheet says which of its boxes takes the
+ * room an area has.
+ */
+
+/* The page while the frame has it: the window's height and nothing past
+   it. */
+body.tiled
+{
+    max-width: none;
+    margin: 0;
+    padding: 0.6em 0.8em;
+    height: 100dvh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* A box the mode has no use for. */
+[data-pane-off] { display: none !important; }
+
+.frameroot:has(> .frame)
+{
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.frame
+{
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template:
+        "left sepl stage sepr right" minmax(0, 1fr)
+        "sepb sepb sepb sepb sepb" auto
+        "foot foot foot foot foot" var(--frame-bottom, 0px)
+        / var(--frame-left, 0px) auto minmax(0, 1fr) auto
+          var(--frame-right, 0px);
+}
+
+.frame-left { grid-area: left; }
+.frame-right { grid-area: right; }
+.frame-bottom { grid-area: foot; }
+.framesep-left { grid-area: sepl; }
+.framesep-right { grid-area: sepr; }
+.framesep-bottom { grid-area: sepb; }
+
+.framestage, .framedrawer { grid-area: stage; }
+
+.framearea, .framestage, .framebody
+{
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+}
+
+.framearea { overflow: auto; }
+
+.frame .pane
+{
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.framearea > .pane { flex: 0 0 auto; }
+.framearea > .pane:last-child { flex: 1 0 auto; }
+.frame-bottom > .pane:last-child { flex: 1 1 0; }
+.framebody { flex: 1 1 auto; }
+.framebody > .pane.raised { flex: 0 1 40%; }
+
+/* The views, as one strip of tabs: each radio is laid over its own label,
+   as the modes' are. */
+.framehead { display: flex; flex-wrap: wrap; gap: 0.6em; }
+.frameviews
+{
+    display: flex;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--ctl-edge);
+    border-radius: 5px;
+    background: var(--ctl);
+}
+.frameviews legend
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+.frameviews label
+{
+    position: relative;
+    padding: 0.1em 0.7em;
+    border-radius: 4px;
+}
+.frameviews input
+{
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+.frameviews label:has(:checked)
+{
+    background: var(--bg);
+    box-shadow: 0 0 0 1px var(--dim);
+    font-weight: 600;
+}
+.frameviews label:has(:focus-visible)
+{
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* Under the stage, folded to its name until asked for. */
+.framestrip { display: flex; flex-direction: column; flex: none; }
+.framestripname
+{
+    align-self: flex-start;
+    border: 0;
+    background: none;
+}
+.framestripname::before
+{
+    content: "\25B8" / "";
+    margin-right: 0.4em;
+}
+.framestripname[aria-expanded="true"]::before { content: "\25BE" / ""; }
+.framestrip > .pane { flex: none; height: 9rem; }
+
+/* A column too narrow for two columns of a panel: each row its own line,
+   the name over the slider only where the two do not fit side by side. */
+@container (max-width: 26em)
+{
+    body.tiled .frame #params .panelrow
+    {
+        display: flex;
+        flex-wrap: wrap;
+        column-gap: 0.5rem;
+    }
+
+    body.tiled .frame #params .panelrow label
+    {
+        flex: 0 0 auto;
+        min-width: 9em;
+    }
+
+    .frame #params .panelrow > :not(label) { flex: 1 1 9rem; min-width: 0; }
+    .frame #params .panelcontrol input[type="range"]
+    {
+        flex: 1 1 4rem;
+        min-width: 4rem;
+    }
+    .frame #params .panelcontrol input[type="number"] { width: 4.5em; }
+}
+
+.frame .pane:has(> .panebody > [data-pane-off]) { display: none; }
+
+.frame .pane:focus-visible
+{
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.frame .panebody
+{
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 0.5em;
+    overflow: auto;
+    /* So that a page can lay its boxes out against the room here. */
+    container-type: inline-size;
+}
+
+.frame .panebody > :is(details, section),
+.frame .panebody > details::details-content
+{
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+}
+
+/* A border to take hold of: a line in the middle of a strip wide enough to
+   hit. */
+.framesep
+{
+    position: relative;
+    touch-action: none;
+}
+
+.framesep::after
+{
+    content: "";
+    position: absolute;
+    background: var(--line);
+}
+
+.framesep-left, .framesep-right { width: 7px; cursor: col-resize; }
+.framesep-bottom { height: 7px; cursor: row-resize; }
+:is(.framesep-left, .framesep-right)::after { inset: 0 3px; }
+.framesep-bottom::after { inset: 3px 0; }
+.framesep:hover::after, .framesep:active::after { background: var(--accent); }
+.framesep:focus-visible { outline: 2px solid var(--accent); }
+
+/* Over the foot of the stage, as tall as what is in it. */
+.framedrawer
+{
+    z-index: 5;
+    align-self: end;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 100%;
+    min-height: 0;
+    overflow: auto;
+    padding: 6px;
+    background: var(--bg);
+    border: 1px solid var(--ctl-edge);
+    border-radius: 6px;
+    box-shadow: 0 -4px 14px rgb(0 0 0 / 0.25);
+}
+
+.framedrawer > .pane { flex: 0 0 auto; }
+.framedrawerclose { align-self: flex-end; }
+
+.framechecks
+{
+    display: flex;
+    flex-direction: column;
+    gap: 0.3em;
+    margin-bottom: 0.6em;
+}
+
+/* ---- folded ----
+ *
+ * One column: the stage, the sheet under its handle, the bottom strip and
+ * the buttons, the sheet and the strip at the heights frame.js gives.
+ */
+.frame.folded
+{
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.frame.folded .framestage { order: 1; flex: 1 1 0; }
+.frame.folded .framesep-sheet { order: 2; }
+.frame.folded :is(.frame-left, .frame-right)
+{
+    order: 3;
+    flex: none;
+    height: var(--frame-sheet);
+}
+.frame.folded .frame-bottom
+{
+    order: 4;
+    flex: none;
+    height: var(--frame-keys);
+}
+.framefolds { order: 5; display: flex; gap: 4px; }
+.framefolds > button
+{
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.framefolds > button[aria-expanded="true"]
+{
+    border-color: var(--dim);
+    font-weight: 600;
+}
+
+.framesep-sheet { height: 20px; cursor: row-resize; }
+.framesep-sheet::after { inset: 8px 40%; border-radius: 2px; }
+
+/* Above the buttons, and the keys where they are up. */
+.frame.folded .framedrawer
+{
+    --under: calc(52px + var(--frame-keys, 0px));
+
+    position: absolute;
+    inset: auto 0 var(--under);
+    max-height: calc(100% - var(--under));
+}
+
+.frame.folded .framedrawerclose { min-height: 44px; }
+
+/* The roll gives way before the view does, and nothing of the stage runs
+   under the sheet. */
+.frame.folded .framestage { overflow: hidden; }
+.frame.folded .framestrip { flex: 0 1 auto; min-height: 0; }
+.frame.folded .framestrip > .pane { flex: 0 1 9rem; min-height: 0; }
+.frame.folded .framebody { min-height: min(5rem, 100%); }
+.frame.folded .framestripname { min-height: 44px; }
+
+/* One row of views, scrolled where they do not fit. */
+.folded .framehead { flex-wrap: nowrap; }
+.folded .frameviews { min-width: 0; overflow-x: auto; }
+.folded .frameviews label
+{
+    flex: none;
+    display: flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+.folded .frameback { min-height: 44px; }
+
+.paneoverlay
+{
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 0;
+    z-index: 30;
+}

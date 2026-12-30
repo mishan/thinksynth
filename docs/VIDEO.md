@@ -164,9 +164,10 @@ on to the end of the frame that holds the last of the audio.
 
 ## On the page
 
-The page draws the same patches live, beside the sound, in the **Video**
-pane. Where the page is laid out in panes, it starts closed: open it from
-the closed panes. Choose a patch and an effect. The patch's own knobs and the effect's appear under the picture.
+The page draws the same patches live, beside the sound, in **Video**: a view
+of Piece mode, and in the other modes something to open from the View menu (the
+☰ menu on a phone). Choose a patch and an effect. The patch's own knobs and
+the effect's appear under the picture.
 **Fullscreen** puts the picture alone on the whole screen.
 
 - Every note heard draws, whether it comes from the piece, the keys, MIDI
@@ -214,6 +215,6 @@ helper's sends don't reach it, and no shipped patch or effect sends.
 differ from genwav's by a rounding step in a pixel; drawn by one worker it
 matches.
 
-The video runs only while its pane is in front and the tab is shown. When
-the pane comes back, the video starts again from the present, with any
+The video runs only while it is on screen and the tab is shown. When it
+comes back, the video starts again from the present, with any
 notes already held.

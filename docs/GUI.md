@@ -12,26 +12,66 @@ still differ, it says whether that is on purpose or not done yet.
 | Desktop | Browser ("Mode") | What drives the channels |
 |---|---|---|
 | Patch | Patch | the keys, on one patch |
-| | Grow | the keys, on a patch the grower is changing |
+| | Patch, its Grow view | the keys, on a patch the grower is changing |
 | Sequence | Sequence | tracks the person draws |
 | Piece | Piece | a `.gen` piece |
 | | Band | a piece, shown as its players |
 
-Growing and the band exist only on the browser page, on purpose for now. Both
-front ends save a layout for each mode and put it back when you return to that
-mode.
-
-The browser page has the modes as tabs, and on a phone as a menu. Play and Stop
-are one button, and beside it are the section, the bar and the beat, counted
-from the top of the piece. **Panes** lists the closed ones and has Reset layout.
-On a phone the ☰ menu has the closed panes, and New, Open, Save and Share; the
-tempo, the speed and the clock are behind **...**.
+Growing and the band exist only on the browser page, on purpose for now. The
+desktop saves a layout for each mode and puts it back when you return to that
+mode. The browser page has the modes as tabs, or a menu when folded (section
+2). Its Play and Stop are one button, and beside it are the section, the bar
+and the beat, counted from the top of the piece.
 
 ## 2. Panes
 
-Both front ends use the same pane ids, so a saved layout means the same thing
-on each. A pane the current mode doesn't have is *unavailable*, not closed: it
-leaves the layout but keeps its place for when that mode comes back.
+The desktop window and the room page (`jam.html`) have panes that can be
+moved, split and tabbed (mullion). The solo browser page is a fixed frame
+(`wasm/web/frame.js`): boxes can be shown, hidden and sized, not moved.
+
+### The solo page
+
+The stage is in the middle. Channels (and the piece's knobs) is a column on its
+left, Instrument (Patch params) a column on its right, and Keys runs under them.
+The piano roll is a strip on the stage, folded to its name until opened. A
+sequence has no left column, as each track heads its own channel.
+
+The stage shows one of the mode's views, chosen on tabs above it:
+
+| Mode | Views |
+|---|---|
+| Sequence | Steps |
+| Band | Band |
+| Piece | Canvas, Session, Text, Video, and Steps when the piece has grids |
+| Patch | Graph, Text, Grow (with the graph under it) |
+
+Anything the mode has that is no view of it and in no column is a **guest**:
+chosen from the **View** menu, it takes the stage until **Back** or Escape.
+**Devices**, over the keys, opens a drawer with the MIDI, controller, phone and
+camera setup.
+
+The View menu also shows and hides the columns and the roll, and has Reset
+layout. The borders drag, or move by the arrow keys; a double click puts one
+back. Sizes, hidden columns, the open roll and each mode's view are remembered;
+a guest is not.
+
+**Folded**, on a phone or in a window under 58rem, the header is one row: the
+☰ menu, the mode, Play, the position and Undo. Under the stage are buttons for
+Channels, the instrument (named) and Keys, all shut at first; a mode without
+the channels column has no button for it, and Channels is then a guest.
+Channels and the instrument share a sheet with a handle to size it. The keys
+can be up with it, except in a very short window, where each shuts the other.
+The menu has the rest of the header, New, Open, Save and Share, the roll, the
+guests and Devices.
+
+`?phone=1` asks for the folded shape anywhere. `?panes=0` has no frame: the
+page is one scrolling document, and Grow is a mode of its own.
+
+### Pane ids
+
+The desktop and the browser pages use the same pane ids. A pane the current
+mode doesn't have is *unavailable*, not hidden by the person: it leaves the
+screen and comes back with its mode.
 
 | id | Desktop title | Browser title | Modes |
 |---|---|---|---|
@@ -39,6 +79,7 @@ leaves the layout but keeps its place for when that mode comes back.
 | `paramview` | Patch params | Patch params | all |
 | `nodeview` | Patch graph | Patch graph | all |
 | `keyboard` | Keys | Keys | all |
+| `devices` | - | Devices | all |
 | `seqview` | Sequencer | Sequencer | sequence, piece |
 | `roll` | Piano roll | Piano roll | sequence, piece, band |
 | `composerview` | Piece | The piece | piece |
@@ -63,8 +104,8 @@ Panes on only one side:
   Selector exists only on the desktop, which loads and saves patch files on
   disk.
 - **The same job, done differently.** The desktop's MIDI routing and
-  Controller are panes of their own; on the browser page they are sections
-  inside Keys. The desktop edits a stage in Selection; the browser page opens
+  Controller are panes of their own; on the browser page they are sections of
+  Devices. The desktop edits a stage in Selection; the browser page opens
   a popover over the canvas. A change to the sections in Session, other than a
   level or a knob's value, rewinds the piece on the desktop; the browser page
   plays on from where it was. The desktop's Piece settings (the piece, its
@@ -73,14 +114,10 @@ Panes on only one side:
 - **Not decided.** On the desktop, Channels is in every mode; on the browser
   page, patch modes have none because they play one patch on channel 1.
 
-Default layouts are data: `PATCH_LAYOUT`, `SEQ_LAYOUT` and `PIECE_LAYOUT` in
-`src/gui/MainSynthWindow.cpp`, and the `*_LAYOUT` constants in
-`wasm/web/main.js`. The sequence layouts are the same tree, except that the
-browser page puts the piece source as a tab behind Channels. The patch layouts
-differ: the browser page has no Channels there, and adds the patch source and
-Debug. So do the piece layouts, though both open on the canvas: the desktop has
-Piece settings and Selection beside it and Keys behind the roll, the browser
-page a column of the piece's knobs, Channels, the piece source and Keys.
+The desktop's default layouts are data: `PATCH_LAYOUT`, `SEQ_LAYOUT` and
+`PIECE_LAYOUT` in `src/gui/MainSynthWindow.cpp`. The solo page's are `AREAS`,
+`STRIPS` and `VIEWS` in `wasm/web/main.js`, and the room page's the `*_LAYOUT`
+constants in `wasm/web/jam.js`.
 
 ## 3. The current channel
 
@@ -203,9 +240,10 @@ these are the rules across panes.
   - **One action**, Edit instrument, on anything with a channel (a Channels
     row, a track, a canvas chain, a Session row, the keys). It picks the
     channel through the one writer and brings Patch params and Patch graph
-    into view where they are. A pane the mode's layout has no place for opens, the first time, in
-    a slot the layout data names. No temporary layout and no mode switch: the
-    piece keeps playing.
+    into view where they are. A pane the mode has no place for opens: on the
+    desktop, the first time, in a slot the layout data names; on the browser
+    page, as a guest. No temporary layout and no mode switch: the piece keeps
+    playing.
   - **Three owners.** Which `.dsp` is on a channel is the piece's on its
     channels, so Change DSP and Open refuse there ("set by the piece"), and
     the person's in sequence and patch modes. The `.dsp` text is the file's,

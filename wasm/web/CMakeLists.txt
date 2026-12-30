@@ -119,7 +119,8 @@ if(NOT EXISTS "${CAIRO2D}/CMakeLists.txt")
       "node_modules before it can configure.")
 endif()
 
-# The tiler: mullion, from npm, and the same arrangement as the replayer
+# The room page's tiler and both pages' popovers: mullion, from npm, and
+# the same arrangement as the replayer
 # below -- copied in beside the pages under the names they load it by.
 set(MULLION "${THINK_TOP}/node_modules/mullion/src")
 
@@ -414,7 +415,7 @@ set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.j
                 growui.js bandchords.js bandideas.js bandkey.js bandview.js canvasview.js composerview.js
                 seqview.js sessionview.js nodeview.js rollview.js tapediff.js offline.js
                 mixbuttons.js layouts.js packs.js takes.js history.js share.js manifest.json
-                silent.js horizon.js lookahead.js thinksynth.js uses.js
+                frame.js frame.css silent.js horizon.js lookahead.js thinksynth.js uses.js
                 commands.js)
 set(SITE_OUTPUTS "")
 
@@ -464,7 +465,8 @@ add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/qrcode.js"
     DEPENDS "${QRCODE}")
 list(APPEND SITE_OUTPUTS "${PROJECT_BINARY_DIR}/qrcode.js")
 
-# And the tiler, which is mullion's, under the names it has there.
+# And the tiler and the popovers, which are mullion's, under the names they
+# have there.
 foreach(name panes.js panes.css popover.js)
   add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/${name}"
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different

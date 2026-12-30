@@ -18,7 +18,7 @@
  */
 
 /*
- * panecheck.mjs -- the tiled page, in a browser.
+ * panecheck.mjs -- the pages laid out, in a browser.
  *
  *   cd wasm/web && npm ci && npx playwright install chromium
  *   node panecheck.mjs [BUILD_DIR]
@@ -46,8 +46,8 @@
  *
  * And the rest of what this page does with a layout: the chrome that
  * became one strip, the popovers beside a node graph, the box the status
- * line means by "see below", the room page's own catalog, and a phone's
- * layout, where a pane has to keep its tab and there is no Alt 0.
+ * line means by "see below", the room page's own catalog, and the folded
+ * frame a phone and a narrow window get, at every size.
  *
  * What it does not do is open a synth for longer than it has to.
  * pagetest.mjs is the harness for what the page plays; this one is about
@@ -75,6 +75,8 @@ const build = path.resolve(process.argv[2] ?? path.join(top, 'build-web'));
 /* Wide enough for the tiler's own threshold, and narrow enough to be
    under it. panes.js asks for 60em and a pointer that is not a finger. */
 const WIDE = { width: 1600, height: 900 };
+const PHONE = { width: 390, height: 844 };
+const SIDEWAYS = { width: 844, height: 390 };
 const NARROW = { width: 560, height: 900 };
 
 let failures = 0;
@@ -119,6 +121,36 @@ const photograph = () => page.evaluate(() =>
                 el.tagName === 'DETAILS' ? el.open : null];
     }));
 
+/* Onto the stage as a person gets there: a view of the mode by its tab,
+   anything else from the View menu. */
+const view = async (on, id) =>
+{
+    const tab = on.locator(`.frameviews label:has([value="${id}"])`);
+
+    if (await tab.isVisible())
+        return tab.click();
+
+    await openMenu(on);
+    await on.click(`#panereopen-${id}`);
+};
+
+/* The View menu, or folded the header's. */
+const openMenu = async (on) => on.click(
+    await on.isVisible('#menubutton') ? '#menubutton'
+        : '#panesmenu summary');
+
+/* An area shown or hidden: folded by its button, else by its check in the
+   View menu. */
+const area = async (on, id) =>
+{
+    if (await on.isVisible('.framefolds'))
+        return on.click(`#framefold-${id}`);
+
+    await on.click('#panesmenu summary');
+    await on.click(`#frameshow-${id}`);
+    await on.keyboard.press('Escape');
+};
+
 let page = null;
 
 try
@@ -132,48 +164,35 @@ try
             errors.push(m.text());
     });
 
-    /* Refused by hand, in a window that would otherwise tile: the page is
-       the document, which is what `?panes=0' is for and what every other
-       harness here runs against. */
-    await page.setViewportSize(WIDE);
-    await page.goto(`${base}?panes=0`);
-    await page.waitForFunction(
-        () => document.getElementById('range').textContent !== '');
+    /* Refused by hand, in a window that would otherwise be framed: the page
+       is the document, which is what `?panes=0' is for and what every other
+       harness here runs against. A narrow one too. */
+    for (const viewport of [WIDE, NARROW])
+    {
+        await page.setViewportSize(viewport);
+        await page.goto(`${base}?panes=0`);
+        await page.waitForFunction(
+            () => document.getElementById('range').textContent !== '');
 
-    check(await page.evaluate(
-              () => !document.body.classList.contains('tiled') &&
-                    document.getElementById('panes').children.length === 0),
-          'a wide window with ?panes=0 is the document');
+        check(await page.evaluate(
+                  () => !document.body.classList.contains('tiled') &&
+                        document.getElementById('panes').children.length
+                            === 0),
+              `a window ${viewport.width} wide with ?panes=0 is the document`);
+    }
 
-    /* And asked for, and refused by the screen: a finger cannot grab a
-       divider and a 60em layout is four slivers in half that. */
-    await page.setViewportSize(NARROW);
-    await page.goto(`${base}?panes=1`);
-    await page.waitForFunction(
-        () => document.getElementById('range').textContent !== '');
-
-    check(await page.evaluate(
-              () => !document.body.classList.contains('tiled')),
-          'and a narrow one is the document whatever the query string says');
-
-    /* Patch mode, for everything below: the page opens on a sequence
-       now, and what this harness is about is a mode with a graph in it --
-       the two canvases that share a leaf, and a pane of its own to switch
-       away from. The mode-switch check further down says which modes it
-       means. */
+    /* Patch mode, for what follows: a mode with a graph in it. */
     await pickMode(page, 'patch');
 
-    /* And the verbs a pane has, asked of a page that has never tiled:
-       there is no layout yet to raise one in and no drawer to put one
-       into, because the page is the document it always was. Asking anyway
-       is quiet rather than an error -- whatever calls them does not know
-       which side of the threshold it is on. */
+    /* And the verbs a frame has, asked of a page that is the document: asking
+       anyway is quiet rather than an error -- whatever calls them does not
+       know which it is on. */
     check(await page.evaluate(() =>
           {
               try
               {
                   window.solo.pane('present', 'detail');
-                  window.solo.pane('close', 'detail');
+                  window.solo.pane('dismiss', 'devices');
 
                   return window.solo.layout() === null &&
                          document.getElementById('detail').isConnected &&
@@ -185,19 +204,21 @@ try
                   return false;
               }
           }),
-          'and raising or closing a pane there is quiet, not an error');
+          'and raising or dismissing a pane there is quiet, not an error');
 
     const before = await photograph();
 
     check(before.length > 0, `${before.length} panes in the catalog`);
 
-    /* ---- and across the threshold ---- */
+    /* ---- framed, and across the fold ---- */
 
     await page.setViewportSize(WIDE);
+    await page.goto(base);
     await page.waitForFunction(
         () => document.body.classList.contains('tiled'));
+    await pickMode(page, 'patch');
 
-    const adopted = await page.evaluate(() =>
+    const adopted = () => page.evaluate(() =>
         window.solo.panes().map((id) =>
         {
             const el = document.getElementById(id);
@@ -210,41 +231,37 @@ try
                            el.querySelector(':scope > summary').hidden]
                         : null];
         }));
+    const wide = await adopted();
 
-    check(adopted.every(([id, host]) => host === `pane-${id}`),
-          'every pane is in the layout, in a pane of its own');
+    check(wide.every(([id, host]) => host === `pane-${id}`),
+          'every pane is in the frame, in a pane of its own');
     /* Every id survives, which is the promise that lets every other
        harness here -- and every module the page hands an element to -- go
        on asking for them by name. */
-    check(adopted.every(([, , ids], i) => ids === before[i][3]),
+    check(wide.every(([, , ids], i) => ids === before[i][3]),
           'and every id inside them is where it was');
 
-    const folds = adopted.filter(([, , , d]) => d !== null);
+    const folds = wide.filter(([, , , d]) => d !== null);
 
     check(folds.length > 0 && folds.every(([, , , d]) => d[0] && d[1]),
           `the ${folds.length} boxes that fold are open with their ` +
-          'summary hidden -- the pane\'s header is the disclosure now');
+          'summary hidden -- the frame says what is in view');
 
-    /* The one thing the layout must not do to the document. */
+    /* The one thing the frame must not do to the document. */
     check(await page.evaluate(
               () => document.querySelectorAll('#keys .white').length) > 0,
           'the keys are drawn in their pane');
 
-    /* ---- and back ---- */
-
     await page.setViewportSize(NARROW);
     await page.waitForFunction(
-        () => !document.body.classList.contains('tiled'));
+        () => document.body.classList.contains('folded'));
 
-    const after = await photograph();
+    check(JSON.stringify(await adopted()) === JSON.stringify(wide),
+          'a window made narrow folds, with every pane and id where it was');
 
-    check(JSON.stringify(after) === JSON.stringify(before),
-          'a narrow window is the document again, in the same order, ' +
-          'folded the way it was');
-
-    check(await page.evaluate(
-              () => document.getElementById('panes').children.length === 0),
-          'and the tiler has nothing left in it');
+    await page.setViewportSize(WIDE);
+    await page.waitForFunction(
+        () => !document.body.classList.contains('folded'));
 
     /* ---- the mode is availability, not the layout ---- */
 
@@ -256,38 +273,44 @@ try
     await page.waitForFunction(
         () => document.body.classList.contains('tiled'));
 
+    /* What a mode has: on the screen, a tab or a fold away, or in the View
+       menu. */
     const inMode = () => page.evaluate(() =>
         window.solo.panes().filter(
             (id) => document.getElementById(`pane-${id}`)
-                            .checkVisibility()));
+                            .checkVisibility() ||
+                    document.getElementById(`panereopen-${id}`) !== null ||
+                    document.querySelector(
+                        `.frameviews [value="${id}"]`) !== null ||
+                    document.getElementById(`framestrip-${id}`)
+                            ?.checkVisibility() === true));
 
     const patching = await inMode();
 
     await pickMode(page, 'piece');
     await page.waitForFunction(
-        () => document.getElementById('pane-roll').checkVisibility());
+        () => document.getElementById('pane-composerview').checkVisibility());
 
     const piecing = await inMode();
 
     check(!patching.includes('roll') && piecing.includes('roll') &&
           patching.includes('patchsource') &&
           !piecing.includes('patchsource'),
-          'a mode switch takes its panes out of the layout and puts the ' +
-          `other mode's in: ${patching.length} panes to ${piecing.length}`);
+          'a mode switch takes its panes away and puts the other mode\'s ' +
+          `in: ${patching.length} panes to ${piecing.length}`);
 
     await pickMode(page, 'patch');
     await page.waitForFunction(
-        () => !document.getElementById('pane-roll').checkVisibility());
+        () => !document.getElementById('pane-composerview').checkVisibility());
 
     check(JSON.stringify(await inMode()) === JSON.stringify(patching),
           'and switching back puts the first mode\'s panes where they were');
 
     /* ---- a pane nobody is looking at ---- */
 
-    /* The frame loop, which is what a tiler is for on a page with two
-       canvases in it. The graph is folded away in the document, so it is
-       in the drawer rather than in the layout, and neither of them should
-       be asking the mirror for anything in patch mode. */
+    /* The frame loop, which is what hiding is for on a page with canvases
+       in it: in patch mode neither the piece's picture nor its tracks
+       should be asking the mirror for anything. */
     await started(page);
 
     /* ---- and the chrome, which is one strip ---- */
@@ -320,11 +343,12 @@ try
           'patch mode');
 
     await pickMode(page, 'piece');
+    await page.selectOption('#piece', 'scratch.gen');
+    await page.evaluate(() => window.solo.settled());
 
-    /* Piece mode opens on the piece's picture, with the sequencer the tab
-       behind it, so it is the picture that starts asking for frames --
-       and the two of them share a leaf, which is the whole point: one
-       picture is drawn and not two. */
+    /* Piece mode opens on the piece's picture, with the sequencer another
+       view of the stage for a piece with a grid, so it is the picture that
+       starts asking for frames: one picture is drawn and not two. */
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
@@ -332,26 +356,23 @@ try
           'the piece\'s picture asks for frames when its pane is in front, ' +
           'and the tracks behind it do not');
 
-    await page.click('#panetab-seqview');
+    await view(page, 'seqview');
     await page.waitForFunction(() => window.solo.drawing().seq,
                                null, { timeout: 60000 });
 
     check(!await page.evaluate(() => window.solo.drawing().composer),
           'and raising the tracks turns the picture off');
 
-    await page.click('#panetab-composerview');
+    await view(page, 'composerview');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
-    /* ---- two canvases, one leaf ---- */
+    /* ---- two canvases, one stage ---- */
 
-    /* Which is the whole of the performance argument for tabs. Both of
+    /* Which is the whole of the performance argument for one stage. Both of
        these are a wasm instance drawing a frame a frame: stacked, one of
        them stops, and the page pays for one picture rather than two. */
-    await page.click('#pane-composerview .panebody');
-    await page.click('#panesmenu summary');
-    await page.getByRole('button', { name: 'Patch graph', exact: true })
-              .click();
+    await view(page, 'nodeview');
     await page.waitForFunction(() => window.solo.drawing().nodes,
                                null, { timeout: 60000 });
 
@@ -362,24 +383,23 @@ try
           'drawing, not two');
 
     check(await page.evaluate(() =>
-              document.getElementById('pane-composerview')
-                      .closest('.paneleaf') ===
-              document.getElementById('pane-nodeview').closest('.paneleaf')),
-          'and they are two tabs of one leaf');
+              document.getElementById('pane-composerview').parentElement ===
+              document.getElementById('pane-nodeview').parentElement),
+          'and they are two views of one stage');
 
-    await page.click('#panetab-composerview');
+    await page.click('.frameback');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 
     const swapped = await page.evaluate(() => window.solo.drawing());
 
     check(swapped.composer && !swapped.nodes,
-          'and raising the other one turns the first one off');
+          'and Back turns the graph off and the picture on');
 
     /* ---- and the tracks in the mode they are for ---- */
 
     /* A sequence is a pane of its own in a layout of its own, so the
-     * pane is raised the moment the mode switches and onShow says so.
+     * pane is up the moment the mode switches and onShow says so.
      *
      * Which is where it went wrong. Every other caller asks the page
      * whether it is composing -- a sequence and a piece are the same
@@ -399,9 +419,9 @@ try
 
     /* Put away and raised again, which is the call the mode switch does
        not make: pickMode turns the tracks on itself after the layout has
-       settled, so it papered over the callback being wrong. Closing the
-       pane and presenting it is onShow and nothing else. */
-    await page.evaluate(() => window.solo.pane('close', 'seqview'));
+       settled, so it papered over the callback being wrong. Putting
+       another view up and this one back is onShow and nothing else. */
+    await page.evaluate(() => window.solo.pane('present', 'piecesource'));
     await page.waitForFunction(() => !window.solo.drawing().seq,
                                null, { timeout: 30000 });
 
@@ -428,13 +448,13 @@ try
        maximum width. Off the right edge of a 60em document was rare; off
        the right edge of a 400-pixel pane is every time.
      *
-     * And out of the pane it belongs beside, into the layout's overlay:
+     * And out of the pane it belongs beside, into the frame's overlay:
      * a pane is a box that scrolls, and a popover inside one is clipped
      * by it. */
     await page.selectOption('#piece', 'colony.gen');
     await page.waitForSelector('#composerpaint:not([hidden])',
                                { timeout: 60000 });
-    await page.click('#panetab-composerview').catch(() => {});
+    await page.evaluate(() => window.solo.pane('present', 'composerview'));
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 30000 });
 
@@ -485,8 +505,8 @@ try
     await pickMode(page, 'patch');
     await page.waitForFunction(() => window.solo.node()?.boxes > 0,
                                null, { timeout: 60000 });
-    await page.click('#pane-nodeview .panebody');
-    await page.keyboard.press('Alt+Enter');
+    /* The stage out to the window's edge. */
+    await area(page, 'side');
     await page.waitForTimeout(300);
 
     const port = await page.evaluate(() =>
@@ -559,55 +579,35 @@ try
         await page.mouse.click(port.x - 200, port.y);
     }
 
-    await page.keyboard.press('Alt+Enter');
+    await area(page, 'side');
 
-    /* ---- and closing one beside it ---- */
+    /* ---- and hiding what is beside it ---- */
 
-    /* A leaf keeps which of its tabs is in front as an index, and closing
-       a tab before that one moves everything after it up. Three tabs with
-       the middle one in front, and the first closed: what was in front is
-       still in front, one place to its left. */
-    /* Put up as one leaf rather than closed and presented: a pane
-       presented goes back where it was, which is three leaves. */
-    const was = await page.evaluate(() =>
-    {
-        const before = window.solo.pane('layout');
+    await area(page, 'foot');
 
-        window.solo.pane('setLayout',
-                         { tabs: ['keyboard', 'paramview', 'detail'],
-                           active: 1 });
-        window.solo.pane('close', 'keyboard');
+    const hid = await page.evaluate(() =>
+        ['nodeview', 'paramview', 'keyboard'].map(
+            (id) => document.getElementById(id).checkVisibility()).join());
 
-        return before;
-    });
-    await page.waitForTimeout(150);
+    await area(page, 'foot');
 
-    check(await page.evaluate(() =>
-              document.getElementById('pane-paramview').checkVisibility() &&
-              !document.getElementById('pane-detail').checkVisibility()),
-          'closing the tab before the one in front leaves it in front');
-
-    await page.evaluate((before) => window.solo.pane('setLayout', before),
-                        was);
-    await page.waitForTimeout(150);
+    check(hid === 'true,true,false' && await page.isVisible('#keyboard'),
+          `hiding the keys leaves the view and the instrument up: ${hid}`);
 
     /* ---- and the box a message points at ---- */
 
     /* "See below" is a document's sentence: the box is under the message
      * and opening its fold is the whole of it. Tiled, the fold is open
      * already and held that way, and what is between the message and the
-     * box is another tab in front of it -- or the drawer, if somebody
-     * closed the pane. A page that says see below and shows nothing is
-     * worse than one that says nothing.
+     * box is that the stage is showing something else. A page that says
+     * see below and shows nothing is worse than one that says nothing.
      *
      * And it does not take the focus doing it: the .dsp that did not
      * parse is read by whoever was editing it, and the box is put beside
      * their text rather than over it.
      */
     await page.evaluate(() => document.activeElement.blur());
-    await page.keyboard.press('Alt+Digit0');
-    await page.waitForTimeout(200);
-    await page.evaluate(() => window.solo.pane('close', 'detail'));
+    await view(page, 'patchsource');
     await page.waitForTimeout(150);
 
     await page.click('#dsp');
@@ -686,6 +686,11 @@ try
                 if (!at.all || at.tall < 90 || midi !== devices)
                     cut.push(`${mode} ${JSON.stringify({ devices, midi,
                                                           ...at })}`);
+
+                /* Shut again: Grow is the patch's own view, and a view
+                   leaves the drawer up. */
+                if (devices)
+                    await lap.click('#showdevices');
             }
         }
 
@@ -695,39 +700,407 @@ try
         await lap.context().close();
     }
 
-    /* ---- more tabs than a column is wide ---- */
+    /* ---- the View menu's names ---- */
 
+    /* The header's lines put the button somewhere else in each mode, and
+       in a piece near the window's edge. */
+    for (const mode of ['seq', 'band', 'piece', 'patch'])
     {
-        const many = await browser.newPage({ viewport: { width: 1440,
-                                                         height: 900 } });
+        const many = await browser.newPage({ viewport: { width: 1366,
+                                                         height: 768 } });
 
         await many.goto(base);
         await many.waitForFunction(
             () => document.body.classList.contains('tiled'));
-        await pickMode(many, 'band');
+        await pickMode(many, mode);
+        await started(many);
+        await many.evaluate(() => window.solo.settled());
 
-        const row = '.panetabs:has(#panetab-devices)';
-        const cut = await many.$$eval(`${row} .panetab`, (tabs) =>
-            tabs.filter((t) => t.scrollWidth > t.clientWidth + 1 ||
-                        [...t.querySelectorAll('*')].some(
-                            (e) => e.scrollWidth > e.clientWidth + 1 &&
-                                   getComputedStyle(e).overflow !== 'visible'))
-                .map((t) => t.textContent));
-        const inRow = () => many.$eval('#panetab-devices', (t) =>
-            t.getBoundingClientRect().right <=
-            t.closest('.panetabs').getBoundingClientRect().right + 1);
-        const before = await inRow();
+        if (mode === 'piece')
+        {
+            /* A short description, which leaves View far to the right. */
+            await many.selectOption('#piece', 'scratch.gen');
+            await many.evaluate(() => window.solo.settled());
+            /* Playing, the clock is short too. */
+            await play(many);
+            await many.waitForTimeout(500);
+        }
 
-        await many.hover(row);
-        await many.mouse.wheel(0, 2000);
-        await many.waitForTimeout(100);
+        await many.click('#panesmenu summary');
+        /* The box is moved on `toggle', which comes a task later. */
+        await many.waitForTimeout(200);
 
-        const after = await inRow();
+        const names = await many.$$eval('#closedpanes .paneclosed', (all) =>
+            all.map((b) =>
+            {
+                const r = b.getBoundingClientRect();
 
-        check(cut.length === 0 && !before && after,
-              `six tabs in a column keep their names, and a wheel reaches ` +
-              `the last: ${JSON.stringify({ cut, before, after })}`);
+                return [b.textContent, b.scrollWidth <= b.clientWidth + 1 &&
+                        r.left >= 0 && r.right <= innerWidth &&
+                        r.bottom <= innerHeight];
+            }));
+
+        check(names.length > 0 && names.every(([name, whole]) =>
+              name !== '' && whole),
+              `in ${mode} mode what the View menu offers is named whole, ` +
+              `inside the window: ${JSON.stringify(names)}`);
         await many.close();
+    }
+
+    /* ---- the borders, and what is kept of them ---- */
+
+    {
+        const kept = await browser.newPage({ viewport: WIDE });
+
+        kept.on('pageerror', (e) => errors.push(`kept: ${e.message}`));
+        await kept.goto(base);
+        await kept.evaluate(() =>
+        {
+            localStorage.setItem('thinksynth:panes:solo:seq', '{}');
+            localStorage.setItem('panes:solo:piece', '{}');
+            localStorage.setItem('thinksynth:panes:touch:patch', '{}');
+            localStorage.setItem('thinksynth:panes:touch-sideways:seq', '{}');
+            localStorage.setItem('thinksynth:panes:jam:room', '{}');
+        });
+        await kept.reload();
+        await kept.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await pickMode(kept, 'piece');
+
+        const layouts = await kept.evaluate(() =>
+            Object.keys(localStorage).filter((k) => k.includes('panes:')));
+
+        check(layouts.join() === 'thinksynth:panes:jam:room',
+              'the tiled solo layouts, desktop and phone, are dropped, and ' +
+              'the room\'s left: ' +
+              layouts.join(' '));
+
+        const sizes = () => kept.evaluate(() =>
+            ['rail', 'side', 'foot'].map((id) =>
+            {
+                const r = document.getElementById(`frame-${id}`)
+                                  .getBoundingClientRect();
+
+                return Math.round(id === 'foot' ? r.height : r.width);
+            }).join());
+        const borders = await kept.$$eval('#panes [role="separator"]',
+            (all) => all.filter((e) => e.checkVisibility() && e.tabIndex === 0)
+                        .map((e) => e.getAttribute('aria-label')).join(', '));
+        const first = await sizes();
+
+        await kept.focus('#framesep-rail');
+        await kept.keyboard.press('ArrowRight');
+        await kept.focus('#framesep-foot');
+        await kept.keyboard.press('ArrowUp');
+        await area(kept, 'side');
+
+        const moved = await sizes();
+
+        await kept.reload();
+        await kept.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await pickMode(kept, 'piece');
+
+        const again = await sizes();
+
+        check(borders === 'Channels width, Instrument width, Keys height' &&
+              first === '260,340,170' && moved === '276,0,186' &&
+              again === moved,
+              'the borders are named and move by the keyboard, and a ' +
+              `reload keeps them: ${borders}; ${first}, ${moved}, ${again}`);
+
+        await kept.click('#panesmenu summary');
+        await kept.click('#panesreset');
+        check(await sizes() === first,
+              `Reset layout puts them back: ${await sizes()}`);
+
+        await kept.close();
+    }
+
+    /* ---- nothing done to the frame touches the music ---- */
+
+    /* Over what the frame's own table offers each mode, so that a view or
+       a strip added there is held to this too. Every act has to change what
+       is on the screen, and none may send the engine anything that loads,
+       stops or silences, or lose what is in a box or the grown list. */
+    for (const [shape, opened] of [
+        ['wide', { viewport: WIDE }],
+        ['folded', { viewport: PHONE, hasTouch: true, isMobile: true }]])
+    {
+        const folded = shape === 'folded';
+        const context = await browser.newContext(opened);
+        const still = await context.newPage();
+
+        still.on('pageerror', (e) => errors.push(`still: ${e.message}`));
+        await still.addInitScript(() =>
+        {
+            const post = MessagePort.prototype.postMessage;
+
+            window.sent = [];
+            MessagePort.prototype.postMessage = function (m, ...rest)
+            {
+                if (/^(load|piece|piecefile|instrument|patch|patchforget|chanarg|transport|begin|batch|at|off|alloff|midioff|mute|solo)$/
+                    .test(m?.type))
+                    window.sent.push(m.type);
+
+                return post.call(this, m, ...rest);
+            };
+        });
+        await still.goto(base);
+        await still.waitForFunction(
+            () => document.body.classList.contains('tiled'));
+        await started(still);
+
+        const settled = () =>
+            still.evaluate(() => window.solo.settled());
+        const offers = () =>
+            still.evaluate(() => window.solo.pane('offers'));
+        const screen = () => still.evaluate(() => JSON.stringify([
+            window.solo.panes().filter(
+                (id) => document.getElementById(id).checkVisibility()),
+            [...document.querySelectorAll(
+                '.framestage, .framearea, .framedrawer')].map(
+                (e) => `${e.offsetWidth}x${e.offsetHeight}`)]));
+        const state = () => still.evaluate(() => JSON.stringify({
+            sent: window.sent,
+            pieces: window.solo.pieces(),
+            gen: document.getElementById('gen').value,
+            dsp: document.getElementById('dsp').value,
+            play: document.getElementById('play').textContent,
+            grown: [...document.querySelectorAll('#growlist li')].map(
+                (li) => `${li.className} ${li.textContent}`) }));
+        const tab = (id) =>
+            still.click(`.frameviews label:has([value="${id}"])`);
+        const changed = [];
+        let count = 0;
+
+        const passes = (await offers()).modes;
+        const size = folded ? PHONE : WIDE;
+
+        passes.push('patch, with a grown list',
+                    'patch, come back to with a grown list');
+
+        for (const pass of passes)
+        {
+            const mode = pass.split(',')[0];
+            const grown = pass === 'patch, with a grown list';
+
+            /* Left on its graph and come back to: a list, and no growing
+               going on. */
+            if (pass === 'patch, come back to with a grown list')
+            {
+                await tab('nodeview');
+                await pickMode(still, 'seq');
+                await settled();
+            }
+
+            await pickMode(still, mode);
+            await settled();
+
+            if (mode === 'piece')
+            {
+                /* One with a grid, so that Steps is offered. */
+                /* Folded it is in the shut menu. */
+                await still.selectOption('#piece', 'scratch.gen',
+                                         { force: true });
+                await settled();
+            }
+
+            if (grown)
+            {
+                await tab('growview');
+                await still.click('#growstep');
+                /* The row it adds is loaded before the button is back. */
+                await still.waitForFunction(() =>
+                    !document.getElementById('growstep').disabled);
+                await settled();
+            }
+
+            if (mode !== 'patch')
+                await play(still);
+
+            /* An edit nobody has loaded. */
+            await still.evaluate((box) =>
+            {
+                document.getElementById(box).value += '\n# kept';
+            }, mode === 'patch' ? 'dsp' : 'gen');
+            await settled();
+
+            const offer = await offers();
+            const acts = [];
+
+            if (offer.views.length > 1)
+            {
+                const at = offer.views.indexOf(await still.$eval(
+                    '.frameviews input:checked', (r) => r.value));
+
+                for (let i = 1; i <= offer.views.length; i++)
+                {
+                    const id = offer.views[(at + i) % offer.views.length];
+
+                    acts.push([`the ${id} view`, () => tab(id)]);
+                }
+            }
+
+            for (const id of offer.guests)
+                acts.push([`${id} as a guest`, () => view(still, id)],
+                          [`back from ${id}`,
+                           () => still.click('.frameback')]);
+
+            acts.push([`${offer.guests[0]} again`,
+                       () => view(still, offer.guests[0])],
+                      ['Escape', () => still.keyboard.press('Escape')]);
+
+            for (const id of offer.strips)
+                acts.push(
+                    [`${id} opened`, async () =>
+                     {
+                         if (folded)
+                         {
+                             await openMenu(still);
+                             await still.click(`#frameshow-${id}`);
+                         }
+                         else
+                             await still.click(`#framestrip-${id}`);
+                     }],
+                    [`${id} folded`,
+                     () => still.click(`#framestrip-${id}`)]);
+
+            if (folded)
+            {
+                /* Each button of the row, and the sheet's handle while it
+                   is up. */
+                for (const id of offer.areas)
+                {
+                    acts.push([`${id} opened`, () => area(still, id)]);
+
+                    if (id !== 'foot')
+                        acts.push([`${id} sized`, async () =>
+                        {
+                            await still.focus('#framesep-sheet');
+                            await still.keyboard.press('ArrowDown');
+                        }]);
+
+                    acts.push([`${id} closed`, () => area(still, id)]);
+                }
+
+                acts.push(['devices opened', async () =>
+                          {
+                              await openMenu(still);
+                              await still.click('#panereopen-devices');
+                          }],
+                          ['devices closed',
+                           () => still.click('#frame-devices ' +
+                                             '.framedrawerclose')]);
+                acts.push(['the sheet up', () => area(still, 'side')]);
+            }
+            else
+            {
+                for (const what of ['opened', 'closed'])
+                    acts.push([`devices ${what}`,
+                               () => still.click('#showdevices')]);
+
+                for (const id of offer.areas)
+                    acts.push([`${id} hidden`, () => area(still, id)],
+                              [`${id} shown`, () => area(still, id)],
+                              [`${id} sized`, async () =>
+                              {
+                                  await still.focus(`#framesep-${id}`);
+                                  await still.keyboard.press(
+                                      id === 'foot' ? 'ArrowUp'
+                                                    : 'ArrowLeft');
+                              }]);
+            }
+
+            acts.push(['Reset layout', async () =>
+                      {
+                          await openMenu(still);
+                          await still.click(folded ? '#menureset'
+                                                   : '#panesreset');
+                      }],
+                      ['the window across the fold',
+                       () => still.setViewportSize(folded ? WIDE : NARROW)],
+                      ['and back', () => still.setViewportSize(size)],
+                      ['a phone turned',
+                       () => still.setViewportSize(folded ? SIDEWAYS
+                                                          : PHONE)],
+                      ['and upright again',
+                       () => still.setViewportSize(size)]);
+
+            await still.evaluate(() => { window.sent = []; });
+
+            let was = await state();
+
+            for (const [what, act] of acts)
+            {
+                const before = await screen();
+
+                await act();
+
+                /* A change of width is heard a task later. */
+                if (/window|back|phone|upright/.test(what))
+                    await still.waitForTimeout(200);
+
+                await settled();
+                count++;
+
+                if (await screen() === before)
+                    changed.push(`${pass}: ${what} changed nothing`);
+
+                const now = await state();
+
+                const a = JSON.parse(was);
+                const b = JSON.parse(now);
+                /* The first visit to Grow begins a list, losing none. */
+                const lost = Object.keys(a).filter(
+                    (k) => (k !== 'grown' || a.grown.length > 0) &&
+                           JSON.stringify(a[k]) !== JSON.stringify(b[k]))
+                    .map((k) => k === 'sent' ? `sent ${b.sent}` : k);
+
+                if (lost.length > 0)
+                    changed.push(`${pass}: ${what}: ${lost}`);
+
+                was = now;
+            }
+
+            /* Whatever is on the stage is still there across the fold. */
+            const stage = () => still.evaluate(
+                () => window.solo.pane('layout').stage.join());
+
+            for (const id of [...(offer.views.length > 1 ? offer.views : []),
+                              ...offer.guests])
+            {
+                await view(still, id);
+
+                const at = [await stage()];
+
+                for (const to of [folded ? WIDE : NARROW, size])
+                {
+                    await still.setViewportSize(to);
+                    await still.waitForTimeout(200);
+                    await settled();
+                    at.push(await stage());
+                }
+
+                if (!at[0].split(',').includes(id) || new Set(at).size > 1)
+                    changed.push(`${pass}: ${id} across the fold: ${
+                        at.join(' then ')}`);
+            }
+
+            if (await still.isVisible('.frameback'))
+                await still.click('.frameback');
+
+            if (mode !== 'patch')
+                await stop(still);
+        }
+
+        check(changed.length === 0,
+              `${shape}: ${count} views, guests, folds, borders and widths, ` +
+              'in every mode: each changes the screen, and none loads, ' +
+              'stops or silences anything or loses a thing, and the fold ' +
+              'leaves the stage as it was: ' +
+              changed.join('; '));
+        await context.close();
     }
 
     /* ---- the mode tabs, while the synth loads ---- */
@@ -765,11 +1138,11 @@ try
         await early.close();
     }
 
-    /* ---- the tracks, loaded behind another tab ---- */
+    /* ---- the tracks, loaded behind another view ---- */
 
     /* The pane is built from the `piece' message a load sends once. Made
        only when its pane was first in front, the view missed it if the
-       load came first, and raising the tab showed an empty pane. */
+       load came first, and raising it showed an empty pane. */
     const behind = await browser.newPage({ viewport: WIDE });
 
     behind.on('pageerror', (e) => errors.push(`behind: ${e.message}`));
@@ -779,39 +1152,69 @@ try
         () => document.body.classList.contains('tiled'));
     await pickMode(behind, 'piece');
     await behind.selectOption('#piece', 'scratch.gen');
-    await behind.click('#panetab-composerview');
     await started(behind);
     await behind.evaluate(() => window.solo.settled());
-    await behind.click('#panetab-seqview');
+    await view(behind, 'seqview');
 
     check(await behind.evaluate(() => window.solo.tracks().length) > 0,
-          'a piece loaded with the tracks behind a tab has its tracks ' +
-          'when the tab is raised');
+          'a piece loaded with the tracks out of sight has its tracks ' +
+          'when they are raised');
 
-    /* ---- the closed panes, in the header ---- */
+    /* ---- the lane, to the Session view ---- */
 
-    const front = () => behind.evaluate(() =>
-        [...document.querySelectorAll('#panes [role="tab"]')]
-            .map((t) => t.id).sort().join(' '));
-    const listed = () => behind.$$eval('#closedpanes .paneclosed',
-                                       (all) => all.map((b) => b.textContent));
-    const full = await front();
-    const none = await listed();
+    /* The page focuses the cell as soon as it has asked for the view, so
+       the view has to be up by then. */
+    await behind.bringToFront();
+    await view(behind, 'composerview');
+    await behind.selectOption('#piece', 'mirrorball.gen');
+    await behind.evaluate(() => window.solo.settled());
+    /* Asked of the mirror, so there is nothing until the canvas is drawn. */
+    let cells;
 
-    await behind.focus('#panetab-seqview');
-    await behind.keyboard.press('Delete');
+    for (let i = 0; i < 300 && !(cells?.length > 1); i++)
+    {
+        await behind.waitForTimeout(100);
+        cells = await behind.evaluate(
+            async () => (await window.solo.lane())?.cells);
+    }
 
-    const shut = await listed();
+    const cell = cells[1][2];
+    const at = await behind.$eval('#composerscroll', (d) =>
+    {
+        const r = d.getBoundingClientRect();
+
+        return { x: r.x, y: r.y };
+    });
+
+    await behind.mouse.click(at.x + cell.x, at.y + cell.y);
+    await behind.waitForTimeout(200);
+
+    const landed = await behind.evaluate(() =>
+        [document.getElementById('sessiongrid')
+             .contains(document.activeElement),
+         document.querySelector('.frameviews input:checked').value,
+         document.activeElement.dataset.r, document.activeElement.dataset.c]);
+
+    check(JSON.stringify(landed) === '[true,"sessionview","3","2"]',
+          'a level pressed on the lane brings up Session with the focus on ' +
+          `its cell: ${JSON.stringify(landed)}`);
+
+    /* ---- the guests, in the header ---- */
 
     await behind.click('#panesmenu summary');
-    await behind.click('#closedpanes .paneclosed >> text=Sequencer');
 
-    const back = await front();
-    const folded = await behind.$eval('#panesmenu', (m) => !m.open);
+    const listed = await behind.$$eval('#closedpanes .paneclosed',
+        (all) => all.map((b) => b.textContent));
 
-    check(shut.length === none.length + 1 && back === full && folded,
-          `a pane closed is in the Panes menu, and comes back from it: ` +
-          `${none.join(', ')} | ${shut.join(', ')}`);
+    await behind.click('#panereopen-detail');
+
+    check(listed.includes('Debug') && listed.includes('Sample packs') &&
+          !listed.some((n) => ['The piece', 'Sequencer', 'Session', 'Video',
+                               'Piece source (.gen)'].includes(n)) &&
+          await behind.$eval('#panesmenu', (m) => !m.open) &&
+          await behind.textContent('.frameback') === 'Back to Piece',
+          'the View menu offers what is no view of the mode, shuts on a ' +
+          `pick, and the guest has a way back: ${listed.join(', ')}`);
 
     await behind.close();
 
@@ -982,180 +1385,463 @@ try
               document.getElementById('pane-knobs').closest('.paneleaf')),
           'a layout kept before the chat gives way to the one with it');
 
-    /* ---- a phone ----
-     *
-     * Only the keys go without a tab strip. A phone tiled with every lone
-     * leaf stripless left a pane somebody had moved into a leaf of its
-     * own with nothing to drag or close it by, and no Alt 0 to start
-     * over with: this is that layout, as it was kept, and the button that
-     * takes the place of the chord. */
-    const touch = await browser.newContext({
-        viewport: { width: 412, height: 915 }, isMobile: true,
-        hasTouch: true });
-    const phone = await touch.newPage();
+    /* ---- folded, at every size ---- */
 
-    phone.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    /* The narrowest a white key may be at each size, for a finger to hit. */
+    const SIZES = [
+        { viewport: { width: 360, height: 640 }, touch: true, key: 39.5 },
+        { viewport: PHONE, touch: true, key: 23 },
+        { viewport: SIDEWAYS, touch: true, key: 27.5 },
+        { viewport: { width: 768, height: 1024 }, touch: false, key: 25.4 },
+        { viewport: { width: 900, height: 700 }, touch: false, key: 30 },
+    ];
 
-    await phone.goto(`${base}?phone=1`);
-    await phone.waitForFunction(() => window.solo?.settled !== undefined);
-    await phone.evaluate(() => window.solo.settled());
+    const BUTTONS = {
+        seq: 'side foot', band: 'rail side foot', piece: 'rail side foot',
+        patch: 'side foot', grow: 'side foot',
+    };
 
-    /* A first visit opens on the mode's own pane, not the keys the
-       markup had up before the mode was applied. The panes are laid out
-       after settled() resolves, so give them time to; a phone that never
-       gets there still fails below, with what it shows. */
+    for (const { viewport, touch, key } of SIZES)
     {
-        await phone.waitForFunction(() => /^Sequencer/.test(
-            document.querySelector('.panetab[aria-selected="true"]')
-                ?.textContent.trim() ?? ''), null,
-            { polling: 100, timeout: 10000 }).catch(() => {});
+        const context = await browser.newContext(
+            { viewport, hasTouch: touch, isMobile: touch });
+        const on = await context.newPage();
+        const size = `${viewport.width}x${viewport.height}`;
+        const share = viewport.height <= 480 ? 0.4 : 0.25;
+        const wrong = [];
+        let shapes = 0;
 
-        const shown = await phone.evaluate(() => [document.getElementById(
-            'mode').value, document.querySelector(
-                '.panetab[aria-selected="true"]')?.textContent.trim()]);
+        on.on('pageerror', (e) => errors.push(`${size}: ${e.message}`));
+        await on.goto(base);
+        await on.waitForFunction(
+            () => document.body.classList.contains('folded'));
+        await started(on);
 
-        check(shown[0] === 'seq' && /^Sequencer/.test(shown[1] ?? ''),
-              `a phone opens a sequence on its tracks (${shown.join(' on ')})`);
+        /* Pressed by the element's own click: one off the screen is for
+           faults() to report, not for the pointer to wait on. */
+        const press = (at) => on.$eval(at, (e) => e.click());
+
+        /* What a person would meet in the shape that is up. */
+        const faults = () => on.evaluate(([share]) =>
+        {
+            const found = [];
+            const shown = (e) => e.checkVisibility(
+                { visibilityProperty: true });
+            const name = (e) => e.id || `${e.tagName.toLowerCase()} ` +
+                e.textContent.trim().slice(0, 20);
+
+            /* The part of a box that no scroller around it cuts off. */
+            const seen = (e) =>
+            {
+                const r = e.getBoundingClientRect();
+                let [left, top, right, bottom] =
+                    [r.left, r.top, r.right, r.bottom];
+
+                for (let p = e.parentElement; p; p = p.parentElement)
+                {
+                    if (getComputedStyle(p).overflow === 'visible')
+                        continue;
+
+                    const c = p.getBoundingClientRect();
+
+                    left = Math.max(left, c.left);
+                    top = Math.max(top, c.top);
+                    right = Math.min(right, c.right);
+                    bottom = Math.min(bottom, c.bottom);
+                }
+
+                return right - left > 1 && bottom - top > 1
+                    ? { left, top, right, bottom } : null;
+            };
+
+            if (document.documentElement.scrollWidth > innerWidth)
+                found.push('the page scrolls sideways');
+
+            for (const e of document.querySelectorAll(
+                '#chrome, #chrome *, .frame .pane, .framefolds > *, ' +
+                '.framehead > *'))
+                if (shown(e) && !e.matches('.say, .word, .say *, legend, ' +
+                                           '#status') &&
+                    e.getBoundingClientRect().right > innerWidth + 0.5)
+                    found.push(`${name(e)} is off the screen`);
+
+            for (const e of document.querySelectorAll('.frame .panebody'))
+                if (shown(e) && e.scrollWidth > e.clientWidth + 1)
+                    found.push(`${name(e.parentElement)} is cut off, ${
+                        e.scrollWidth - e.clientWidth} wide of it`);
+
+            const stage = document.querySelector('.framestage')
+                                  .getBoundingClientRect().height;
+
+            if (stage < share * innerHeight - 1)
+                found.push(`the stage is ${Math.round(stage)} high`);
+
+            const controls = [...document.querySelectorAll(
+                '#chrome :is(button, select, input), .frame :is(button, ' +
+                'select, input, summary, [role="separator"]), ' +
+                '.frameviews label, #keys')]
+                .filter((e) => shown(e) && !e.matches('.frameviews input'))
+                .map((e) => [e, seen(e)]).filter(([, r]) => r !== null);
+
+            for (let i = 0; i < controls.length; i++)
+                for (let j = i + 1; j < controls.length; j++)
+                {
+                    const [a, p] = controls[i];
+                    const [b, q] = controls[j];
+
+                    if (!a.contains(b) && !b.contains(a) &&
+                        Math.min(p.right, q.right) -
+                            Math.max(p.left, q.left) > 1 &&
+                        Math.min(p.bottom, q.bottom) -
+                            Math.max(p.top, q.top) > 1)
+                        found.push(`${name(a)} is over ${name(b)}`);
+                }
+
+            /* A thumb's size, by the box itself: a scroller may have part
+               of it out of sight. */
+            for (const e of document.querySelectorAll(
+                '#chrome :is(button, select), .framefolds > button, ' +
+                '.frameviews label, .frame .mix button'))
+                if (shown(e) && e.getBoundingClientRect().height < 43.5)
+                    found.push(`${name(e)} is under 44 high`);
+
+            return found;
+        }, [share]);
+
+        for (const mode of ['seq', 'band', 'piece', 'patch', 'grow'])
+        {
+            await pickMode(on, mode);
+            await on.evaluate(() => window.solo.settled());
+
+            const areas = await on.$$eval('.framefold',
+                (all) => all.filter((b) => !b.hidden)
+                    .map((b) => b.id.replace('framefold-', '')));
+
+            /* A sheet the mode has no use for is one that opens on next
+               to nothing. */
+            if (areas.join(' ') !== BUTTONS[mode])
+                wrong.push(`${mode} has buttons for ${areas.join(' ')}`);
+            const sheets = [null, ...areas.filter((a) => a !== 'foot')];
+            const rolls = await on.evaluate(
+                () => window.solo.pane('offers').strips.length) > 0
+                ? [false, true] : [false];
+
+            for (const roll of rolls)
+                for (const sheet of sheets)
+                    for (const keys of [false, true])
+                    {
+                        /* From everything shut. */
+                        for (const id of areas)
+                            if (await on.getAttribute(`#framefold-${id}`,
+                                    'aria-expanded') === 'true')
+                                await press(`#framefold-${id}`);
+
+                        if (rolls.length > 1 && await on.evaluate(
+                                () => window.solo.layout().open.length > 0)
+                            !== roll)
+                        {
+                            if (roll)
+                            {
+                                await openMenu(on);
+                                await on.click('#frameshow-roll');
+                            }
+                            else
+                                await press('#framestrip-roll');
+                        }
+
+                        if (keys)
+                            await press('#framefold-foot');
+
+                        if (sheet !== null)
+                            await press(`#framefold-${sheet}`);
+
+                        await on.waitForTimeout(50);
+                        shapes++;
+
+                        const found = await faults();
+                        const up = await on.evaluate(
+                            () => window.solo.layout());
+
+                        if (up.keys)
+                        {
+                            const wide = await on.$eval('#keys .white',
+                                (k) => k.getBoundingClientRect().width);
+
+                            if (wide < key)
+                                found.push(`keys ${wide.toFixed(1)} wide`);
+                        }
+
+                        if (found.length > 0)
+                            wrong.push(`${mode} ${JSON.stringify(
+                                { sheet, keys, roll })}: ${
+                                found.slice(0, 3).join(', ')}`);
+                    }
+        }
+
+        check(wrong.length === 0 && shapes >= 30,
+              `${size}: ${shapes} shapes, in none of which anything is off ` +
+              'the screen or over another, the stage is squeezed, a key is ' +
+              `narrower or a control small: ${wrong.slice(0, 4).join('; ')}`);
+        await context.close();
     }
 
-    await phone.evaluate(() => localStorage.setItem(
-        'thinksynth:panes:touch:patch', JSON.stringify(
-            { dir: 'col', size: [0.2, 0.3, 0.2, 0.3], kids: [
-                { tabs: ['detail'] }, { tabs: ['patchsource'] },
-                { tabs: ['paramview', 'nodeview'] },
-                { tabs: ['keyboard'] }] })));
-    await phone.reload();
+    /* ---- folded, on a phone ---- */
+
+    const context = await browser.newContext(
+        { viewport: PHONE, hasTouch: true, isMobile: true });
+    const phone = await context.newPage();
+
+    phone.on('pageerror', (e) => errors.push(`phone: ${e.message}`));
+    await phone.goto(`${base}?phone=1`);
     await phone.waitForFunction(() => window.solo?.settled !== undefined);
+    await started(phone);
+    await phone.evaluate(() => window.solo.settled());
+
+    const buttons = () => phone.$$eval('.framefold', (all) =>
+        all.filter((b) => b.checkVisibility()).map(
+            (b) => `${b.textContent}:${b.getAttribute('aria-expanded')}`));
+    const first = await buttons();
+
+    check(await phone.isVisible('#seqview') && first.length === 2 &&
+          first.every((b) => b.endsWith(':false')) &&
+          first[1].startsWith('Keys'),
+          'a phone opens a sequence on its tracks, over the shut buttons ' +
+          `of its instrument and keys: ${first.join(' ')}`);
+
+    await phone.tap('#menubutton');
+
+    const offered = await phone.isVisible('#menu #panereopen-channelbox');
+
+    if (offered)
+        await phone.tap('#panereopen-channelbox');
+
+    check(offered && await phone.isVisible('#channelbox') &&
+          await phone.textContent('.frameback') === 'Back to Sequence',
+          'the channels of a sequence are a guest in its menu, as wide');
+
+    if (offered)
+        await phone.tap('.frameback');
+
+    /* The instrument's button, named and colored as what it opens. */
+    const named = () => phone.$eval('#framefold-side',
+        (b) => [b.textContent, b.dataset.color]);
+    const track = await named();
+
     await pickMode(phone, 'patch');
     await phone.evaluate(() => window.solo.settled());
 
-    const strips = () => phone.evaluate(() => Object.fromEntries(
-        [...document.querySelectorAll('#panes .paneleaf')].map((l) => [
-            [...l.querySelectorAll('.panetab')]
-                .map((t) => t.id.replace(/^panetab-/, '')).join('+'),
-            getComputedStyle(l.querySelector('.panetabs')).display !==
-                'none'])));
-    const stuck = await strips();
+    check(track[0] === 'Rhodes' && track[1] === '5' &&
+          (await named())[0] === 'Ladder' &&
+          (await buttons()).length === 2,
+          `the instrument's button says what is on the channel, and a ` +
+          `patch has no Channels: ${track} then ${await named()}`);
 
-    check(stuck.detail === true && stuck.patchsource === true &&
-          stuck.keyboard === false,
-          'a phone draws a strip over a pane alone in its leaf, and none ' +
-          `over the keys: ${JSON.stringify(stuck)}`);
+    await phone.tap('#framefold-side');
 
-    await phone.tap('#menubutton');
-    await phone.tap('#menureset');
-    await phone.waitForTimeout(200);
+    const sheet = () => phone.$eval('#frame-side',
+        (e) => Math.round(e.getBoundingClientRect().height));
+    const tall = await sheet();
 
-    const reset = await strips();
+    await phone.focus('#framesep-sheet');
+    await phone.keyboard.press('ArrowDown');
 
-    check(JSON.stringify(Object.keys(reset)) ===
-          JSON.stringify(['paramview+nodeview', 'keyboard']),
-          'and Reset layout, in the menu, puts the mode\'s own layout ' +
-          `back: ${Object.keys(reset).join(', ')}`);
+    const shorter = await sheet();
 
-    /* A phone narrower than the graph's own minimum. */
-    await phone.setViewportSize({ width: 360, height: 780 });
-    await phone.waitForTimeout(200);
+    await phone.reload();
+    await started(phone);
+    await pickMode(phone, 'patch');
 
-    const across = await phone.evaluate(() =>
-        [...document.querySelectorAll('.paneleaf')].map((leaf) =>
-            Math.round(leaf.getBoundingClientRect().right)));
+    const shut = await phone.isHidden('#frame-side');
 
-    check(across.length === 2 && across.every((right) => right <= 360),
-          `every pane ends on a 360 pixel screen: ${across.join(', ')}`);
+    await phone.tap('#framefold-side');
+    check(shut && shorter < tall && await sheet() === shorter,
+          'the handle sizes the sheet by the keyboard, and a reload keeps ' +
+          `the height, shut: ${tall}, ${shorter}, ${await sheet()}`);
 
-    await phone.setViewportSize({ width: 412, height: 915 });
-    await phone.waitForTimeout(200);
+    await phone.focus('#framesep-sheet');
+    await phone.keyboard.press('Escape');
+    check(await phone.isHidden('#frame-side') && await phone.evaluate(
+              () => document.activeElement.id) === 'framefold-side',
+          'Escape shuts the sheet and gives its button the focus');
 
-    /* And the panes put away are in the menu, not a row over the
-       layout: one tap brings one back and closes the menu over it. */
-    const menu = await phone.evaluate(() => ({
-        open: document.getElementById('menu').open,
-        row: document.querySelector('#panes .panedrawer') !== null,
-        listed: [...document.querySelectorAll('#menupanes .paneclosed')]
-            .map((b) => b.id.replace(/^panereopen-/, '')).join(' '),
-        site: document.getElementById('site').closest('#menu') !== null,
-    }));
+    /* One row of header, playing or not. */
+    const header = [];
 
-    check(!menu.open && !menu.row && menu.site &&
-          menu.listed === 'devices patchsource detail videoview',
-          'a phone lists the closed panes in its menu and not over the ' +
-          `layout, with the source link: ${menu.listed}`);
-
-    await phone.tap('#menubutton');
-    await phone.tap('#panereopen-detail');
-    await phone.waitForTimeout(200);
-
-    check(await phone.evaluate(() =>
-              !document.getElementById('menu').open &&
-              document.getElementById('panetab-detail') !== null),
-          'and a pane tapped there is back, with the menu closed');
-
-    /* What is done with a file is in the menu too, which leaves the header
-       two rows, playing or not. */
-    const header = {};
-
-    /* How many rows, a control below the middle of the one before it
-       starting one, and what runs off the screen, at two phones' widths. */
-    const measure = async (when) =>
+    for (const width of [360, 412])
     {
-        for (const width of [360, 412])
+        await phone.setViewportSize({ width, height: 915 });
+
+        for (const mode of ['seq', 'piece', 'patch'])
         {
-            await phone.setViewportSize({ width, height: 915 });
-            await phone.waitForTimeout(100);
-            header[`${when} ${width}`] = await phone.evaluate((w) =>
+            await pickMode(phone, mode);
+            await phone.evaluate(() => window.solo.settled());
+
+            if (mode !== 'patch')
+                await play(phone);
+
+            header.push(await phone.evaluate((at) =>
             {
                 const shown = [...document.querySelectorAll(
                     '#chrome :is(button, select)')]
                     .filter((c) => c.checkVisibility())
-                    .map((c) => [c.id, c.getBoundingClientRect()])
-                    .sort(([, a], [, b]) => a.top - b.top);
-                const rows = shown.filter(([, r], i) => i === 0 ||
-                    r.top > (shown[i - 1][1].top + shown[i - 1][1].bottom) / 2);
+                    .map((c) => [c.id, c.getBoundingClientRect()]);
+                const one = Math.max(...shown.map(([, r]) => r.top)) <
+                            Math.min(...shown.map(([, r]) => r.bottom));
+                const out = shown.filter(([, r]) => r.right > innerWidth)
+                    .map(([id]) => id);
 
-                return [rows.length, ...shown
-                    .filter(([, r]) => r.right > w).map(([id]) => id)].join(' ');
-            }, width);
+                return one && out.length === 0 ? ''
+                    : `${at}: ${shown.map(([id]) => id)} ${out}`;
+            }, `${mode} ${width}`));
+
+            if (mode !== 'patch')
+                await stop(phone);
         }
-    };
-
-    await started(phone);
-
-    for (const mode of ['seq', 'piece'])
-    {
-        await pickMode(phone, mode);
-        await phone.evaluate(() => window.solo.settled());
-        await measure(`${mode} stopped`);
-        await play(phone);
-        await phone.waitForFunction(
-            () => document.getElementById('position').textContent !== '',
-            null, { polling: 100, timeout: 10000 });
-        await measure(`${mode} playing`);
-        await stop(phone);
     }
 
-    check(Object.keys(header).length === 8 &&
-          Object.values(header).every((h) => h === '2'),
-          `a phone's header is two rows, all of it on the screen: ${
-              JSON.stringify(header)}`);
+    check(header.length === 6 && header.every((h) => h === ''),
+          `a phone's header is one row, all of it on the screen: ${
+              header.join('')}`);
 
+    /* However long a section's name is, the bar stays on the screen. */
+    await phone.setViewportSize({ width: 320, height: 640 });
+    await pickMode(phone, 'piece');
+    await phone.evaluate(() => window.solo.settled());
+
+    const played = await phone.inputValue('#piece');
+
+    await phone.selectOption('#piece', 'mirrorball.gen', { force: true });
+    await phone.evaluate(() => window.solo.settled());
+
+    const wrote = await phone.evaluate(() =>
+    {
+        document.getElementById('gen').value = window.solo.genText().replace(
+            /\bintro\b/g, 'a_very_long_name_for_an_opening_section');
+        document.getElementById('loadpiece').click();
+
+        return window.solo.genText();
+    });
+
+    await phone.evaluate(() => window.solo.settled());
+    await play(phone);
+    await phone.waitForFunction(() => /^a_very\S+ \d+\.\d+$/.test(
+        document.getElementById('position').textContent), null,
+        { timeout: 10000 }).catch(() => {});
+
+    const long = await phone.evaluate(() =>
+    {
+        const [name, bar] = document.getElementById('position').children;
+        const r = bar.getBoundingClientRect();
+
+        return { says: document.getElementById('position').textContent,
+                 cut: name.scrollWidth > name.clientWidth,
+                 bar: r.width > 0 && r.right <= innerWidth &&
+                      bar.scrollWidth <= Math.ceil(r.width),
+                 sideways: document.documentElement.scrollWidth > innerWidth ||
+                           document.body.scrollWidth >
+                           document.body.clientWidth };
+    });
+
+    check(wrote.includes('a_very_long_name') && /^a_very/.test(long.says) &&
+          long.cut && long.bar && !long.sideways,
+          'a long section name is cut short, and the bar after it is not: ' +
+          JSON.stringify(long));
+    await stop(phone);
+    await phone.selectOption('#piece', played, { force: true });
+    await phone.evaluate(() => window.solo.settled());
+    await phone.setViewportSize(PHONE);
+
+    /* What the header has no row for is in the menu. */
+    await pickMode(phone, 'piece');
+    await phone.evaluate(() => window.solo.settled());
     await phone.tap('#menubutton');
+
+    const menu = await phone.evaluate(() => ({
+        has: ['openpiece', 'savepiece', 'share', 'source', 'piece',
+              'browsepieces', 'rewind', 'tempo', 'speed', 'redo',
+              'frameshow-roll', 'menureset'].filter((id) =>
+                  !document.querySelector(`#menu #${id}`)?.checkVisibility()),
+        listed: [...document.querySelectorAll('#menupanes .paneclosed')]
+            .map((b) => b.id.replace(/^panereopen-/, '')).join(' '),
+        small: [...document.querySelectorAll(
+            '#menu :is(button, select, .framechecks label)')]
+            .filter((e) => e.checkVisibility() &&
+                           e.getBoundingClientRect().height < 43.5)
+            .map((e) => e.id || e.textContent),
+    }));
+
+    check(menu.has.length === 0 && menu.small.length === 0 &&
+          menu.listed === 'nodeview detail packs devices',
+          'the menu has the files, the pickers, the rest of the transport, ' +
+          'the site and what else there is to show, each a thumb\'s size: ' +
+          JSON.stringify(menu));
 
     const [saved] = await Promise.all([
         phone.waitForEvent('download', { timeout: 10000 }),
-        phone.tap('#menufiles #savepiece')]);
+        phone.tap('#menu #savepiece')]);
 
     check(/\.gen$/.test(saved.suggestedFilename()) &&
           await phone.evaluate(() => !document.getElementById('menu').open),
-          `and Save, in its menu, saves and closes it: ${
-              saved.suggestedFilename()}`);
+          `and Save there saves and shuts it: ${saved.suggestedFilename()}`);
 
+    await phone.tap('#menubutton');
+    await phone.tap('#panereopen-detail');
+
+    check(await phone.evaluate(() => !document.getElementById('menu').open) &&
+          await phone.isVisible('#detail') &&
+          await phone.textContent('.frameback') === 'Back to Piece',
+          'a guest tapped there is up, with the menu shut and a way back');
+    await phone.tap('.frameback');
+
+    await phone.tap('#menubutton');
+    await phone.tap('#panereopen-devices');
+
+    const drawer = () => phone.evaluate(
+        () => document.getElementById('devices').checkVisibility());
+    const fromMenu = await drawer();
+
+    await phone.tap('#frame-devices .framedrawerclose');
+    await phone.tap('#framefold-foot');
+    await phone.tap('#showdevices');
+
+    const clear = await phone.evaluate(() =>
+        document.getElementById('frame-devices')
+                .getBoundingClientRect().bottom <=
+        document.getElementById('keyboard')
+                .getBoundingClientRect().top);
+
+    check(fromMenu && await drawer() && clear,
+          'Devices opens over the stage, from the menu and from the keys, ' +
+          'leaving the keys in reach');
+    await phone.tap('#showdevices');
+
+    /* The views past the row's end, scrolled to the one chosen. */
+    await phone.setViewportSize({ width: 320, height: 700 });
+    await phone.selectOption('#menu #piece', 'scratch.gen', { force: true });
+    await phone.evaluate(() => window.solo.settled());
+    await view(phone, 'seqview');
+
+    const row = await phone.$eval('.frameviews', (f) =>
+    {
+        const r = f.getBoundingClientRect();
+        const on = f.querySelector(':checked').parentElement
+                    .getBoundingClientRect();
+
+        return { scrolls: f.scrollWidth > f.clientWidth,
+                 seen: on.left >= r.left - 1 && on.right <= r.right + 1 };
+    });
+
+    check(row.scrolls && row.seen,
+          'the views scroll sideways, the chosen one kept in sight: ' +
+          JSON.stringify(row));
+
+    await phone.setViewportSize(PHONE);
     await pickMode(phone, 'patch');
     await phone.tap('#menubutton');
     check(await phone.isHidden('#menufiles'),
           'and a patch, which has no file, has no File in its menu');
 
-    await touch.close();
+    await context.close();
 
     for (const e of errors)
         check(false, `page error: ${e}`);
@@ -1170,6 +1856,6 @@ site.closeAllConnections();
 site.close();
 
 process.stdout.write(`\n${failures === 0
-    ? 'the tiler moves the page and changes nothing\n'
+    ? 'the page moves and changes nothing\n'
     : `${failures} failed\n`}`);
 process.exitCode = failures;

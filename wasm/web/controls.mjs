@@ -24,10 +24,21 @@ export async function pickMode (page, mode)
     await page.locator('#modes, #modemenu').filter({ visible: true })
         .waitFor();
 
-    if (await page.isVisible('#modes'))
-        await page.check(`#modes input[value="${mode}"]`);
+    const tabs = await page.isVisible('#modes');
+    const menu = !tabs && await page.isVisible('#modefold') ? '#modefold'
+        : '#mode';
+    const framed = menu === '#modefold' ||
+        (tabs && !await page.isVisible('#modes input[value="grow"]'));
+    /* The frame has Grow among a patch's views. */
+    const pick = framed && mode === 'grow' ? 'patch' : mode;
+
+    if (tabs)
+        await page.check(`#modes input[value="${pick}"]`);
     else
-        await page.selectOption('#mode', mode);
+        await page.selectOption(menu, pick);
+
+    if (pick !== mode)
+        await page.click('.frameviews label:has([value="growview"])');
 }
 
 /* Play and Stop are one button, so each is pressed only where the button

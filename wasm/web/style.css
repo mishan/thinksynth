@@ -112,9 +112,9 @@
     }
 }
 
-/* What the tiler is drawn in. panes.css reads these names and no others,
-   with a fallback on each, so it stands alone; this is the page saying
-   which of its own colors each one is. Outside the palette blocks on
+/* What the room page's tiler is drawn in. panes.css reads these names and
+   no others, with a fallback on each, so it stands alone; this is the page
+   saying which of its own colors each one is. Outside the palette blocks on
    purpose -- it maps names to names, and the names on the right are what
    change with the scheme. The held color is the exception: it is
    AccentColor, as the sliders are, so an installed page takes the
@@ -202,8 +202,8 @@ body
 
 h1 { font-size: 1.6em; margin: 0 0 0.4em; }
 
-/* A landmark for a screen reader to jump to, and no box: tiled, the layout
-   is a flex child of <body> and has to stay one. */
+/* A landmark for a screen reader to jump to, and no box: the frame or the
+   tiler is a flex child of <body> and has to stay one. */
 main { display: contents; }
 
 pre, source-box .cm-editor
@@ -417,19 +417,18 @@ pre
 }
 
 :is(#menupanes, #closedpanes) .panedrawer[hidden] { display: none; }
-:is(#menupanes, #closedpanes) .panedrawerlabel { display: none; }
 
 :is(#menupanes, #closedpanes) .paneclosed
 {
     text-align: left;
     padding: 0.5em 0.7em;
-    font-size: 1em;
+    font: inherit;
     color: var(--fg);
-    border-style: solid;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    cursor: pointer;
 }
-
-.menunone { display: none; margin: 0; }
-:is(#menupanes, #closedpanes):not(:has(.panedrawer:not([hidden]))) .menunone { display: block; }
 
 #menureset, #panesreset { align-self: flex-start; }
 
@@ -476,9 +475,10 @@ kbd
  *
  * One look for the buttons, menus and boxes the page makes, drawn from the
  * palette, where the browser's own were a different shape in each engine
- * and beside the tiler's drawn ones. Under :where(), so any rule naming a
+ * and beside the drawn ones. Under :where(), so any rule naming a
  * control by id or class still wins without having to outrank this; and
- * not the tiler's, which draws its tabs and chips itself.
+ * not the `pane' ones, the closed list's and the room page's tabs, which
+ * are drawn their own way.
  */
 :where(button:not([class^="pane"], .panereset > button), select,
        input:is([type="number"], [type="text"], :not([type])))
@@ -559,6 +559,9 @@ kbd
     cursor: pointer;
 }
 
+/* The frame has Grow among a patch's views. */
+#modes.framed label:has([value="grow"]) { display: none; }
+
 #modes label:has(:checked)
 {
     background: var(--bg);
@@ -575,7 +578,23 @@ kbd
 /* Room for either word, so the bar stays put as it changes. */
 #transport #play { min-width: 4em; }
 
-#position { font-variant-numeric: tabular-nums; min-width: 3em; }
+#position
+{
+    display: flex;
+    min-width: 3em;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+}
+
+/* The names are cut short where there is no room, and never the bar. */
+#position > :not(.bar)
+{
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#position > .bar { flex: none; }
 
 /* Taller than the rest of the header, and no reason for its row to be: the
    mode tabs would move as this one comes and goes from it. */
@@ -859,8 +878,8 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
    over it: a row saved per track, and a drum's one-row strip is no longer
    shorter than the menu above it. Not on a phone, where the width is the
    cells' -- sixteen of them across a finger's worth each. The tracks'
-   own width and not the window's, since tiled the pane can be narrow on
-   a wide screen. */
+   own width and not the window's, since the box around them can be narrow
+   on a wide screen. */
 #tracks { container-type: inline-size; }
 
 @container (min-width: 40em)
@@ -1640,6 +1659,10 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
 .growlist { padding-left: 1.6rem; margin: 0.3rem 0; }
 .growlist button { width: 100%; text-align: left; font-size: 0.85rem; }
 .growlist .chosen button { font-weight: bold; }
+/* Over the graph, Grow takes what its list needs and leaves it the rest. */
+.frame .framebody > #pane-growview { flex: 0 1 auto; max-height: 40%; }
+/* No knobs, no empty box for them. */
+.frame #pane-knobs:has(#knobs:empty) { display: none; }
 #composerparams .growthplot { display: block; margin: 0.3rem 0; }
 
 /* What a parameter is when it is not a number to type in: an output the
@@ -1730,12 +1753,11 @@ button.linkish {
 /*
  * ---- what this page puts in a pane ----
  *
- * Everything below applies only with the tiler on, and every rule in it
- * names something of this page's: which of these boxes takes the room a
- * pane has, and which keeps the height it asks for. panes.css cannot
- * answer that -- a layout knows it has a box to fill and not what is in
- * it -- so the answer is here, beside the rules that lay the same boxes
- * out as a document.
+ * Everything below applies only while the frame or the room page's tiler
+ * has the page, and every rule in it names something of this page's: which
+ * of these boxes takes the room a pane has, and which keeps the height it
+ * asks for, here beside the rules that lay the same boxes out as a
+ * document.
  */
 
 body.tiled h1 { font-size: 1.2em; margin: 0 0 0.2em; }
@@ -1840,11 +1862,10 @@ body.tiled .panelrows
     body.tiled .panelrow > * { grid-column: 1; }
 }
 
-/* ---- a phone, tiled ----
+/* ---- a small screen ----
  *
- * On a phone the page is tiled as an app is (main.js, PHONE_LAYOUTS): a
- * tabbed area per mode and the keys under it. What the tiler draws for a
- * desktop needs three things changed to fit a thumb.
+ * The header on a phone, in the document and over the folded frame, and the
+ * room page's tiler made to fit a thumb.
  */
 @media (max-width: 40em), (max-height: 30em)
 {
@@ -1870,8 +1891,8 @@ body.tiled .panelrows
        only push it past the screen's edge. */
     .paneleaf { min-width: 0 !important; }
 
-    /* What to play beside the mode, over the strip, and what the piece
-       says left to Browse. */
+    /* What to play beside the mode, and what the piece says left to
+       Browse. */
     #chrome > :is(#menubutton, #retry, #modemenu) { order: -2; }
     #chrome > :is(#patchmode, #piecemode) { order: -1; }
     #chrome #about { display: none; }
@@ -1900,13 +1921,7 @@ body.tiled .panelrows
         #transport:not(.more) { flex-basis: calc(100% - 7.5rem); }
     }
 
-    #position
-    {
-        flex: 1 1 3em;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
+    #position { flex: 1 1 3em; }
 
     #transport:not(.more) #tempolabel,
     #transport:not(.more) #speedlabel,
@@ -1970,10 +1985,10 @@ body.tiled .panelrows
         border-radius: 2px;
     }
 
-    /* The tabs and the drawer are rows of names, not controls a thumb
-       hunts for: 34px rather than the 44px the page's buttons get, which
-       over a strip per pane and the drawer is most of a pane's worth of
-       height given back. */
+    /* The room page's tabs and drawer are rows of names, not controls a
+       thumb hunts for: 34px rather than the 44px the page's buttons get,
+       which over a strip per pane and the drawer is most of a pane's worth
+       of height given back. */
     .panesroot .panetab
     {
         min-height: 34px;
@@ -1987,6 +2002,120 @@ body.tiled .panelrows
     {
         min-height: 30px;
     }
+}
+
+/* ---- the folded frame ----
+ *
+ * One row of header, with the rest of it in the menu (main.js,
+ * shapeChrome), and every control there for a thumb.
+ */
+body.folded #chrome
+{
+    flex: none;
+    flex-wrap: wrap;
+    gap: 0.4em;
+    margin: 0 0 4px;
+}
+
+body.folded #chrome :is(h1, #about, #more) { display: none; }
+body.folded #chrome > :is(#menubutton, #retry, #modemenu) { order: -2; }
+body.folded #chrome :is(button, select) { min-height: 44px; }
+body.folded #chrome button { min-width: 44px; }
+body.folded #chrome label > .say,
+body.folded #chrome .word
+{
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+body.folded #undo::before { content: "\21B6" / ""; }
+body.folded #chrome #transport
+{
+    flex: 1 1 6.5rem;
+    flex-wrap: nowrap;
+    gap: 0.4em;
+    min-width: 0;
+}
+body.folded #position { flex: 1 1 3em; }
+body.folded #document { margin-left: auto; flex-wrap: nowrap; }
+body.folded #chrome #status
+{
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+body.folded #chrome #status[data-alert]
+{
+    flex-basis: 100%;
+    white-space: normal;
+}
+
+/* Kept for a screen reader, on a phone, when it has nothing that must be
+   seen: there the line is a row of the little height there is. */
+@media (pointer: coarse)
+{
+    body.folded #chrome #status:not([data-alert])
+    {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+body.folded #menu { overflow: auto; }
+body.folded #menu :is(button, select, input[type="number"]),
+body.folded #menu .framechecks label,
+body.folded #menu input[type="range"] { min-height: 44px; }
+body.folded #menu .framechecks label
+{
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+}
+#menuplay, #menutransport { display: flex; flex-direction: column;
+                            gap: 0.4em; flex: none; }
+#menuplay .group { flex-wrap: wrap; }
+#menuplay label { display: flex; align-items: center; gap: 0.4em; }
+#menu :is(#rewind, #redo)::before { margin-right: 0.4em; }
+
+body.folded .mix button { min-width: 44px; min-height: 44px; }
+
+/* The keys as large as the strip they are given, at the bottom of it, and
+   its whole width, as that is what a key's size comes from. */
+body.folded .frame #pane-keyboard > .panebody { padding: 0; }
+body.folded #keyboard { justify-content: flex-end; }
+body.folded #keyboard .row { margin: 0.1em 0; }
+body.folded #keyboard .hint:not([id$="status"], [id$="state"], [aria-live])
+{
+    display: none;
+}
+body.tiled.folded .panebody .keystrip + #keys
+{
+    min-height: 3rem;
+    margin: 0;
+}
+
+/* A sheet as wide as a tablet has not the room for two columns of a panel
+   that a pane of that width has, with a thumb's sliders in them. */
+@container (min-width: 32em) and (max-width: 56em)
+{
+    body.tiled.folded .frame #params .panelrows
+    {
+        grid-template-columns: max-content minmax(12rem, 1fr);
+    }
+}
+
+.framefolds > button[data-color]
+{
+    border-color: var(--c);
+    color: color-mix(in srgb, var(--c) 55%, var(--fg));
 }
 
 /* The band (bandview.js): a card per player, in its channel's color. */
@@ -2030,6 +2159,8 @@ body.tiled .panelrows
 .player .who { grid-area: who; display: flex; flex-wrap: wrap;
                align-items: baseline; gap: 0 0.5rem; }
 .player .who b { font-size: 1.05rem; }
+/* The corner is the button's that takes the player out. */
+.player .who { padding-right: 1.6rem; }
 .player .role, .player .sound, .player .idea { font-size: 0.8rem; }
 .player .role { color: var(--own-text); text-transform: uppercase;
                 letter-spacing: 0.05em; }

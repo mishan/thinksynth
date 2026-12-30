@@ -186,6 +186,8 @@ await suite(async () =>
         };
 
         await v.keyboard.press('Escape');
+        /* Which in a sequence also leaves the video, a guest there. */
+        await v.evaluate(() => window.solo.pane('present', 'videoview'));
 
         const dark = await light();
 
@@ -538,6 +540,7 @@ await suite(async () =>
                 await pickMode(v, 'piece');
                 await v.selectOption('#piece', 'belfry.gen');
                 await started(v);
+                await v.evaluate(() => window.solo.pane('present', 'piecesource'));
                 await v.click('#loadpiece');
                 await v.evaluate(() => window.solo.settled());
                 await v.evaluate(() => window.solo.pane('present', 'videoview'));
@@ -634,6 +637,7 @@ await suite(async () =>
         await pickMode(v, 'piece');
         await v.selectOption('#piece', 'belfry.gen');
         await started(v);
+        await v.evaluate(() => window.solo.pane('present', 'piecesource'));
         await v.click('#loadpiece');
         await v.evaluate(() => window.solo.settled());
         await v.evaluate(() => window.solo.pane('present', 'videoview'));

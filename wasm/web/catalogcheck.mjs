@@ -23,20 +23,19 @@
  *
  *   node wasm/web/catalogcheck.mjs
  *
- * A tiled layout is written down in two places on purpose: the markup says
- * what a pane is -- its element, its title, how narrow it may be made --
- * and the page's own script says which of them this page has and where
- * they go to begin with. Neither can be derived from the
- * other, so both are written by hand, and what nothing catches by itself
- * is the two drifting apart: a pane marked in the HTML
+ * What a pane is -- its element and its title, and for the room page's
+ * tiler how narrow it may be made -- is written in the markup, and which of
+ * them a page has and where they go is written in its script. Neither can
+ * be derived from the other, so both are written by hand, and what nothing
+ * catches by itself is the two drifting apart: a pane marked in the HTML
  * and listed by nobody shows up nowhere, and a name listed by a page and
  * marked in no element is a pane that quietly never appears.
  *
- * And the defaults, which are the other half of the same drift: a layout
- * naming a pane that is not in the catalog shows an empty box, and one
- * whose columns come to more than the window it is offered in overflows
- * the moment somebody opens the page. Both are arithmetic over what the
- * markup said, so both are done here.
+ * And the defaults, which are the other half of the same drift: a layout,
+ * or the frame's table, naming a pane that is not in the catalog shows an
+ * empty box, and one whose columns come to more than the window it is
+ * offered in overflows the moment somebody opens the page. Both are
+ * arithmetic over what was written, so both are done here.
  *
  * No browser and no build. It reads the two pages and the two scripts as
  * text, which is all it takes and is why this can be a gate on every
@@ -190,7 +189,7 @@ const pages = [
     { what: 'the solo page', html: 'index.html', script: 'main.js',
       list: 'PANES' },
     { what: 'the room page', html: 'jam.html', script: 'jam.js',
-      list: 'PANES' },
+      list: 'PANES', tiled: true },
 ];
 
 for (const page of pages)
@@ -200,15 +199,17 @@ for (const page of pages)
 
     /* What a pane is, in full. A tab with no text on it and a divider
        with no floor to stop at are both things that look like they work
-       until somebody drags one. */
+       until somebody drags one; only the room page has dividers that
+       ask. */
     for (const p of page.panes.values())
     {
         check(p.id !== null && p.id !== '',
               `${page.what}: every data-pane has an id`);
         check(p.title !== null && p.title !== '',
               `${page.what}: ${p.id} has a title`);
-        check(p.min !== null && Number(p.min) > 0,
-              `${page.what}: ${p.id} has a minimum width (${p.min})`);
+        if (page.tiled)
+            check(p.min !== null && Number(p.min) > 0,
+                  `${page.what}: ${p.id} has a minimum width (${p.min})`);
     }
 
     /* And the two lists, each way round. */
@@ -245,28 +246,31 @@ for (const page of pages)
     }
 }
 
-/* ---- and what the two share ---- */
+/* ---- the solo page's frame ---- */
 
-/* The same pane on both pages is the same pane: the markup is written
- * twice because there are two documents, and a minimum that drifted would
- * mean the graph could be squeezed to 300 pixels in a room and not on
- * your own. The titles are each page's own -- the composer view is the
- * piece on one and the composers on the other, and those are both right.
- */
-const [solo, jam] = pages;
-
-for (const [id, p] of solo.panes)
 {
-    const q = jam.panes.get(id);
+    const source = read('main.js');
+    const areas = literal(source, 'AREAS') ?? [];
+    const views = Object.values(literal(source, 'VIEWS') ?? {});
+    const ids = [...[...areas, ...literal(source, 'STRIPS') ?? []]
+                     .flatMap((a) => a.holds),
+                 ...views.flatMap((v) => v.views)
+                     .flatMap((v) => [v.id, ...v.with ?? []])];
+    const unknown = ids.filter((id) => !pages[0].catalog.includes(id));
+    const least = areas.filter((a) => a.side !== 'bottom')
+        .reduce((n, a) => n + a.min, 0);
 
-    if (q === undefined)
-        continue;
+    check(ids.length > 0 && unknown.length === 0,
+          `the frame's areas, strips and views name only panes this page has: ${
+              unknown.join(' ')}`);
 
-    check(p.min === q.min,
-          `both pages ask ${id} for at least ${p.min} pixels`);
+    /* 320 is what frame.js keeps for the stage. */
+    check(least > 0 && least + 320 < 58 * 16,
+          `its columns at their narrowest, ${least}, leave the stage room ` +
+          'in the narrowest window it turns on at');
 }
 
 process.stdout.write(`\n${failures === 0
-    ? 'the two pages\' panes are declared and listed the same way\n'
+    ? 'the two pages\' panes are declared and listed\n'
     : `${failures} failed\n`}`);
 process.exitCode = failures;

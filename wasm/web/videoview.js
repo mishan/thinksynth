@@ -22,7 +22,7 @@
  * each finished frame when the sound it goes with is heard: the audio
  * clock (clock.js) says which frame that is at the screen's next refresh.
  *
- * It runs only while its pane is in front of somebody (panes.js's onShow,
+ * It runs only while its pane is in front of somebody (onShow,
  * which a hidden tab is not): a hidden tab gets no animation frames to
  * paint with, and a picture nobody sees is a core spent for nothing. Shown
  * again, it starts from now, with the notes already down.
