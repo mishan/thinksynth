@@ -6876,7 +6876,6 @@ async function init ()
         $('more').setAttribute('aria-expanded', String(open));
     });
 
-    /* And the layout, over what is in the document now. */
     dropTiledLayouts();
 
     /* A phone or not is decided at load, for what only a phone does. */

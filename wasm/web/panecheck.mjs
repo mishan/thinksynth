@@ -1359,8 +1359,7 @@ try
 
     /* ---- folded, at every size ---- */
 
-    /* The white keys' width on the page this replaces, at each size: a
-       piano here is never harder to hit than it was. */
+    /* The narrowest a white key may be at each size, for a finger to hit. */
     const SIZES = [
         { viewport: { width: 360, height: 640 }, touch: true, key: 39.5 },
         { viewport: PHONE, touch: true, key: 23 },

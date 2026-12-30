@@ -1848,8 +1848,8 @@ body.tiled .panelrows
 
 /* ---- a small screen ----
  *
- * The header of the document on a phone, and the room page's tiler made to
- * fit a thumb where a window is too short for it as it comes.
+ * The header on a phone, in the document and over the folded frame, and the
+ * room page's tiler made to fit a thumb.
  */
 @media (max-width: 40em), (max-height: 30em)
 {
@@ -1975,10 +1975,10 @@ body.tiled .panelrows
         border-radius: 2px;
     }
 
-    /* The room page's tabs and drawer are rows of names, not controls a thumb
-       hunts for: 34px rather than the 44px the page's buttons get, which
-       over a strip per pane and the drawer is most of a pane's worth of
-       height given back. */
+    /* The room page's tabs and drawer are rows of names, not controls a
+       thumb hunts for: 34px rather than the 44px the page's buttons get,
+       which over a strip per pane and the drawer is most of a pane's worth
+       of height given back. */
     .panesroot .panetab
     {
         min-height: 34px;
@@ -2081,8 +2081,8 @@ body.folded #menu .framechecks label
 
 body.folded .mix button { min-width: 44px; min-height: 44px; }
 
-/* The keys as large as the strip they are given, at the bottom of it. */
-/* Their whole width, as that is what a key's size comes from. */
+/* The keys as large as the strip they are given, at the bottom of it, and
+   its whole width, as that is what a key's size comes from. */
 body.folded .frame #pane-keyboard > .panebody { padding: 0; }
 body.folded #keyboard { justify-content: flex-end; }
 body.folded #keyboard .row { margin: 0.1em 0; }
