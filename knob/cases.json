@@ -141,6 +141,7 @@
     ["time","2 s",2000],
     ["time","2s",2000],
     ["time","250 ms",250],
+    ["time","5 constructor",null],
     ["tone","2 s",null],
     ["percent","1.5k",100],
     ["percent","12.346",12.35],

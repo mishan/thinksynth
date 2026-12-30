@@ -230,7 +230,7 @@ export function wheelStep (held, delta)
 }
 
 /* What one of another unit is in the control's. */
-const OTHER_UNITS = { ms: { s: 1000 }, s: { ms: 0.001 }, khz: { hz: 0.001 } };
+const OTHER_UNITS = { 'ms s': 1000, 's ms': 0.001, 'khz hz': 0.001 };
 
 /* The number a person typed, or null. A comma is a decimal point, as some
    phones' number pads have no other, except in 1,500, which could be either. */
@@ -249,9 +249,9 @@ export function parse (d, text)
         times = 1;
     else if (said === 'k' || said === `k${unit}`)
         times = 1000;
+    else if (Object.hasOwn(OTHER_UNITS, `${unit} ${said}`))
+        times = OTHER_UNITS[`${unit} ${said}`];
     else
-        times = OTHER_UNITS[unit]?.[said];
-    if (times === undefined)
         return null;
 
     return toDecimals(d, Number(m[1].replace(',', '.')) * times);

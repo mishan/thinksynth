@@ -785,6 +785,37 @@ async function checks (browser, engine)
         }
     });
 
+    await check('a knob its change handler removes as the next act begins can be set again', async (page) =>
+    {
+        for (const how of ['press', 'type'])
+        {
+            await page.reload();
+            await page.waitForSelector('#level input');
+            await page.$eval('#level', (k) =>
+            {
+                window.knob = k;
+                k.addEventListener('change', () => k.remove(), { once: true });
+            });
+
+            const at = await page.locator('#level .knob-face').boundingBox();
+
+            await slider(page, 'level').focus();
+            await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+            await page.mouse.wheel(0, -100);
+            await page.waitForFunction(() => window.knob.value !== 50);
+            if (how === 'press')
+                await page.mouse.down();
+            else
+                await page.keyboard.press('Enter');
+            assert.deepEqual(await page.evaluate(() =>
+            {
+                window.knob.value = 12;
+                return [window.knob.isConnected, window.knob.value];
+            }), [false, 12], how);
+            await page.mouse.up();
+        }
+    });
+
     await check('an input handler may move the knob under a finger, leaving no bubble', async (page, context) =>
     {
         await page.$eval('#level', (k) => k.addEventListener('input',

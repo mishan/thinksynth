@@ -302,11 +302,12 @@ class TurnKnob extends HTMLElement
     }
 
     /* An act still open ends, and is heard, before the next one begins, so
-       that whoever hears it can still set the value. */
+       that whoever hears it can still set the value, or remove the knob. */
     #begin (kind)
     {
         this.#do(rules.end(this.#state, this.#description()));
-        this.#do(rules.begin(this.#state, this.#description(), kind));
+        if (this.isConnected)
+            this.#do(rules.begin(this.#state, this.#description(), kind));
     }
 
     /* A whole act that makes one value. */
