@@ -60,13 +60,13 @@ taken while a person drags or types.
 | | |
 |---|---|
 | Mouse, pen | drag up or right to raise; 250 px is the range; the first 2 px do nothing |
-| Finger | drag sideways, after 6 px; up and down scrolls. Sliding away slows it: full speed to 40 px, a tenth from 160 px |
+| Finger | drag sideways, after 6 px; more up or down than sideways scrolls. Sliding away slows it: full speed to 40 px, a tenth from 160 px |
 | Fine | Shift, Ctrl or Cmd: a tenth |
 | Wheel | only a focused knob; a notch is one arrow step |
 | Arrows | 1/100 of the travel, Shift 1/1000, Page Up and Down 1/10; a stepped one goes a step, or a tenth of the range |
 | Home, End | the ends |
 | Delete, Backspace, double-click, double-tap | the default |
-| Enter, or the number | type: `1.5k`, and `2 s` where the unit is ms. Enter or leaving keeps, Escape does not |
+| Enter, or the number | type: `1.5k`, `1,5`, and `2 s` where the unit is ms. Enter or leaving keeps, Escape does not |
 | Escape during a drag | the value from before it |
 
 `rules.js` has these as pure functions and `draw.js` the drawing as a list of

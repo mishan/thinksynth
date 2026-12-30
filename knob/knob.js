@@ -221,8 +221,14 @@ class TurnKnob extends HTMLElement
         for (const type of ['pointercancel', 'lostpointercapture'])
             face.addEventListener(type, (e) =>
             {
-                if (e.pointerId === this.#drag?.id)
-                    this.#endDrag();
+                const drag = this.#drag;
+
+                if (e.pointerId !== drag?.id)
+                    return;
+                /* The browser took the finger, to scroll with. */
+                if (type === 'pointercancel' && drag.state.touch)
+                    this.#person(drag.before);
+                this.#endDrag();
             });
         face.addEventListener('dblclick', () =>
         {

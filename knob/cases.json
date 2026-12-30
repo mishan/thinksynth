@@ -102,7 +102,9 @@
     {"name":"past an end it turns back at once","control":"percent","start":0,"moves":[{"x":252,"y":0,"value":100},{"x":400,"y":0,"value":100},{"x":375,"y":0,"value":90}]},
     {"name":"a finger turns sideways only, after 6 px","control":"percent","start":50,"touch":true,"moves":[{"x":6,"y":0,"value":null},{"x":0,"y":-100,"value":null},{"x":31,"y":0,"value":60}]},
     {"name":"a finger slows as it slides away, and speeds up again","control":"percent","start":50,"touch":true,"moves":[{"x":31,"y":0,"value":60},{"x":31,"y":-40,"value":60},{"x":56,"y":-40,"value":70},{"x":56,"y":-100,"value":70},{"x":156,"y":-100,"value":92},{"x":256,"y":-200,"value":96},{"x":156,"y":0,"value":56}]},
-    {"name":"a finger below slows the same way","control":"percent","start":50,"touch":true,"moves":[{"x":31,"y":100,"value":55.5}]}
+    {"name":"a finger below slows the same way","control":"percent","start":50,"touch":true,"moves":[{"x":31,"y":0,"value":60},{"x":56,"y":100,"value":65.5}]},
+    {"name":"a finger going more up than sideways turns nothing","control":"percent","start":50,"touch":true,"moves":[{"x":20,"y":-31,"value":null},{"x":90,"y":-140,"value":null}]},
+    {"name":"a finger that turns sideways later starts from there, with no jump","control":"percent","start":50,"touch":true,"moves":[{"x":20,"y":-30,"value":null},{"x":35,"y":-30,"value":52}]}
   ],
   "wheel": [
     [0,100,0,1],
@@ -130,7 +132,10 @@
     ["percent","abc",null],
     ["percent","12abc",null],
     ["percent","1e3",null],
-    ["percent","1,5",null],
+    ["percent","1,5",1.5],
+    ["percent","0,125",0.13],
+    ["tone","1,500",null],
+    ["percent","1,2,3",null],
     ["percent","Infinity",null]
   ],
   "text": [

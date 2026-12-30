@@ -580,6 +580,35 @@ async function checks ()
         assert.deepEqual(await log(page), []);
     }, { touch: true });
 
+    await check('a slanted swipe on a knob scrolls the panel and turns nothing', async (page, context) =>
+    {
+        const { f, c } = await fingerOn(page, context, 'level');
+
+        await f.to(c.x + 90, c.y - 140);
+        await f.up();
+        await wait(page, 300);
+        assert.ok(await scrolled(page) > 50, 'the panel did not scroll');
+        assert.equal(await value(page, 'level'), 50);
+        assert.deepEqual(await log(page), []);
+    }, { touch: true });
+
+    await check('a finger the browser takes back leaves the value it found', async (page, context) =>
+    {
+        await page.$eval('#level', (k) => k.addEventListener('pointerdown',
+            (e) => window.id = e.pointerId, true));
+
+        const { f, c } = await fingerOn(page, context, 'level');
+
+        await f.to(c.x + 31, c.y);
+        assert.equal(await value(page, 'level'), 60);
+        await log(page);
+        await page.$eval('#level .knob-face', (k) => k.dispatchEvent(
+            new PointerEvent('pointercancel', { pointerId: window.id })));
+        assert.equal(await value(page, 'level'), 50);
+        assert.deepEqual(await kinds(page), ['input']);
+        await f.up();
+    }, { touch: true });
+
     await check('a finger that slides away turns slower, and the panel stays put', async (page, context) =>
     {
         await page.$eval('#panel', (p) => p.scrollTop = 40);

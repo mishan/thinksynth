@@ -164,10 +164,13 @@ export function dragMove (d, drag, { x, y, fine = false })
     const moved = drag.touch ? dx : dx - dy;
     const slop = drag.touch ? TOUCH_SLOP_PX : MOUSE_SLOP_PX;
 
-    if (!drag.moving && Math.abs(moved) <= slop)
+    /* A finger going more up or down than sideways is scrolling. */
+    const start = drag.touch ? Math.max(slop, Math.abs(dy)) : slop;
+
+    if (!drag.moving && Math.abs(moved) <= start)
         return { drag };
 
-    const from = drag.moving ? drag.moved : Math.sign(moved) * slop;
+    const from = drag.moving ? drag.moved : Math.sign(moved) * start;
     let speed = 1;
 
     if (drag.touch)
@@ -197,12 +200,13 @@ export function wheelStep (held, delta)
         ? { held: sum, dir: 0 } : { held: 0, dir: Math.sign(sum) };
 }
 
-/* The number a person typed, or null. */
+/* The number a person typed, or null. A comma is a decimal point, as some
+   phones' number pads have no other, except in 1,500, which could be either. */
 export function parse (d, text)
 {
-    const m = /^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(.*?)\s*$/.exec(text);
+    const m = /^\s*([-+]?(?:\d+(?:[.,]\d*)?|[.,]\d+))\s*(.*?)\s*$/.exec(text);
 
-    if (m === null)
+    if (m === null || /^[-+]?[1-9]\d{0,2},\d{3}$/.test(m[1]))
         return null;
 
     const said = m[2].toLowerCase();
@@ -218,7 +222,7 @@ export function parse (d, text)
     else
         return null;
 
-    return toDecimals(d, Number(m[1]) * times);
+    return toDecimals(d, Number(m[1].replace(',', '.')) * times);
 }
 
 export const number = (d, v) => String(Number(v.toFixed(d.decimals)));
