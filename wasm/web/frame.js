@@ -367,9 +367,8 @@ export function createFrame ({ root, catalog, areas, strips = [],
         d.opener?.setAttribute('aria-expanded', 'false');
     }
 
-    /* Folded, a mode goes without nothing: the sheet costs it no room. */
-    const areaOf = (id) => areas.find((a) => a.holds.includes(id) &&
-        (folded || !modes[where]?.without?.includes(a.id)));
+    const areaOf = (id) => areas.find(
+        (a) => a.holds.includes(id) && !modes[where]?.without?.includes(a.id));
     const empty = (a) => a.holds.every(
         (id) => !playable(id) || areaOf(id) !== a);
     const stripOf = (id) => strips.find((t) => t.holds.includes(id));

@@ -1369,6 +1369,11 @@ try
         { viewport: { width: 900, height: 700 }, touch: false, key: 30 },
     ];
 
+    const BUTTONS = {
+        seq: 'side foot', band: 'rail side foot', piece: 'rail side foot',
+        patch: 'side foot', grow: 'side foot',
+    };
+
     for (const { viewport, touch, key } of SIZES)
     {
         const context = await browser.newContext(
@@ -1484,6 +1489,11 @@ try
             const areas = await on.$$eval('.framefold',
                 (all) => all.filter((b) => !b.hidden)
                     .map((b) => b.id.replace('framefold-', '')));
+
+            /* A sheet the mode has no use for is one that opens on next
+               to nothing. */
+            if (areas.join(' ') !== BUTTONS[mode])
+                wrong.push(`${mode} has buttons for ${areas.join(' ')}`);
             const sheets = [null, ...areas.filter((a) => a !== 'foot')];
             const rolls = await on.evaluate(
                 () => window.solo.pane('offers').strips.length) > 0
@@ -1565,11 +1575,25 @@ try
             (b) => `${b.textContent}:${b.getAttribute('aria-expanded')}`));
     const first = await buttons();
 
-    check(await phone.isVisible('#seqview') && first.length === 3 &&
+    check(await phone.isVisible('#seqview') && first.length === 2 &&
           first.every((b) => b.endsWith(':false')) &&
-          first[0].startsWith('Channels') && first[2].startsWith('Keys'),
-          'a phone opens a sequence on its tracks, over three shut ' +
-          `buttons: ${first.join(' ')}`);
+          first[1].startsWith('Keys'),
+          'a phone opens a sequence on its tracks, over the shut buttons ' +
+          `of its instrument and keys: ${first.join(' ')}`);
+
+    await phone.tap('#menubutton');
+
+    const offered = await phone.isVisible('#menu #panereopen-channelbox');
+
+    if (offered)
+        await phone.tap('#panereopen-channelbox');
+
+    check(offered && await phone.isVisible('#channelbox') &&
+          await phone.textContent('.frameback') === 'Back to Sequence',
+          'the channels of a sequence are a guest in its menu, as wide');
+
+    if (offered)
+        await phone.tap('.frameback');
 
     /* The instrument's button, named and colored as what it opens. */
     const named = () => phone.$eval('#framefold-side',

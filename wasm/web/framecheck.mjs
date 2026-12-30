@@ -546,6 +546,13 @@ try
           'and the drawer opens from there, over the stage');
     await page.click('#frame-dr .framedrawerclose');
 
+    await page.evaluate(() => window.frame.mode('two'));
+    check(await folds() === 'Right:false Bottom:false' &&
+          await page.$('#foldmenu #panereopen-l') !== null,
+          `a mode that goes without an area does folded too, with what it ` +
+          `held listed: ${await folds()}`);
+    await page.evaluate(() => window.frame.mode('one'));
+
     await page.setViewportSize(SHORT);
     await page.click('#framefold-lft');
     await page.click('#framefold-bot');
