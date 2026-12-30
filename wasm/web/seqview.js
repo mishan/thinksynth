@@ -1036,8 +1036,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
                 told.textContent = moved;
         },
 
-        /* A pane nobody is looking at asks for no frames, which is the
-           whole reason a tiler pays for itself rather than costing. */
+        /* A pane nobody is looking at asks for no frames. */
         show (on)
         {
             visible = on;
@@ -1064,8 +1063,8 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             });
         },
 
-        /* Whether it is asking for frames, which is what the tiler's
-           claim that a hidden pane costs nothing is gated on. */
+        /* Whether it is asking for frames, which is what the claim that a
+           hidden pane costs nothing is gated on. */
         visible: () => visible,
 
         /* What the pane ended up showing -- for the harnesses, and for

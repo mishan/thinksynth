@@ -40,7 +40,7 @@ const build = path.resolve(process.argv[2] ??
                            path.join(here, '..', '..', 'build-web'));
 const WIDE = { width: 1200, height: 700 };
 const NARROW = { width: 700, height: 700 };
-const SHORT = { width: 700, height: 460 };
+const SHORT = { width: 700, height: 475 };
 
 /* `a', `b' and `c' are views of one mode, `c' only while the page has it;
    another has `a' alone, with `b' under it. `l' and `r' sit beside the
@@ -51,8 +51,6 @@ const FIXTURE = `<!doctype html>
 <style>
 :root { --line: #999; --ctl-edge: #999; --bg: #fff; --accent: #00f; }
 [hidden] { display: none !important; }
-[data-pane-off] { display: none !important; }
-body.tiled { margin: 0; height: 100vh; display: flex; flex-direction: column; }
 </style>
 <link rel="stylesheet" href="frame.css">
 <button id="opener">Drawer</button>

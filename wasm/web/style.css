@@ -112,9 +112,9 @@
     }
 }
 
-/* What the tiler is drawn in. panes.css reads these names and no others,
-   with a fallback on each, so it stands alone; this is the page saying
-   which of its own colors each one is. Outside the palette blocks on
+/* What the room page's tiler is drawn in. panes.css reads these names and
+   no others, with a fallback on each, so it stands alone; this is the page
+   saying which of its own colors each one is. Outside the palette blocks on
    purpose -- it maps names to names, and the names on the right are what
    change with the scheme. The held color is the exception: it is
    AccentColor, as the sliders are, so an installed page takes the
@@ -202,8 +202,8 @@ body
 
 h1 { font-size: 1.6em; margin: 0 0 0.4em; }
 
-/* A landmark for a screen reader to jump to, and no box: tiled, the layout
-   is a flex child of <body> and has to stay one. */
+/* A landmark for a screen reader to jump to, and no box: the frame or the
+   tiler is a flex child of <body> and has to stay one. */
 main { display: contents; }
 
 pre, source-box .cm-editor
@@ -417,19 +417,18 @@ pre
 }
 
 :is(#menupanes, #closedpanes) .panedrawer[hidden] { display: none; }
-:is(#menupanes, #closedpanes) .panedrawerlabel { display: none; }
 
 :is(#menupanes, #closedpanes) .paneclosed
 {
     text-align: left;
     padding: 0.5em 0.7em;
-    font-size: 1em;
+    font: inherit;
     color: var(--fg);
-    border-style: solid;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    cursor: pointer;
 }
-
-.menunone { display: none; margin: 0; }
-:is(#menupanes, #closedpanes):not(:has(.panedrawer:not([hidden]))) .menunone { display: block; }
 
 #menureset, #panesreset { align-self: flex-start; }
 
@@ -476,9 +475,10 @@ kbd
  *
  * One look for the buttons, menus and boxes the page makes, drawn from the
  * palette, where the browser's own were a different shape in each engine
- * and beside the tiler's drawn ones. Under :where(), so any rule naming a
+ * and beside the drawn ones. Under :where(), so any rule naming a
  * control by id or class still wins without having to outrank this; and
- * not the tiler's, which draws its tabs and chips itself.
+ * not the `pane' ones, the closed list's and the room page's tabs, which
+ * are drawn their own way.
  */
 :where(button:not([class^="pane"], .panereset > button), select,
        input:is([type="number"], [type="text"], :not([type])))
@@ -862,8 +862,8 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
    over it: a row saved per track, and a drum's one-row strip is no longer
    shorter than the menu above it. Not on a phone, where the width is the
    cells' -- sixteen of them across a finger's worth each. The tracks'
-   own width and not the window's, since tiled the pane can be narrow on
-   a wide screen. */
+   own width and not the window's, since the box around them can be narrow
+   on a wide screen. */
 #tracks { container-type: inline-size; }
 
 @container (min-width: 40em)
@@ -1737,12 +1737,11 @@ button.linkish {
 /*
  * ---- what this page puts in a pane ----
  *
- * Everything below applies only with the tiler on, and every rule in it
- * names something of this page's: which of these boxes takes the room a
- * pane has, and which keeps the height it asks for. panes.css cannot
- * answer that -- a layout knows it has a box to fill and not what is in
- * it -- so the answer is here, beside the rules that lay the same boxes
- * out as a document.
+ * Everything below applies only while the frame or the room page's tiler
+ * has the page, and every rule in it names something of this page's: which
+ * of these boxes takes the room a pane has, and which keeps the height it
+ * asks for, here beside the rules that lay the same boxes out as a
+ * document.
  */
 
 body.tiled h1 { font-size: 1.2em; margin: 0 0 0.2em; }
@@ -1847,11 +1846,10 @@ body.tiled .panelrows
     body.tiled .panelrow > * { grid-column: 1; }
 }
 
-/* ---- a phone, tiled ----
+/* ---- a small screen ----
  *
- * On a phone the page is tiled as an app is (main.js, PHONE_LAYOUTS): a
- * tabbed area per mode and the keys under it. What the tiler draws for a
- * desktop needs three things changed to fit a thumb.
+ * The header of the document on a phone, and the room page's tiler made to
+ * fit a thumb where a window is too short for it as it comes.
  */
 @media (max-width: 40em), (max-height: 30em)
 {
@@ -1877,8 +1875,8 @@ body.tiled .panelrows
        only push it past the screen's edge. */
     .paneleaf { min-width: 0 !important; }
 
-    /* What to play beside the mode, over the strip, and what the piece
-       says left to Browse. */
+    /* What to play beside the mode, and what the piece says left to
+       Browse. */
     #chrome > :is(#menubutton, #retry, #modemenu) { order: -2; }
     #chrome > :is(#patchmode, #piecemode) { order: -1; }
     #chrome #about { display: none; }
@@ -1977,7 +1975,7 @@ body.tiled .panelrows
         border-radius: 2px;
     }
 
-    /* The tabs and the drawer are rows of names, not controls a thumb
+    /* The room page's tabs and drawer are rows of names, not controls a thumb
        hunts for: 34px rather than the 44px the page's buttons get, which
        over a strip per pane and the drawer is most of a pane's worth of
        height given back. */
@@ -2001,8 +1999,6 @@ body.tiled .panelrows
  * One row of header, with the rest of it in the menu (main.js,
  * shapeChrome), and every control there for a thumb.
  */
-body.folded { padding: 0.25em 0.8em; }
-
 body.folded #chrome
 {
     flex: none;

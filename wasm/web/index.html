@@ -10,14 +10,13 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <meta name="theme-color" content="#241c3a">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="panes.css">
 <link rel="stylesheet" href="frame.css">
 </head>
 <body data-unstarted>
 <!-- The chrome: the title, what to play, the transport, and whatever the
      page has to say about it. One strip and not four lines of them,
-     because tiled the window's height is the layout's and every line
-     spent up here is a line the panes below do not get -- which is why
+     because framed the window's height is the frame's and every line
+     spent up here is a line what is below does not get -- which is why
      the status sits beside the controls rather than over them. It is what a
      Gtk::HeaderBar is on the desktop. -->
 <header class="row" id="chrome">
@@ -164,9 +163,7 @@
   <details id="panesmenu" hidden>
     <summary>View</summary>
     <div class="panesmenubox">
-      <div id="closedpanes">
-        <p class="hint menunone">Everything is on the page.</p>
-      </div>
+      <div id="closedpanes"></div>
       <button id="panesreset">Reset layout</button>
     </div>
   </details>
@@ -212,10 +209,9 @@
   <div id="menusite"></div>
 </dialog>
 
-<!-- Where the tiler puts the panes below, when there is a tiler. Empty
-     and invisible otherwise, and the page is the document it has always
-     been: panes.js adopts what is marked `data-pane' and puts every one
-     of them back where it was when the layout goes away. -->
+<!-- Where the frame (frame.js) puts what is marked `data-pane' below.
+     Empty and invisible with ?panes=0, and the page is then the document
+     as written. -->
 <div id="panes"></div>
 
 <!-- The piano roll: every chain's output on one timeline, the past left
@@ -226,7 +222,7 @@
      through what has been played, double-click to go back to live, and
      the wheel changes how much time is on screen. -->
 <div id="roll" class="canvasview rollview" data-pane-off
-     data-pane data-pane-title="Piano roll" data-pane-min="320">
+     data-pane data-pane-title="Piano roll">
   <canvas id="rollcanvas" tabindex="0" role="img"
           aria-label="Piano roll: the notes played, and those to come"></canvas>
 </div>
@@ -243,7 +239,7 @@
 <!-- The band: the piece as players, each steered by a pad, an octave,
      another take, keeping the take and a rest (bandview.js). -->
 <section id="bandview" data-pane-off
-         data-pane data-pane-title="The band" data-pane-min="320">
+         data-pane data-pane-title="The band">
   <div class="row bandbar">
     <button id="bandnew" title="A beat, a bass and keys to start from">New band</button>
     <button id="bandphrase" title="Play a phrase, and a band joins it">Start from a phrase</button>
@@ -277,7 +273,7 @@
 </section>
 
 <section id="seqview" data-pane-off
-         data-pane data-pane-title="Sequencer" data-pane-min="320">
+         data-pane data-pane-title="Sequencer">
   <div class="row">
     <span id="seqkey" class="group" hidden>Key
       <select id="seqroot" aria-label="Root"></select>
@@ -309,7 +305,7 @@
      in the piece here and on every peer, which is why what you painted
      appears a moment later. -->
 <details id="composerview" open data-pane-off
-         data-pane data-pane-min="360">
+         data-pane>
   <summary>The piece</summary>
   <div id="composerscroll" class="canvasview">
     <canvas id="composer" tabindex="0"></canvas>
@@ -334,7 +330,7 @@
 <!-- The piece's form: a column per section, a row per chain and knob,
      and in each cell what the section writes there (sessionview.js). -->
 <section id="sessionview" data-pane-off
-         data-pane data-pane-title="Session" data-pane-min="320">
+         data-pane data-pane-title="Session">
   <!-- The section the grid's keyboard is on, as written: changed here, it
        is changed in the piece's text. -->
   <div id="sessionform" class="row" role="group" aria-label="The section">
@@ -353,7 +349,7 @@
 </section>
 
 <div id="knobs" data-pane-off
-     data-pane data-pane-title="The piece's knobs" data-pane-min="240"></div>
+     data-pane data-pane-title="The piece's knobs"></div>
 
 <!-- What each channel this piece touches sounds like: its own
      instruments, the channels its sinks name and left to the reader, the
@@ -370,7 +366,7 @@
      this box rather than beside the keys because where the keys are
      aimed is a line in this list. -->
 <section id="channelbox" data-pane-off
-         data-pane data-pane-title="Channels" data-pane-min="260">
+         data-pane data-pane-title="Channels">
   <div class="row">
     <label>Keys into channel <select id="keychan"></select></label>
   </div>
@@ -388,7 +384,7 @@
      module's answer and not this page's (src/PanelModel.h). The desktop
      draws the same answer with gtkmm; panel.js draws it here. -->
 <details id="paramview" open
-         data-pane data-pane-title="Patch params" data-pane-min="280">
+         data-pane data-pane-title="Patch params">
   <summary>The instrument's parameters</summary>
   <div class="row">
     <label>Channel <select id="paramchan"></select></label>
@@ -430,7 +426,7 @@
      source's Load edits plays. Right-click a node's output to watch it
      with a meter or a scope. -->
 <details id="nodeview"
-         data-pane data-pane-title="Patch graph" data-pane-min="400">
+         data-pane data-pane-title="Patch graph">
   <summary>The instrument, as a graph</summary>
   <div class="row tools" hidden>
     <label>File <select id="nodefile"></select></label>
@@ -488,7 +484,7 @@
 <!-- The instrument, in both modes. Drawn to fit whatever width there is;
      main.js says how many octaves that comes to. -->
 <section id="keyboard"
-         data-pane data-pane-title="Keys" data-pane-min="280">
+         data-pane data-pane-title="Keys">
   <div class="row keystrip">
     <button id="down" class="octave" aria-label="An octave down">&#9664;</button>
     <span id="range"></span>
@@ -510,7 +506,7 @@
 
 <!-- What else plays the keys, and what the piece plays out to. -->
 <section id="devices"
-         data-pane data-pane-title="Devices" data-pane-min="280">
+         data-pane data-pane-title="Devices">
   <div class="row">
     <!-- A MIDI keyboard onto the same keys, on the same channel (midi.js).
          Offered once the synth has started. -->
@@ -651,7 +647,7 @@
      this is pressed, which is what the button is for and why it sits here
      rather than beside the menu it was mistaken for a part of. -->
 <details id="patchsource"
-         data-pane data-pane-min="320">
+         data-pane>
   <summary>Patch source (.dsp)</summary>
   <source-box id="dsp" syntax="dsp" label="Patch source"></source-box>
   <div class="row">
@@ -666,7 +662,7 @@
      to go back to and the keys always playing the one chosen (growui.js).
      What the list's chosen graph is, is the patch source's text. -->
 <section id="growview" data-pane-off
-         data-pane data-pane-title="Grow" data-pane-min="300">
+         data-pane data-pane-title="Grow">
   <div class="row">
     <button id="growstep" disabled
             title="One random edit to the graph playing">Grow</button>
@@ -699,7 +695,7 @@
 </section>
 
 <details id="piecesource" data-pane-off
-         data-pane data-pane-min="320">
+         data-pane>
   <summary>Piece source (.gen)</summary>
   <source-box id="gen" syntax="gen" label="Piece source"></source-box>
   <div class="row">
@@ -754,7 +750,7 @@
 
 <!-- The picture, drawn live beside the sound (videoview.js). -->
 <section id="videoview"
-         data-pane data-pane-title="Video" data-pane-min="240">
+         data-pane data-pane-title="Video">
   <div class="row">
     <label>Patch <select id="videopatch"></select></label>
     <label>Effect <select id="videofx"></select></label>
@@ -771,7 +767,7 @@
 <!-- What the camera sees, its zones over it (cameraview.js): offered
      while the camera is on. -->
 <section id="cameraview" data-pane-off
-         data-pane data-pane-title="Camera" data-pane-min="240">
+         data-pane data-pane-title="Camera">
   <canvas id="cameracanvas" role="img"
           aria-label="The camera's picture, mirrored, with its nine zones"></canvas>
   <p class="hint">Each zone lights as it moves, and strikes its note once
@@ -782,7 +778,7 @@
 
 <!-- Recorded instruments, downloaded when asked and kept (packs.js). -->
 <section id="packs" data-pane-off
-         data-pane data-pane-title="Sample packs" data-pane-min="280">
+         data-pane data-pane-title="Sample packs">
   <p class="hint">Recorded instruments, public domain (CC0). Each is
     downloaded once and kept in this browser, offline too.</p>
   <ul id="packlist"></ul>
@@ -791,7 +787,7 @@
 </section>
 
 <details id="detail"
-         data-pane data-pane-title="Debug" data-pane-min="240">
+         data-pane data-pane-title="Debug">
   <summary>What the browser reports</summary>
   <pre id="latency"></pre>
   <pre id="log"></pre>

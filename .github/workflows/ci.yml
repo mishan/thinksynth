@@ -1064,12 +1064,12 @@ jobs:
 
   # The pages' panes, which need nothing built.
   #
-  # The tiler is mullion's, from npm, and tested there; what is left here
-  # is how these two pages declare their panes, and that is text. It is
+  # The room page's tiler is mullion's, from npm, and tested there; what is
+  # here is how the two pages declare their panes, and that is text. It is
   # the first thing in the run to say whether a default layout still fits.
   # wasm-browsers keeps what only the real pages can say -- two wasm
-  # canvases whose frame loops the layout turns off, popovers beside a
-  # node graph, the room's own catalog.
+  # canvases whose frame loops are turned off out of sight, popovers beside
+  # a node graph, the room's own catalog.
   catalog:
     name: the panes each page declares
     timeout-minutes: 15
@@ -1263,13 +1263,10 @@ jobs:
         working-directory: wasm/web
         run: node livecheck.mjs ../../build-web/sdk
 
-      # And the page tiled: every pane adopted into a layout and every one
-      # of them put back where it was when the window narrows, which is
-      # the claim that lets the harness above go on running against the
-      # document it was written for. Then the frame loop, which is what a
-      # tiler is worth on a page with two wasm canvases in it: a pane
-      # nobody is looking at asks the mirror for nothing.
-      - name: The page, tiled
+      # And the pages laid out: every pane adopted into the solo page's
+      # frame or the room's tiler, moved without loading or losing anything,
+      # and nothing drawn for a pane nobody is looking at.
+      - name: The pages, laid out
         if: matrix.browser == 'chromium'
         working-directory: wasm/web
         run: node panecheck.mjs ../../build-web

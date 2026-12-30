@@ -2220,10 +2220,9 @@ export async function createNodeView ({ files, history = null,
      * question as whether its box is open -- composerview.js has the
      * same pair and says why.
      *
-     * With the page tiled the box is always open, because the pane's
-     * header is its disclosure, and what says whether anybody is looking
-     * at it is the layout: a background tab, a collapsed leaf, the mode
-     * that is not up. Read as a yes, that is a graph's worth of drawing
+     * Framed or tiled the box is always open, and what says whether
+     * anybody is looking at it is the frame or the tiler: another view, a
+     * background tab, the mode that is not up. Read as a yes, that is a graph's worth of drawing
      * per animation frame for nobody.
      */
     let wanted = true;

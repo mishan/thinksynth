@@ -147,13 +147,12 @@ const VELOCITY = 100;
 const CC_MODWHEEL = 1;
 const CC_EXPRESSION = 11;
 
-/* The panels this page tiles, in the order the document has them.
+/* The panels of this page, in the order the document has them.
  *
- * A list of ids and nothing else: what each one is called, how narrow it
- * may be made and which element it is are the markup's answers
- * (`data-pane' in index.html), so this does not describe the page twice.
- * The room page keeps a list of its own, and panecheck.mjs holds the two
- * against each other where they overlap.
+ * A list of ids and nothing else: what each one is called and which element
+ * it is are the markup's answers (`data-pane' in index.html), so this does
+ * not describe the page twice. The room page keeps a list of its own, and
+ * catalogcheck.mjs holds each against its markup.
  */
 const PANES = ['roll', 'bandview', 'seqview', 'composerview', 'sessionview',
                'knobs', 'channelbox', 'paramview', 'nodeview', 'keyboard',
@@ -752,9 +751,8 @@ function log (text)
  *
  * Two answers, because there are two layouts and each is quiet about the
  * other. In the document the box is a fold and opening it is the whole
- * of it. Laid out, the fold is open already and held that way, and what
- * is in front of the box instead is another view or tab -- or nothing at
- * all, because somebody closed the pane. A
+ * of it. Framed, the fold is open already and held that way, and what
+ * is in front of the box instead is another view. A
  * page that says see below and shows nothing is worse than one that
  * says nothing.
  *
@@ -827,8 +825,8 @@ function playsPiece ()
  *
  * It used to sit inside the piece section and go away with it. Out in
  * the strip it has to be told, and it is worth telling: an empty
- * paragraph across the top of a tiled layout is a line charged to every
- * pane under it for nothing. */
+ * paragraph across the top of the frame is a line charged to everything
+ * under it for nothing. */
 function showAbout ()
 {
     $('about').hidden = !composing() || $('about').textContent === '';
@@ -6225,10 +6223,8 @@ function keysFor (which)
     keysMode = which;
 }
 
-/* The panes a mode has, and its layout. A pane the mode does not have is
-   unavailable rather than hidden: it leaves the layout without being
-   forgotten by it, so coming back to a mode puts its panes where they
-   were. */
+/* The panes a mode has. One it does not have is unavailable rather than
+   hidden: it leaves the screen without what is kept of it being lost. */
 function panesFor (which)
 {
     const mine = new Set(modePanes[which] ?? []);
@@ -6717,7 +6713,8 @@ async function init ()
         if (panes.dismiss?.('devices'))
             return;
 
-        /* Untiled, both are in the page, and it may be a screen away. */
+        /* In the document both are in the page, and it may be a screen
+           away. */
         panes.present('devices', { focus: false });
         $('devices').scrollIntoView({ block: 'nearest' });
     });
