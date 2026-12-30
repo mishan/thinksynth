@@ -802,6 +802,7 @@ jobs:
             build-web/patches
             build-web/video
             build-web/icons
+            build-web/knob
             build-web/packs
             build-web/mediapipe
             build-web/sdk
