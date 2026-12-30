@@ -245,7 +245,15 @@ const VIEWS = {
     patch: { name: 'Patch', views: [
         { id: 'nodeview', name: 'Graph' },
         { id: 'patchsource', name: 'Text' },
-        { id: 'growview', name: 'Grow', with: ['nodeview'] }] },
+        { id: 'growview', name: 'Grow', with: ['nodeview'] }],
+             /* A small screen has not the room for a graph and the controls
+                together, and the controls are what a finger can use. */
+             folded: { views: [
+                 { id: 'paramview', name: 'Controls' },
+                 { id: 'nodeview', name: 'Graph' },
+                 { id: 'patchsource', name: 'Text' },
+                 { id: 'growview', name: 'Grow', with: ['nodeview'] }],
+                       without: ['side'] } },
 };
 
 /* A phone: a finger, on a screen that is narrow or held sideways with no
@@ -315,7 +323,7 @@ function makeFrame (forced)
 
 /* What a folded header has no row for, and the menu has. */
 const FOLDED_AWAY = [
-    ['patchmode', 'menuplay'], ['piecemode', 'menuplay'],
+    ['piecemode', 'menuplay'],
     ['rewind', 'menutransport'], ['tempolabel', 'menutransport'],
     ['speedlabel', 'menutransport'], ['clock', 'menutransport'],
     ['livein', 'menuplay'], ['packneed', 'menuplay'], ['redo', 'menuplay'],
@@ -1517,9 +1525,6 @@ function showLatency ()
    box may hold an edit nobody has loaded. */
 let onChannel = null;
 
-/* How many times it has: what a knob resets to is the loaded graph's. */
-let patchLoads = 0;
-
 /* `keep': the text box's graph again -- Load, an edit on the canvas, a
    grown graph -- whose tuning is the channel's and goes on. A patch chosen
    from the menu, or patch mode entered, starts in 12-TET. */
@@ -1564,7 +1569,6 @@ async function loadPatch (keep = false)
     if (ok)
     {
         onChannel = text;
-        patchLoads++;
         grow.loaded(text);
     }
 
@@ -4973,15 +4977,24 @@ function paramGraph (channel)
          : placed.get(channel)?.dsp ?? loaded[channel] ?? '';
 }
 
+/* The latest drawing asked for: one still waiting for its answers when
+   another starts has the last instrument's, and is dropped. */
+let paramsAsked = 0;
+
 async function showParams ()
 {
     if (synth === null)
         return;
 
+    const asked = ++paramsAsked;
+
     fillParamChannels();
 
     const channel = paramChannel();
     const answer = await synth.panel(0 /* thPanel::CHANARG */, channel);
+
+    if (asked !== paramsAsked)
+        return;
 
     params = null;
 
@@ -5001,6 +5014,9 @@ async function showParams ()
     }
 
     await showTuning(channel);
+
+    if (asked !== paramsAsked)
+        return;
 
     const panel = JSON.parse(answer.json);
 
@@ -5026,11 +5042,7 @@ async function showParams ()
                that happened once and a poll is a thing that runs for ever. */
             await showEdited();
         },
-        undefined,
-        playsPatch() ? `patch ${patchLoads}`
-                     : `${textMode} ${opened[textMode]} ${channel} ` +
-                       (placed.get(channel)?.patch || dsp),
-        as === 'list');
+        undefined, as === 'knobs' ? '' : null);
 
     params = { channel, panel, setValue };
     midiMap.draw();

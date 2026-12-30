@@ -264,6 +264,13 @@ string thPanelToJson (const thPanel &panel)
         jsonString(out, row.units);
         out += ",\"value\":";
         jsonNumber(out, row.value);
+
+        if (std::isfinite(row.home))
+        {
+            out += ",\"home\":";
+            jsonNumber(out, row.home);
+        }
+
         out += ",\"text\":";
         jsonString(out, row.text);
         out += ",\"lo\":";

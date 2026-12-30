@@ -762,27 +762,115 @@ details { margin: 0.8em 0; }
 
 #knobs { margin: 0.8em 0; }
 
-/* A panel whose sliders panel.js draws as knobs: side by side, as many as
-   fit, which is four across a phone. */
-.asknobs { --knob-ink: var(--fg); --knob-val: var(--accent); }
+/* A panel whose sliders panel.js draws as knobs, on one grid: a knob is a
+   cell, a group as many cells as fit, five across a phone, and nothing
+   between them adds to that, so the columns run down the whole panel. Every
+   name has room for two lines, so the rows run across it. */
+.asknobs
+{
+    --cell: 4rem;
+    --knob-ink: var(--fg);
+    --knob-val: var(--accent);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+}
+
 .asknobs[data-color] { --knob-val: var(--c); }
 
 .asknobs .panelrows
 {
     display: flex;
     flex-wrap: wrap;
-    align-items: stretch;
-    gap: 0.25rem 0;
+    align-items: start;
+    gap: 0;
 }
 
-.asknobs .panelknob { display: block; }
-.asknobs turn-knob { width: 5rem; }
+/* The heading is as wide as its knobs and never makes them wider; the line
+   over it stops short of the next group's. */
+.asknobs .panelgroup { margin: 0; }
+
+.asknobs .panelgroup > summary
+{
+    box-sizing: border-box;
+    width: 0;
+    min-width: calc(100% - 0.5rem);
+    height: 1.9rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.asknobs .panelrow.panelknob
+{
+    display: block;
+    margin-bottom: 0;
+}
+
+.asknobs turn-knob
+{
+    width: var(--cell);
+    font-size: 0.75rem;
+}
+
+/* So that two lines fit the room the knob keeps for its name. */
+.asknobs .knob-name { line-height: 1.1; }
+
+/* A number only a mouse can press needs no finger's height. */
+@media not (any-pointer: coarse)
+{
+    .asknobs turn-knob :is(.knob-value, .knob-number) { min-height: 1.6rem; }
+}
+
+/* A finger's height for the number reaches down over the next row's names,
+   which are nothing to press. */
+@media (any-pointer: coarse)
+{
+    .asknobs .panelrows { padding-bottom: 0.9rem; }
+    .asknobs .panelrow.panelknob { margin-bottom: -0.9rem; }
+
+    .strip label
+    {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    /* The heading's reaches down the same way, unless a menu is there. */
+    .asknobs .panelgroup > summary { position: relative; }
+
+    .asknobs .panelgroup:not(:has(.panelrow:not(.panelknob))) > summary::after
+    {
+        content: "";
+        position: absolute;
+        inset: 0 0 -0.9rem;
+    }
+}
+
+/* A narrow pane's columns share its whole width. A hair under, so that their
+   sum is never rounded past it. */
+@container (min-width: 20rem) and (max-width: 23.99rem)
+{
+    .asknobs { --cell: calc(99.9cqi / 5); }
+}
+
+@container (min-width: 24rem) and (max-width: 28rem)
+{
+    .asknobs { --cell: calc(99.9cqi / 6); }
+}
 
 /* A menu among the knobs has a line to itself, its name before it. */
 .asknobs .panelrow:not(.panelknob)
 {
     display: flex;
     flex: 0 0 100%;
+    margin-bottom: 0.3rem;
+}
+
+.asknobs .panelgroup:has(.panelrow:not(.panelknob))
+{
+    flex: 0 1 calc(5 * var(--cell));
 }
 
 /* One line per channel the piece touches: its number, then what is on it.
@@ -2057,6 +2145,12 @@ body.folded #chrome #transport
     min-width: 0;
 }
 body.folded #position { flex: 1 1 3em; }
+
+/* Which patch is what a patch's header has in the transport's place. */
+body.folded #patchmode { flex: 1 1 8rem; min-width: 0; max-width: 16rem; }
+body.folded #patchmode label { display: flex; flex: 1; min-width: 0; }
+body.folded #patchmode select { flex: 1; min-width: 0; }
+
 body.folded #document { margin-left: auto; flex-wrap: nowrap; }
 body.folded #chrome #status
 {

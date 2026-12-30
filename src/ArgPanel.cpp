@@ -210,6 +210,7 @@ static thPanelRow rowFor (thArg *arg)
     row.step = pow(10.0, -row.decimals);
     row.valueChars = thPanelValueChars(row.hi, row.decimals);
     row.value = thPanelToDisplay((*arg)[0], row.units);
+    row.home = thPanelToDisplay(arg->loaded(), row.units);
     row.text = thPanelSpell(row.value, row.decimals);
 
     return row;

@@ -106,6 +106,11 @@ window.frame = createFrame({
                                       when: () => window.has }] },
         two: { name: 'Two', views: [{ id: 'a', name: 'A', with: ['b'] }],
                without: ['lft'] },
+        three: { name: 'Three', views: [{ id: 'a', name: 'A' },
+                                        { id: 'b', name: 'B' }],
+                 folded: { views: [{ id: 'l', name: 'L' },
+                                   { id: 'a', name: 'A' }],
+                           without: ['lft'] } },
     },
     mode: 'one', store: 'check:frame', on: true,
     menu: document.getElementById('menu'),
@@ -350,7 +355,8 @@ try
     }
 
     check(await page.evaluate(() => JSON.stringify(window.frame.offers())) ===
-          JSON.stringify({ modes: ['one', 'two'], views: ['a', 'b', 'c'],
+          JSON.stringify({ modes: ['one', 'two', 'three'],
+                           views: ['a', 'b', 'c'],
                            guests: ['g'], areas: ['lft', 'rgt', 'bot'],
                            drawers: ['dr'], strips: ['str'] }),
           'the frame says what there is to look at');
@@ -575,7 +581,30 @@ try
           await page.$('#foldmenu #panereopen-l') !== null,
           `a mode that goes without an area does folded too, with what it ` +
           `held listed: ${await folds()}`);
-    await page.evaluate(() => window.frame.mode('one'));
+
+    /* A mode with views of its own for this shape. */
+    await page.evaluate(() => window.frame.mode('three'));
+
+    const own = [await seen(page), await folds()];
+
+    await page.evaluate(() => window.frame.choose('a'));
+    await page.setViewportSize(WIDE);
+    await page.waitForFunction(() => !window.frame.folded());
+    await page.evaluate(() => window.frame.choose('b'));
+
+    const spread = await seen(page);
+
+    await page.setViewportSize(NARROW);
+    await page.waitForFunction(() => window.frame.folded());
+
+    const again = await seen(page);
+
+    check(own.join('; ') === 'l; Right:false Bottom:false' &&
+          spread === 'b l r k' && again === 'a',
+          'a mode with views of its own there opens on them, and is left on ' +
+          `one of each: ${own.join('; ')}; ${spread}; ${again}`);
+    await page.evaluate(() => { window.frame.mode('one');
+                                window.shapes.length = 0; });
 
     await page.setViewportSize(SHORT);
     await page.click('#framefold-lft');

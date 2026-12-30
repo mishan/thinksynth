@@ -393,6 +393,9 @@ await suite(async () =>
                 const box = pg.locator('#params [data-row="bar"] .value');
 
                 await choose(pg, '#paramchan', { value: String(channel) });
+                await pg.locator('[name="paramsas"][value="list"]')
+                    .evaluate((r) => r.click());
+                await settle(pg);
 
                 if (value !== undefined)
                 {
@@ -404,6 +407,9 @@ await suite(async () =>
                 await pg.evaluate(() => window.solo.pollChanParams());
                 return box.inputValue();
             };
+            const home = () => pg.evaluate(() => Number(
+                window.solo.chanParams().rows.find((r) => r.id === 'bar')
+                    .home.toFixed(4)));
             const knobSet = await knob(4, '0.62');
 
             await pg.$eval(TRACK, (menu) =>
@@ -417,6 +423,7 @@ await suite(async () =>
 
             const picked = await now();
             const knobAfter = await knob(4);
+            const homeAfter = await home();
 
             check(knobSet === '0.62' && knobAfter === '0.62' &&
                   on(picked, 'ebass.dsp'),
@@ -429,9 +436,13 @@ await suite(async () =>
                                                   'bar = 0.81;'));
 
             const written = await knob(4);
+            const homeWritten = await home();
 
-            check(written === '0.81',
-                  `a value in a track's instrument is played: ${written}`);
+            check(written === '0.81' && homeAfter === 0.35 &&
+                  homeWritten === 0.81,
+                  "a value in a track's instrument is played, and is what " +
+                  `its knob resets to: ${written}, ${homeAfter} then ${
+                      homeWritten}`);
 
             /* Typed and not loaded is not New's to throw away. */
             await type(pg, '\n# typed');

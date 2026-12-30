@@ -2034,6 +2034,16 @@ static void checkEdits (ArgPanel &argPanel, thSynth &synth)
           fabs((double)(*cutoff)[0] - 0.5) < 1e-6,
           "delivering does", to_string((double)(*cutoff)[0]));
 
+    thPanel moved;
+
+    argPanel.build(moved);
+
+    const thPanelRow *row = moved.find("cutoff");
+
+    check(row && fabs(row->value - 0.5) < 1e-6 && fabs(row->home - 0.25) < 1e-6,
+          "and what it resets to is still what it was loaded with",
+          row ? to_string(row->home) : "no row");
+
     /* The catching-up guard. Without it a MIDI controller moving this arg
        moves the control, which reports an edit, which marks the patch
        modified -- so a patch was edited by the act of looking at it. */

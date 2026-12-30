@@ -58,6 +58,7 @@
  * page at all.
  */
 
+#include <limits>
 #include <string>
 #include <vector>
 #include <utility>      /* std::pair; <map> is not required to provide it */
@@ -100,6 +101,10 @@ struct thPanelRow
     /* In display units, already unfolded: 20000 for an envelope time the
        engine holds as 882000 samples. */
     double value;
+
+    /* What a reset puts it back to, in the same units, where the provider
+       knows; NaN where it does not. */
+    double home = std::numeric_limits<double>::quiet_NaN();
 
     /* TEXT and READONLY rows, and a CHOICE's spelling. For a number, the
        value written out at `decimals' places, which is the spelling an edit

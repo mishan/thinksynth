@@ -29,7 +29,8 @@
  *
  * Where `fold' matches, the same table takes a small screen's shape: the
  * columns share one sheet over a row of buttons, the bottom strip is one of
- * them, and everything starts shut.
+ * them, and everything starts shut. A mode may have views of its own for
+ * that shape, `folded', and is then left on one of each.
  *
  * Where the frame is not wanted the elements stay where the document has
  * them, and are in view as far as the scroll says.
@@ -160,13 +161,15 @@ export function createFrame ({ root, catalog, areas, strips = [],
             if (Array.isArray(was?.open) && was.open.includes(id))
                 kept.open.add(id);
 
-        for (const [name, { views }] of Object.entries(modes))
-        {
-            const view = was?.views?.[name];
+        for (const [name, { views, folded }] of Object.entries(modes))
+            for (const [slot, list] of [[name, views],
+                                        [`${name} folded`, folded?.views]])
+            {
+                const view = was?.views?.[slot];
 
-            if (views.some((v) => v.id === view))
-                kept.views[name] = view;
-        }
+                if (list?.some((v) => v.id === view))
+                    kept.views[slot] = view;
+            }
 
         return kept;
     }
@@ -367,8 +370,12 @@ export function createFrame ({ root, catalog, areas, strips = [],
         d.opener?.setAttribute('aria-expanded', 'false');
     }
 
+    /* The mode as it is in this shape, and what its view is kept under. */
+    const plan = () => (folded && modes[where]?.folded) || modes[where];
+    const slot = (name) => folded && modes[name]?.folded ? `${name} folded`
+                                                         : name;
     const areaOf = (id) => areas.find(
-        (a) => a.holds.includes(id) && !modes[where]?.without?.includes(a.id));
+        (a) => a.holds.includes(id) && !plan()?.without?.includes(a.id));
     const empty = (a) => a.holds.every(
         (id) => !playable(id) || areaOf(id) !== a);
     const stripOf = (id) => strips.find((t) => t.holds.includes(id));
@@ -376,7 +383,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
     const onStage = (id) => areaOf(id) === undefined &&
                             stripOf(id) === undefined &&
                             drawerOf(id) === undefined;
-    const views = () => modes[where]?.views ?? [];
+    const views = () => plan()?.views ?? [];
     const offered = () => views().filter(
         (v) => v.when?.() !== false && playable(v.id) && onStage(v.id));
     const isView = (id) => views().some((v) => v.id === id);
@@ -522,7 +529,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         {
             /* Not kept: a view that is away for now comes back. */
             const here = offered();
-            const view = [head, saved.views[where]].map(
+            const view = [head, saved.views[slot(where)]].map(
                 (id) => here.find((v) => v.id === id)).find(Boolean) ?? here[0];
 
             up = view === undefined ? []
@@ -794,7 +801,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         if (!isView(id))
             return;
 
-        head = saved.views[where] = id;
+        head = saved.views[slot(where)] = id;
         guest = raised = null;
         keep();
         render();
@@ -923,6 +930,12 @@ export function createFrame ({ root, catalog, areas, strips = [],
         if (small === folded)
             return;
 
+        /* Whoever is looking at something goes on looking at it. One that
+           only the other shape has is left chosen for the way back. */
+        if (guest === null && front !== null &&
+            (head === null || offered().some((v) => v.id === head)))
+            head = stack()[0] ?? null;
+
         folded = small;
         sheet = null;
         keys = false;
@@ -975,7 +988,7 @@ export function createFrame ({ root, catalog, areas, strips = [],
         folded: () => folded,
 
         /* The view kept for a mode. */
-        viewOf: (name) => saved.views[name],
+        viewOf: (name) => saved.views[slot(name)],
 
         /* What this mode has to be looked at, out of the table. */
         offers: () => ({

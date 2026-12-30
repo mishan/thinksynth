@@ -1115,6 +1115,8 @@ await suite(async () =>
        same description the desktop draws, is panelcheck's and
        panelcheck.mjs's. */
     await page.waitForSelector('#params .panelrow', { timeout: 60000 });
+    await page.check('[name="paramsas"][value="list"]');
+    await page.evaluate(() => window.solo.settled());
 
     const chanPanel = await page.evaluate(() => window.solo.chanParams());
     const drawn = await page.evaluate(() => ({
@@ -1347,6 +1349,39 @@ await suite(async () =>
           resWas !== 0.8,
           'a value set in the list is on the knob, which resets to the ' +
           `patch's: ${resWas}, ${resSet}, ${resKnob}, ${resBack}`);
+
+    /* Two-line names, one-line names, groups of two and one in none. */
+    await openPatch('rhodes.dsp');
+    await showAs('knobs');
+
+    const laid = await page.evaluate(() =>
+    {
+        const box = document.getElementById('params');
+        const at = [...box.querySelectorAll('turn-knob')].map((k) =>
+        {
+            const r = k.querySelector('.knob-face').getBoundingClientRect();
+
+            return { x: r.x, y: r.y, h: r.height,
+                     w: k.getBoundingClientRect().width };
+        });
+        const off = at.filter((a) => at.some((b) =>
+            (Math.abs(a.y - b.y) > 1 && Math.abs(a.y - b.y) < a.h)) ||
+            Math.abs((a.x - at[0].x) / a.w -
+                     Math.round((a.x - at[0].x) / a.w)) > 0.05);
+
+        return { knobs: at.length, off: off.length,
+                 rows: new Set(at.map((a) => Math.round(a.y))).size,
+                 said: [...box.querySelectorAll('.panelgroup')].map((g) =>
+                     `${g.querySelector('summary').textContent}: ` +
+                     [...g.querySelectorAll('.knob-name')]
+                         .map((n) => n.textContent).join()) };
+    });
+
+    check(laid.knobs === 11 && laid.off === 0 &&
+          laid.said[0] === 'Bark: Bark,Decay' &&
+          laid.said.at(-1) === 'General: Amplitude',
+          'its knobs stand in rows and columns across the groups, named ' +
+          `without their heading's words: ${JSON.stringify(laid)}`);
 
     await openPatch('organ0.dsp');
 
@@ -4660,6 +4695,9 @@ await suite(async () =>
     /* A number beside a slider has no stepper buttons, the slider and the
        arrow keys step it; a number with no slider keeps them. */
     {
+        await page.check('[name="paramsas"][value="list"]');
+        await page.evaluate(() => window.solo.settled());
+
         const looks = await page.evaluate(() =>
             [...document.querySelectorAll('.panelrow input.value')].map((i) =>
                 [i.closest('.panelcontrol') !== null,
