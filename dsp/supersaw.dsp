@@ -33,18 +33,21 @@ use "finish";
     @cutoff.min = 60;
     @cutoff.max = 12000;
     @cutoff.label = "Cutoff (Hz)";
+    @cutoff.group = "Filter";
 
     @depth = 2400;
     @depth.widget = 1;
     @depth.min = 0;
     @depth.max = 12000;
     @depth.label = "Envelope Depth (Hz)";
+    @depth.group = "Filter";
 
     @res = 0.2;
     @res.widget = 1;
     @res.min = 0;
     @res.max = 0.9;
     @res.label = "Resonance";
+    @res.group = "Filter";
 
     # Off, because the motion in a pad is its detune and a second one
     # would fight it. A piece playing this as a lead turns it up: one
@@ -54,16 +57,19 @@ use "finish";
     @vibrato.min = 0;
     @vibrato.max = 100;
     @vibrato.label = "Vibrato (cents)";
+    @vibrato.group = "Vibrato";
     @vibrate = 5.5;
     @vibrate.widget = 1;
     @vibrate.min = 0.5;
     @vibrate.max = 12;
     @vibrate.label = "Vibrato Rate (Hz)";
+    @vibrate.group = "Vibrato";
     @vibdelay = 300 ms;
     @vibdelay.widget = 1;
     @vibdelay.min = 0;
     @vibdelay.max = 2000ms;
     @vibdelay.label = "Vibrato Delay";
+    @vibdelay.group = "Vibrato";
 
     # The seven saws are an ensemble that never moves: the beating
     # between them is fixed the moment the note is placed, because every
@@ -82,30 +88,38 @@ use "finish";
     @fa.min = 0;
     @fa.max = 5000ms;
     @fa.label = "Filter Attack";
+    @fa.group = "Filter Envelope";
     @fd = 600 ms;
     @fd.widget = 1;
     @fd.min = 0;
     @fd.max = 5000ms;
     @fd.label = "Filter Decay";
+    @fd.group = "Filter Envelope";
     @fs = 0.3;
     @fs.widget = 1;
     @fs.min = 0;
     @fs.max = 1;
     @fs.label = "Filter Sustain";
+    @fs.group = "Filter Envelope";
     @fr = 400 ms;
     @fr.widget = 1;
     @fr.min = 0;
     @fr.max = 5000ms;
     @fr.label = "Filter Release";
+    @fr.group = "Filter Envelope";
 
     @a = 120 ms;
     @a.max = 5000ms;
+    @a.group = "Envelope";
     @d = 400 ms;
     @d.min = 0;
     @d.max = 5000ms;
+    @d.group = "Envelope";
     @s = 0.8;
+    @s.group = "Envelope";
     @r = 500 ms;
     @r.max = 5000ms;
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

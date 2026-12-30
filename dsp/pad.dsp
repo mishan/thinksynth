@@ -30,24 +30,28 @@ category "Strings and pads";
     @bw.min = 0;
     @bw.max = 120;
     @bw.label = "Bandwidth";
+    @bw.group = "Tone";
 
     @tilt = -8;
     @tilt.widget = 1;
     @tilt.min = -18;
     @tilt.max = 0;
     @tilt.label = "Tilt (dB/oct)";
+    @tilt.group = "Tone";
 
     @cutoff = 2200;
     @cutoff.widget = 1;
     @cutoff.min = 200;
     @cutoff.max = 12000;
     @cutoff.label = "Cutoff (Hz)";
+    @cutoff.group = "Tone";
 
     @res = 0.15;
     @res.widget = 1;
     @res.min = 0;
     @res.max = 0.8;
     @res.label = "Resonance";
+    @res.group = "Tone";
 
     # Octaves either side of `Cutoff' the drift takes the filter.
     @wander = 0.6;
@@ -55,12 +59,14 @@ category "Strings and pads";
     @wander.min = 0;
     @wander.max = 2;
     @wander.label = "Wander";
+    @wander.group = "Wander";
 
     @rate = 0.12;
     @rate.widget = 1;
     @rate.min = 0.01;
     @rate.max = 2;
     @rate.label = "Wander Rate (Hz)";
+    @rate.group = "Wander";
 
     @width = 0.5;
     @width.widget = 1;
@@ -73,12 +79,14 @@ category "Strings and pads";
     @a.min = 5 ms;
     @a.max = 8000 ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
 
     @r = 4000 ms;
     @r.widget = 1;
     @r.min = 50 ms;
     @r.max = 15000 ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
     @level = 0.5;
     @level.widget = 1;

@@ -55,72 +55,85 @@ use "synth";
     @detune.min = 0;
     @detune.max = 40;
     @detune.label = "Detune (cents)";
+    @detune.group = "Section";
 
     @cutoff = 3400;
     @cutoff.widget = 1;
     @cutoff.min = 400;
     @cutoff.max = 12000;
     @cutoff.label = "Tone (Hz)";
+    @cutoff.group = "Tone";
 
     @res = 0.15;
     @res.widget = 1;
     @res.min = 0;
     @res.max = 0.9;
     @res.label = "Resonance";
+    @res.group = "Tone";
 
     @slow = 0.6;
     @slow.widget = 1;
     @slow.min = 0.05;
     @slow.max = 3;
     @slow.label = "Drift Rate (Hz)";
+    @slow.group = "Drift";
 
     @slowdepth = 4 ms;
     @slowdepth.widget = 1;
     @slowdepth.min = 0.1ms;
     @slowdepth.max = 12ms;
     @slowdepth.label = "Drift Depth";
+    @slowdepth.group = "Drift";
 
     @fast = 6;
     @fast.widget = 1;
     @fast.min = 1;
     @fast.max = 10;
     @fast.label = "Shimmer Rate (Hz)";
+    @fast.group = "Drift";
 
     @fastdepth = 0.5 ms;
     @fastdepth.widget = 1;
     @fastdepth.min = 0.05ms;
     @fastdepth.max = 4ms;
     @fastdepth.label = "Shimmer Depth";
+    @fastdepth.group = "Drift";
 
     @ensemble = 0.6;
     @ensemble.widget = 1;
     @ensemble.min = 0;
     @ensemble.max = 1;
     @ensemble.label = "Ensemble";
+    @ensemble.group = "Section";
 
     @width = 1;
     @width.widget = 1;
     @width.min = 0;
     @width.max = 1;
     @width.label = "Width";
+    @width.group = "Section";
 
     @a = 220 ms;
     @a.min = 1ms;
     @a.max = 3000ms;
+    @a.group = "Envelope";
 
     @d = 600 ms;
     @d.min = 20ms;
     @d.max = 4000ms;
+    @d.group = "Envelope";
 
     # Just off zero: an env::adsr whose decay arrives at a sustain of
     # exactly nothing ends the note, and a still-held key then reads as
     # a retrigger and starts it again.
     @s = 0.8;
     @s.min = 0.02;
+    @s.group = "Envelope";
 
     @r = 700 ms;
     @r.min = 10ms;
     @r.max = 5000ms;
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

@@ -39,24 +39,28 @@ category "Keys";
     @body.min = 0;
     @body.max = 8;
     @body.label = "Body Index";
+    @body.group = "Body";
 
     @bodyd = 900 ms;
     @bodyd.widget = 1;
     @bodyd.min = 20ms;
     @bodyd.max = 4000ms;
     @bodyd.label = "Body Decay";
+    @bodyd.group = "Body";
 
     @tine = 4.5;
     @tine.widget = 1;
     @tine.min = 0;
     @tine.max = 12;
     @tine.label = "Tine Index";
+    @tine.group = "Tine";
 
     @tined = 240 ms;
     @tined.widget = 1;
     @tined.min = 10ms;
     @tined.max = 2000ms;
     @tined.label = "Tine Decay";
+    @tined.group = "Tine";
 
     # Fourteen is the preset's. Lower is a reedier electric piano and
     # higher is a bell, and both are one slider away.
@@ -65,12 +69,14 @@ category "Keys";
     @tineratio.min = 1;
     @tineratio.max = 20;
     @tineratio.label = "Tine Ratio";
+    @tineratio.group = "Tine";
 
     @mix = 0.4;
     @mix.widget = 1;
     @mix.min = 0;
     @mix.max = 1;
     @mix.label = "Tine Level";
+    @mix.group = "Tine";
 
     # The body modulator's own output back into its phase. A little of
     # it puts the odd harmonics a sine pair has no way to reach into the
@@ -80,30 +86,35 @@ category "Keys";
     @grit.min = 0;
     @grit.max = 1;
     @grit.label = "Growl";
+    @grit.group = "Body";
 
     @vib = 6;
     @vib.widget = 1;
     @vib.min = 0;
     @vib.max = 50;
     @vib.label = "Vibrato (cents)";
+    @vib.group = "Vibrato";
 
     @vibrate = 4.5;
     @vibrate.widget = 1;
     @vibrate.min = 0.5;
     @vibrate.max = 12;
     @vibrate.label = "Vibrato Rate (Hz)";
+    @vibrate.group = "Vibrato";
 
     @vibdelay = 500 ms;
     @vibdelay.widget = 1;
     @vibdelay.min = 0;
     @vibdelay.max = 2000ms;
     @vibdelay.label = "Vibrato Delay";
+    @vibdelay.group = "Vibrato";
 
     @d = 2600 ms;
     @d.widget = 1;
     @d.min = 100ms;
     @d.max = 8000ms;
     @d.label = "Decay";
+    @d.group = "Envelope";
 
     # The bottom of the slider is a little above zero on purpose: an
     # env::adsr whose decay arrives at a sustain of exactly nothing ends
@@ -114,12 +125,14 @@ category "Keys";
     @s.min = 0.02;
     @s.max = 1;
     @s.label = "Sustain";
+    @s.group = "Envelope";
 
     @r = 280 ms;
     @r.widget = 1;
     @r.min = 10ms;
     @r.max = 3000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;
