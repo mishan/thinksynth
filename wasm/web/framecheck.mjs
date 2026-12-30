@@ -377,12 +377,29 @@ try
     await page.click('#opener');
     check(await page.getAttribute('#opener', 'aria-expanded') === 'true',
           'the drawer\'s opener says it is open');
-    await page.focus('#ind');
-    await page.keyboard.press('Escape');
-    check(await page.evaluate(() => document.activeElement.id) === 'opener' &&
-          await page.getAttribute('#opener', 'aria-expanded') === 'false' &&
-          await seen(page) === 'a l r k',
-          'Escape shuts it and gives the focus back to the opener');
+    await page.click('#opener');
+
+    /* From wherever the focus is, and before the guest behind it. */
+    await page.evaluate(() => window.frame.present('g'));
+
+    for (const [at, ends] of [['ind', 'opener'], ['opener', 'opener'],
+                              ['framesep-lft', 'framesep-lft']])
+    {
+        await page.click('#opener');
+
+        const up = await page.isVisible('#frame-dr');
+
+        await page.focus(`#${at}`);
+        await page.keyboard.press('Escape');
+        check(up && await page.evaluate(
+                  () => document.activeElement.id) === ends &&
+              await page.getAttribute('#opener', 'aria-expanded') === 'false' &&
+              await seen(page) === 'l r k g',
+              `Escape on #${at} shuts the drawer and leaves the guest, with ` +
+              `the focus on #${ends}: ${await seen(page)}`);
+    }
+
+    await page.click('.frameback');
 
     /* ---- sizes ---- */
 
@@ -542,7 +559,16 @@ try
     await page.click('#panereopen-d');
     check(await page.isVisible('#frame-dr #d'),
           'and the drawer opens from there, over the stage');
-    await page.click('#frame-dr .framedrawerclose');
+    await page.click('#framefold-rgt');
+    await page.focus('#framefold-rgt');
+    await page.keyboard.press('Escape');
+
+    const drawerFirst = await seen(page);
+
+    await page.keyboard.press('Escape');
+    check(drawerFirst === 'a r' && await seen(page) === 'a',
+          `Escape shuts the drawer, then the sheet: ${drawerFirst}; ${
+              await seen(page)}`);
 
     await page.evaluate(() => window.frame.mode('two'));
     check(await folds() === 'Right:false Bottom:false' &&

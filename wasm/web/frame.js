@@ -870,19 +870,23 @@ export function createFrame ({ root, catalog, areas, strips = [],
     }
 
     /* Last to hear it, so that whatever wanted the key has had it. The
-       sheet goes first, then what is on the stage. */
+       drawer goes first, then the sheet, then what is on the stage. */
     document.addEventListener('keydown', (e) =>
     {
         const up = folded && sheet !== null && !handle.hidden;
 
         if (!tiled || e.key !== 'Escape' || e.defaultPrevented ||
-            (!up && guest === null && raised === null) ||
+            (open === null && !up && guest === null && raised === null) ||
             (e.target !== document.body && e.target !== foldOpener &&
+             !drawers.some((d) => d.opener === e.target) &&
              !root.contains(e.target)) ||
             e.target.closest(TYPING))
             return;
 
         e.preventDefault();
+
+        if (open !== null)
+            return dismiss(open);
 
         if (!up)
             return back();
