@@ -20,11 +20,12 @@
  * knobtest.mjs -- <turn-knob> in real browsers, driven by mouse, pen,
  * finger, wheel and keys.
  *
- *   node knob/knobtest.mjs                  chromium and firefox
+ *   node knob/knobtest.mjs                  chromium and firefox, and
+ *                                           webkit where it is installed
  *   BROWSERS=firefox node knob/knobtest.mjs
  *
  * Needs playwright. Pen and finger go through Chromium's protocol, so those
- * checks run there alone.
+ * checks run there alone. The engines run at once.
  */
 
 import assert from 'node:assert/strict';
@@ -90,11 +91,10 @@ await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 
 const site = `http://127.0.0.1:${server.address().port}`;
 let failures = 0;
-let browser, engine;
 
-async function check (what, body, { touch = false, chromium = touch,
-                                    page: name = 'fixture.html',
-                                    ...options } = {})
+async function run (browser, engine, what, body,
+                    { touch = false, chromium = touch,
+                      page: name = 'fixture.html', ...options } = {})
 {
     if (chromium && engine !== 'chromium')
         return;
@@ -220,8 +220,10 @@ const contrast = (a, b) =>
     return (hi + 0.05) / (lo + 0.05);
 };
 
-async function checks ()
+async function checks (browser, engine)
 {
+    const check = (...args) => run(browser, engine, ...args);
+
     await check('mouse: up and right raise, down and left lower, 250 px for the range', async (page) =>
     {
         for (const [dx, dy, to] of [[27, 0, 60], [0, -27, 60], [-27, 0, 40],
@@ -523,7 +525,8 @@ async function checks ()
         assert.equal(await box(page, 'level').count(), 0);
         assert.equal(await value(page, 'level'), 50);
         await type('loud');
-        await page.keyboard.press('Enter');
+        await page.locator('#elsewhere').click();
+        assert.equal(await box(page, 'level').count(), 0);
         assert.equal(await value(page, 'level'), 50);
         assert.deepEqual(await log(page), []);
         await type('70');
@@ -543,6 +546,401 @@ async function checks ()
         await set(page, 'level', 90);
         assert.equal(await value(page, 'level'), 50);
         assert.equal(await box(page, 'level').inputValue(), '50');
+    });
+
+    await check('Enter on text that is no number keeps the box, marked and selected', async (page) =>
+    {
+        await number(page, 'level').click();
+        await box(page, 'level').fill('loud');
+        await page.keyboard.press('Enter');
+        assert.equal(await box(page, 'level').getAttribute('aria-invalid'),
+                     'true');
+        assert.deepEqual(await box(page, 'level').evaluate((e) =>
+            [e.selectionStart, e.selectionEnd, e === document.activeElement]),
+            [0, 4, true]);
+        /* Over the browser's own focus ring, or nobody sees it. */
+        assert.equal(await box(page, 'level').evaluate((e) =>
+            getComputedStyle(e).outlineStyle), 'dashed');
+        await page.keyboard.type('6');
+        assert.equal(await box(page, 'level').getAttribute('aria-invalid'), null);
+        await box(page, 'level').fill('loud');
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Escape');
+        assert.equal(await box(page, 'level').count(), 0);
+        assert.equal(await value(page, 'level'), 50);
+        assert.deepEqual(await log(page), []);
+    });
+
+    await check('a wheel notch and then a poll of the old value still end in change', async (page) =>
+    {
+        const c = await middle(page, 'level');
+
+        await slider(page, 'level').focus();
+        await page.mouse.move(c.x, c.y);
+        await page.mouse.wheel(0, -100);
+        await wait(page, 30);
+        await set(page, 'level', 50);
+        assert.equal(await value(page, 'level'), 51);
+        await wait(page, SETTLED_MS);
+        assert.deepEqual(await kinds(page), ['input', 'change']);
+    });
+
+    await check('small notches add up however far apart', async (page) =>
+    {
+        const c = await middle(page, 'level');
+
+        await slider(page, 'level').focus();
+        await page.mouse.move(c.x, c.y);
+        for (let i = 0; i < 3; i++)
+        {
+            await page.mouse.wheel(0, -15);
+            await wait(page, SETTLED_MS);
+        }
+        assert.equal(await value(page, 'level'), 51);
+    });
+
+    await check('a change handler may set the value, after a drag, typing or a key', async (page) =>
+    {
+        await page.$eval('#level', (k) => k.addEventListener('change',
+            () => k.value = Math.round(k.value / 10) * 10));
+        await drag(page, 'level', [40, 0]);
+        assert.equal(await value(page, 'level'), 70, 'drag');
+        await number(page, 'level').click();
+        await page.keyboard.type('47');
+        await page.keyboard.press('Enter');
+        assert.equal(await value(page, 'level'), 50, 'typed');
+        await page.keyboard.press('PageUp');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await value(page, 'level'), 60, 'key');
+    });
+
+    await check('locking mid drag ends it, and mid typing drops the text', async (page) =>
+    {
+        const lock = (on) => page.$eval('#level', (k, x) => k.locked = x, on);
+        const c = await hold(page, 'level', [27, 0]);
+
+        await log(page);
+        await lock(true);
+        assert.deepEqual(await kinds(page), ['change']);
+        await page.mouse.move(c.x + 80, c.y);
+        await page.mouse.up();
+        assert.equal(await value(page, 'level'), 60);
+        await lock(false);
+        await number(page, 'level').click();
+        await page.keyboard.type('77');
+        await lock(true);
+        assert.equal(await box(page, 'level').count(), 0);
+        assert.equal(await focused(page), 'level');
+        await page.keyboard.press('Enter');
+        assert.equal(await value(page, 'level'), 60);
+        assert.deepEqual(await log(page), []);
+    });
+
+    await check('an unbounded one takes values past its range, and its travel widens to them', async (page) =>
+    {
+        await page.$eval('#level', (k) => k.setAttribute('unbounded', ''));
+        await set(page, 'level', 150);
+        assert.equal(await value(page, 'level'), 150);
+        await set(page, 'level', 50);
+        await slider(page, 'level').focus();
+        await page.keyboard.press('End');
+        assert.equal(await value(page, 'level'), 150, 'stays widened');
+        await number(page, 'level').click();
+        await page.keyboard.type('-40');
+        await page.keyboard.press('Enter');
+        assert.equal(await value(page, 'level'), -40);
+        await page.keyboard.press('Home');
+        assert.equal(await value(page, 'level'), -40);
+        await page.$eval('#level', (k) => k.unbounded = false);
+        assert.equal(await value(page, 'level'), 0);
+    });
+
+    await check('a knob removed or moved while someone types keeps nothing and says nothing', async (page) =>
+    {
+        for (const how of ['itself', 'parent', 'moved'])
+        {
+            await page.reload();
+            await page.waitForSelector('#level input');
+            await number(page, 'level').click();
+            await page.keyboard.type('7');
+
+            const [after, heard] = await page.$eval('#level', async (k, how) =>
+            {
+                const heard = [];
+
+                for (const type of ['input', 'change'])
+                    k.addEventListener(type, () => heard.push(type));
+                if (how === 'itself')
+                    k.remove();
+                else if (how === 'parent')
+                    k.parentElement.replaceChildren();
+                else
+                    document.body.append(k);
+                await new Promise((ok) => setTimeout(ok, 20));
+                return [k.value, heard];
+            }, how);
+
+            assert.deepEqual([after, heard], [50, []], how);
+        }
+    });
+
+    await check('a size set as a property sizes it', async (page) =>
+    {
+        const widths = await page.$eval('#level', (k) => ['l', 's', 'm'].map((s) =>
+        {
+            k.size = s;
+            return k.querySelector('svg').getBoundingClientRect().width;
+        }));
+
+        assert.deepEqual(widths, [76, 30, 50]);
+    });
+
+    await check('a drag whose release was lost ends at the next move', async (page) =>
+    {
+        await page.$eval('#level', (k) => k.addEventListener('pointerdown',
+            (e) => window.id = e.pointerId, true));
+
+        const c = await hold(page, 'level', [27, 0]);
+
+        await log(page);
+        await page.$eval('#level .knob-face', (f, x) => f.dispatchEvent(
+            new PointerEvent('pointermove', { pointerId: window.id,
+                pointerType: 'mouse', clientX: x, buttons: 0 })), c.x + 90);
+        assert.equal(await value(page, 'level'), 60);
+        assert.deepEqual(await kinds(page), ['change']);
+        await page.mouse.up();
+    });
+
+    await check('no context menu during a drag', async (page) =>
+    {
+        const allowed = () => page.$eval('#level .knob-face', (f) =>
+            f.dispatchEvent(new MouseEvent('contextmenu',
+                                           { bubbles: true, cancelable: true })));
+
+        assert.equal(await allowed(), true);
+        await hold(page, 'level', [27, 0]);
+        assert.equal(await allowed(), false);
+        await page.mouse.up();
+    });
+
+    await check('without popovers it shows no bubble, turns and says change', async (page) =>
+    {
+        await page.addInitScript(() =>
+        {
+            const matches = Element.prototype.matches;
+
+            delete HTMLElement.prototype.showPopover;
+            Element.prototype.matches = function (s)
+            {
+                if (s.includes('popover-open'))
+                    throw new SyntaxError('unknown pseudo-class');
+                return matches.call(this, s);
+            };
+        });
+        await page.reload();
+        await page.waitForSelector('#level input');
+        assert.equal(await page.locator('#level .knob-bubble')
+            .getAttribute('hidden'), '');
+        await drag(page, 'level', [27, 0]);
+        assert.equal(await value(page, 'level'), 60);
+        assert.equal((await kinds(page)).at(-1), 'change');
+    });
+
+    for (const [colorScheme, cap, ink] of
+         [['light', 'rgb(255, 255, 255)', 'rgb(35, 28, 38)'],
+          ['dark', 'rgb(58, 51, 62)', 'rgb(237, 231, 239)']])
+        await check(`without light-dark() the colors are right in ${colorScheme}`, async (page) =>
+        {
+            await page.route('**/knob.css', async (route) =>
+            {
+                const css = await (await route.fetch()).text();
+
+                await route.fulfill({ contentType: 'text/css',
+                    body: css.replaceAll('light-dark(', 'no-such(') });
+            });
+            await page.reload();
+            await page.waitForSelector('#level input');
+            assert.deepEqual(await page.$eval('#level', (k) =>
+                [getComputedStyle(k.querySelector('circle[data-part=cap]:last-of-type')).fill,
+                 getComputedStyle(k).color]), [cap, ink]);
+        }, { colorScheme });
+
+    await check('a page that sets color-scheme itself gets those colors', async (page) =>
+    {
+        await page.addStyleTag({ content: ':root { color-scheme: dark }' });
+        assert.equal(await page.$eval('#level',
+            (k) => getComputedStyle(k).color), 'rgb(237, 231, 239)');
+    }, { colorScheme: 'light' });
+
+    await check('an input handler may move or remove the knob mid drag', async (page) =>
+    {
+        for (const how of ['move', 'remove'])
+        {
+            await page.reload();
+            await page.waitForSelector('#level input');
+            await page.$eval('#level', (k, how) => k.addEventListener('input',
+                () => how === 'move' ? document.body.append(k) : k.remove(),
+                { once: true }), how);
+            await drag(page, 'level', [27, 0], [52, 0]);
+        }
+    });
+
+    await check('an input handler may move the knob under a finger, leaving no bubble', async (page, context) =>
+    {
+        await page.$eval('#level', (k) => k.addEventListener('input',
+            () => document.querySelector('#knobs').append(k), { once: true }));
+
+        const { f, c } = await fingerOn(page, context, 'level');
+
+        await f.to(c.x + 31, c.y);
+        await f.up();
+        assert.equal(await page.locator('#level .knob-bubble').evaluate(
+            (e) => e.matches(':popover-open')), false);
+    }, { touch: true });
+
+    await check('Enter held down opens the box once and leaves it open', async (page) =>
+    {
+        await slider(page, 'level').focus();
+
+        const open = [];
+
+        for (let i = 0; i < 4; i++)
+        {
+            await page.keyboard.down('Enter');
+            open.push(await box(page, 'level').count());
+        }
+        await page.keyboard.up('Enter');
+        assert.deepEqual(open, [1, 1, 1, 1]);
+    });
+
+    await check('removing an attribute brings back its default', async (page) =>
+    {
+        const got = await page.$eval('#level', (k) =>
+        {
+            for (const a of ['value', 'default', 'max', 'label', 'unit'])
+                k.removeAttribute(a);
+            return [k.value, k.default, k.max, k.label, k.unit];
+        });
+
+        assert.deepEqual(got, [0, 0, 1, '', '']);
+    });
+
+    await check('a clicked knob has a thin ring, and the first key the full one', async (page) =>
+    {
+        const ring = () => page.$eval('#level', (k) =>
+        {
+            const s = getComputedStyle(k);
+
+            return [s.outlineStyle, s.outlineWidth, s.outlineColor];
+        });
+        const c = await middle(page, 'level');
+
+        await page.mouse.click(c.x, c.y);
+        assert.deepEqual(await ring(), ['solid', '1px', 'rgb(130, 120, 138)']);
+        await page.keyboard.press('Shift');
+        assert.equal((await ring())[1], '1px', 'a modifier alone');
+        await page.keyboard.press('ArrowUp');
+        assert.deepEqual(await ring(), ['solid', '2px', 'rgb(35, 28, 38)']);
+    }, { colorScheme: 'light' });
+
+    await check('in forced colors a locked knob\'s name and number are gray', async (page) =>
+    {
+        const colors = await page.evaluate(() =>
+        {
+            const probe = document.body.appendChild(
+                document.createElement('span'));
+
+            probe.style.color = 'GrayText';
+
+            const of = (s) =>
+                getComputedStyle(document.querySelector(s)).color;
+
+            return [getComputedStyle(probe).color, of('#locked .knob-name'),
+                    of('#locked .knob-number'), of('#level .knob-name')];
+        });
+
+        assert.equal(colors[1], colors[0]);
+        assert.equal(colors[2], colors[0]);
+        assert.notEqual(colors[3], colors[0]);
+    }, { forcedColors: 'active' });
+
+    await check('the name row grows with the name, and takes no room without one', async (page) =>
+    {
+        const got = await page.evaluate(() =>
+        {
+            const k = document.querySelector('#level');
+            const name = k.querySelector('.knob-name');
+
+            k.label = 'The time it takes for the whole thing to come up';
+
+            const r = name.getBoundingClientRect();
+            const outer = document.querySelector('#labelled');
+
+            return { inside: r.top - k.getBoundingClientRect().top,
+                     under: k.querySelector('.knob-face')
+                         .getBoundingClientRect().top - r.bottom,
+                     outside: outer.querySelector('.knob-face')
+                         .getBoundingClientRect().top -
+                         outer.getBoundingClientRect().top };
+        });
+
+        assert.ok(got.inside >= -0.5 && got.under >= -0.5,
+                  JSON.stringify(got));
+        assert.equal(got.outside, 0);
+    });
+
+    await check('at 200% text and 320 px, minus, box and plus fit', async (page, context) =>
+    {
+        await page.addStyleTag({ content: ':root { font-size: 200% }' });
+
+        const f = await finger(page, context);
+        const r = await number(page, 'level').boundingBox();
+
+        await f.tap(r.x + r.width / 2, r.y + 10);
+
+        const parts = await page.$$eval('#level .knob-edit > *', (all) =>
+            all.map((e) =>
+            {
+                const b = e.getBoundingClientRect();
+
+                return [b.left, b.right, b.width];
+            }));
+
+        assert.equal(parts.length, 3);
+        assert.ok(parts[0][0] >= 0 && parts[2][1] <= 320,
+                  JSON.stringify(parts));
+        assert.ok(parts[0][2] >= 44 && parts[2][2] >= 44);
+    }, { touch: true, viewport: { width: 320, height: 700 } });
+
+    await check('a pinch on a knob still zooms', async (page) =>
+    {
+        assert.equal(await page.$eval('#level .knob-face',
+            (e) => getComputedStyle(e).touchAction), 'pan-y pinch-zoom');
+    });
+
+    await check('the same value writes nothing, and a new one keeps the cap\'s nodes', async (page) =>
+    {
+        const got = await page.$eval('#level', (k) =>
+        {
+            const heard = new MutationObserver(() => {});
+            const nodes = () => [...k.querySelectorAll('[data-part=cap]')];
+            const cap = nodes();
+
+            heard.observe(k, { subtree: true, childList: true,
+                               attributes: true, characterData: true });
+            k.value = 50;
+            k.max = 100;
+
+            const same = heard.takeRecords().length;
+
+            k.value = 70;
+            return { same, changed: heard.takeRecords().length, caps: cap.length,
+                     kept: nodes().every((n, i) => n === cap[i]) };
+        });
+
+        assert.equal(got.same, 0);
+        assert.ok(got.changed > 0 && got.caps > 0 && got.kept,
+                  JSON.stringify(got));
     });
 
     await check('double-click goes back to the default', async (page) =>
@@ -946,12 +1344,18 @@ async function checks ()
     }, { page: 'demo.html', viewport: { width: 390, height: 800 } });
 }
 
-for (engine of (process.env.BROWSERS ?? 'chromium,firefox').split(','))
+const installed = (engine) =>
+    fs.existsSync(playwright[engine].executablePath());
+const engines = process.env.BROWSERS?.split(',') ??
+    ['chromium', 'firefox', ...installed('webkit') ? ['webkit'] : []];
+
+await Promise.all(engines.map(async (engine) =>
 {
-    browser = await playwright[engine].launch();
-    await checks();
+    const browser = await playwright[engine].launch();
+
+    await checks(browser, engine);
     await browser.close();
-}
+}));
 server.close();
 process.stdout.write(failures ? `${failures} failed\n` : 'all passed\n');
 process.exitCode = failures ? 1 : 0;
