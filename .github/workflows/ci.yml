@@ -1100,6 +1100,10 @@ jobs:
         working-directory: wasm/web
         run: node historycheck.mjs
 
+      # The knob's rules and drawing against its cases. No browser.
+      - name: The knob's cases
+        run: node knob/check.mjs
+
   # The page and the worklet, in the two engines the page has to work in.
   #
   # One runner per engine for browsertest.mjs, the bulk of the job: every
@@ -1288,6 +1292,13 @@ jobs:
         if: matrix.browser == 'chromium'
         working-directory: wasm/web
         run: node keycheck.mjs
+
+      # The knob (knob/) by mouse, pen, finger, wheel and keys. No module
+      # and no build directory.
+      - name: The knob, in ${{ matrix.browser }}
+        env:
+          BROWSERS: ${{ matrix.browser }}
+        run: node knob/knobtest.mjs
 
       # A phone and its page linked directly (pair.js, mesh.js): opened,
       # frames on their channels, and a phone page reloaded direct again.

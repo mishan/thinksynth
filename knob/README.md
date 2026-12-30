@@ -1,0 +1,79 @@
+<!--
+  Copyright (C) 2004-2026 The thinksynth authors
+
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by the
+  Free Software Foundation; either version 2 of the License, or (at your
+  option) any later version.
+
+  This program is distributed in the hope that it will be useful, but
+  WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+  Public License for more details.
+
+  You should have received a copy of the GNU General
+  Public License along with this program; if not, write to the
+  Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+-->
+
+# turn-knob
+
+A knob for the web, with no dependencies: `<turn-knob>`, a custom element
+over a real `<input type="range">`. Load `knob.css` and `knob.js`; open
+`demo.html` from any static server to try it.
+
+```html
+<turn-knob label="Pitch" travel="ratio" min="20" max="20000" default="600"
+           decimals="1" unit="Hz" unitlong="hertz"></turn-knob>
+```
+
+## Properties
+
+Each is also an attribute, in lower case.
+
+| Property | | Default |
+|---|---|---|
+| `label` | the name above it; `aria-labelledby` on the element names it from outside instead | none |
+| `min`, `max` | the range | 0, 1 |
+| `step` | 0 for none | 0 |
+| `decimals` | how finely the value shows and rounds | 2 |
+| `unit`, `unitLong` | shown, and spoken | none |
+| `default` | what a reset goes back to | `min` |
+| `value` | | `default` |
+| `travel` | `even`; `ratio` (needs `min` > 0); `cubed` (needs `min` = 0) | `even` |
+| `size` | `l`, `m` or `s` | `m` |
+| `locked` | shows a value that cannot be changed | false |
+
+Colors: `--knob-cap`, `--knob-low`, `--knob-high`, `--knob-edge`,
+`--knob-ink`, `--knob-val`. The defaults are light or dark by the page's
+`color-scheme`.
+
+## Events
+
+Both bubble. `input` for each value a person makes; `change` once at the end
+of an act (a drag, a key, a wheel come to rest, a typed value, a reset) if
+the value differs from before it. Setting `value` fires neither, and is not
+taken while a person drags or types.
+
+## Rules
+
+| | |
+|---|---|
+| Mouse, pen | drag up or right to raise; 250 px is the range; the first 2 px do nothing |
+| Finger | drag sideways, after 6 px; up and down scrolls. Sliding away slows it: full speed to 40 px, a tenth from 160 px |
+| Fine | Shift, Ctrl or Cmd: a tenth |
+| Wheel | only a focused knob; a notch is one arrow step |
+| Arrows | 1/100 of the travel, Shift 1/1000, Page Up and Down 1/10; a stepped one goes a step, or a tenth of the range |
+| Home, End | the ends |
+| Delete, Backspace, double-click, double-tap | the default |
+| Enter, or the number | type: `1.5k`, and `2 s` where the unit is ms. Enter or leaving keeps, Escape does not |
+| Escape during a drag | the value from before it |
+
+`rules.js` has these as pure functions and `draw.js` the drawing as a list of
+circles, arcs and lines. `cases.json` holds the cases both must pass, for
+another front end to pass too.
+
+```
+node knob/check.mjs       # the cases
+node knob/knobtest.mjs    # chromium and firefox, needs playwright
+```

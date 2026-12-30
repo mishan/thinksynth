@@ -1,0 +1,180 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+/*
+ * <turn-knob>. A page sets --knob-cap, --knob-low, --knob-high, --knob-edge,
+ * --knob-ink and --knob-val to recolor it. The defaults follow the page's
+ * color-scheme.
+ */
+
+turn-knob {
+    --_cap: var(--knob-cap, light-dark(#ffffff, #3a333e));
+    --_low: var(--knob-low, light-dark(#b9aebe, #17131a));
+    --_high: var(--knob-high, light-dark(#ffffff52, #a095a822));
+    --_edge: var(--knob-edge, light-dark(#82788a, #8a808f));
+    --_ink: var(--knob-ink, light-dark(#231c26, #ede7ef));
+    --_val: var(--knob-val, light-dark(#017890, #26c4e8));
+    --_touch: max(44px, 2.75rem);
+
+    display: inline-grid;
+    grid-template-rows: 2.1rem auto auto;
+    justify-items: center;
+    align-content: start;
+    width: 5.5rem;
+    text-align: center;
+    color: var(--_ink);
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    border-radius: 0.4rem;
+}
+
+turn-knob:has(input[type=range]:focus-visible) {
+    outline: 2px solid var(--_ink);
+    outline-offset: 2px;
+}
+
+turn-knob .knob-name {
+    align-self: end;
+    padding-bottom: 0.15rem;
+    overflow-wrap: anywhere;
+}
+
+turn-knob .knob-face {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: max(var(--_touch), var(--_d));
+    height: max(var(--_touch), var(--_d));
+    --_d: 3.125rem;
+    cursor: ns-resize;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+turn-knob[size=l] .knob-face { --_d: 4.75rem; }
+turn-knob[size=s] .knob-face { --_d: 1.875rem; }
+
+turn-knob svg {
+    width: var(--_d);
+    height: var(--_d);
+    overflow: visible;
+}
+
+turn-knob .knob-face input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+turn-knob:has([data-locked]) .knob-face { cursor: default; }
+turn-knob:has([data-locked]) svg { opacity: 0.55; }
+
+turn-knob .knob-value {
+    position: relative;
+    display: grid;
+    justify-items: center;
+    width: 100%;
+    min-height: var(--_touch);
+}
+
+turn-knob button,
+turn-knob .knob-box {
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+    touch-action: manipulation;
+}
+
+turn-knob .knob-number {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-width: var(--_touch);
+    min-height: var(--_touch);
+    padding: 0.2rem 0.25rem;
+    border: 0;
+    background: none;
+    white-space: nowrap;
+    cursor: text;
+}
+
+turn-knob[size=l] .knob-number { font-size: 1rem; font-weight: 600; }
+turn-knob .knob-number[aria-disabled=true] { cursor: default; }
+
+turn-knob .knob-edit {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    gap: 0.25rem;
+    z-index: 1;
+}
+
+turn-knob .knob-box {
+    box-sizing: border-box;
+    width: 4.5rem;
+    height: var(--_touch);
+    padding: 0 0.2rem;
+    text-align: center;
+    /* Under 16px iOS zooms the page to the box. */
+    font-size: max(16px, 1rem);
+    background: var(--_cap);
+    border: 1px solid var(--_ink);
+    border-radius: 0.3rem;
+}
+
+turn-knob .knob-step {
+    width: var(--_touch);
+    height: var(--_touch);
+    padding: 0;
+    font-size: 1.25rem;
+    background: var(--_cap);
+    border: 1px solid var(--_edge);
+    border-radius: 0.3rem;
+}
+
+turn-knob .knob-bubble {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    padding: 0.35rem 0.7rem;
+    font-size: 1.125rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--_ink);
+    background: var(--_cap);
+    border: 1px solid var(--_edge);
+    border-radius: 0.5rem;
+    pointer-events: none;
+}
+
+/* The drawing goes and the slider shows. The drawing stays in place, unseen,
+   so that a drag still turns the knob rather than the slider. */
+@media (forced-colors: active) {
+    turn-knob svg { opacity: 0 !important; }
+    turn-knob .knob-face input { opacity: 1; }
+    turn-knob .knob-face { width: 100%; }
+}
