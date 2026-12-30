@@ -1388,6 +1388,74 @@ await suite(async () =>
           'a knob drawn again still resets to the piece as it was opened: ' +
           `${JSON.stringify(again)} -> ${JSON.stringify(home)}`);
 
+    const genText = () => page.evaluate(() => window.solo.genText());
+
+    /* Through a sequence that has a knob too, and back. */
+    await typeKnob(String(was.max));
+    await knobAt(was.max);
+    await pickMode(page, 'seq');
+    await page.evaluate(() => window.solo.settled());
+    await page.locator('#seqpattern button', { hasText: 'B' }).click();
+    await page.waitForSelector('#knobs [data-knob="pattern"]',
+                               { state: 'attached' });
+
+    /* Every sequence has the same name. */
+    const patternHome = () => page.$eval(
+        '#knobs [data-knob="pattern"] turn-knob', (k) => k.default);
+    const firstHome = await patternHome();
+
+    await page.evaluate(() => window.solo.settled());
+    await page.setInputFiles('#openfile', {
+        name: 'another.gen', mimeType: 'text/plain',
+        buffer: Buffer.from((await genText()).replace(
+            /^@pattern = [\d.]+/m, '@pattern = 3')) });
+    await page.waitForFunction(() =>
+        document.querySelector('#knobs turn-knob')?.value === 3,
+                               null, { timeout: 10000 }).catch(() => {});
+
+    const secondHome = await patternHome();
+
+    check(firstHome !== 3 && secondHome === 3,
+          'another sequence\'s knob resets to its own value: ' +
+          `${firstHome}, then ${secondHome}`);
+
+    await pickMode(page, 'piece');
+    await page.evaluate(() => window.solo.settled());
+
+    const back = await firstKnob();
+
+    check(back.value === was.max && back.home === was.value,
+          'and after a sequence with a knob of its own: ' +
+          JSON.stringify(back));
+
+    /* Drawn over in mid-turn: the piece loaded by then is not written to. */
+    await page.locator('#knobs .knob-face').first().scrollIntoViewIfNeeded();
+
+    const face = await page.locator('#knobs .knob-face').first().boundingBox();
+    const fileWas = (await genText()).replace(/^(\s*@\w+\s*=\s*)[\d.]+/m,
+                                              '$10.7');
+
+    await page.mouse.move(face.x + 20, face.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(face.x + 20, face.y + 100, { steps: 5 });
+
+    const midway = await firstKnob();
+
+    await page.evaluate((text) =>
+    {
+        document.getElementById('gen').value = text;
+        document.getElementById('loadpiece').click();
+    }, fileWas);
+    await page.evaluate(() => window.solo.settled());
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    check(midway.value !== was.max && await genText() === fileWas,
+          'what is loaded in the middle of a turn is left as it was: ' +
+          JSON.stringify(midway));
+
+    await page.selectOption('#piece', PIECE);
+    await page.evaluate(() => window.solo.settled());
+
     /* A computer key holds an on-screen key and lets it go.
      *
        The Escape is how the page hands the keyboard back from a box that

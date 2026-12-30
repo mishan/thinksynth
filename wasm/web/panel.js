@@ -457,7 +457,7 @@ function makeKnob (row, emit, bound, home)
         default: clean(home),
         /* A short range of whole numbers clicks from one to the next; over a
            long one that would be a thousand arrow presses. */
-        step: row.decimals === 0 && row.hi - row.lo <= 100 ? 1 : 0,
+        step: row.decimals === 0 && row.hi - row.lo <= 255 ? 1 : 0,
         unit, unitLong: SPOKEN[unit] ?? unit,
         travel: travel(row) === null ? 'even' : row.lo > 0 ? 'ratio' : 'cubed',
         widens: row.bounded === false, locked: !row.editable,
@@ -467,7 +467,13 @@ function makeKnob (row, emit, bound, home)
     const text = () => spell(knob.value, row.decimals);
 
     knob.addEventListener('input', () => emit(text()));
-    knob.addEventListener('change', () => emit.commit?.(text()));
+    /* One drawn over in mid-turn ends its turn as it goes, and by then the row
+       may be another piece's. */
+    knob.addEventListener('change', () =>
+    {
+        if (knob.isConnected)
+            emit.commit?.(text());
+    });
     bound.set(row.id, (value) => { knob.value = clean(value); });
 
     return knob;
@@ -780,7 +786,7 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
     return line;
 }
 
-/* Per box, the piece its knobs are of and what each resets to. */
+/* Per box, what each piece's knobs reset to. */
 const knobHomes = new WeakMap();
 
 /* The whole panel into `box', replacing whatever was there.
@@ -806,10 +812,15 @@ const knobHomes = new WeakMap();
  */
 export function showPanel (box, panel, onEdit, onCommit, piece = null)
 {
-    if (piece !== null && knobHomes.get(box)?.piece !== piece)
-        knobHomes.set(box, { piece, homes: new Map() });
+    if (!knobHomes.has(box))
+        knobHomes.set(box, new Map());
 
-    const homes = piece === null ? null : knobHomes.get(box).homes;
+    const pieces = knobHomes.get(box);
+
+    if (piece !== null && !pieces.has(piece))
+        pieces.set(piece, new Map());
+
+    const homes = pieces.get(piece) ?? null;
     const bound = new Map();
 
     box.replaceChildren();
