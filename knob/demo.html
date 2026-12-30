@@ -1,0 +1,128 @@
+<!doctype html>
+<!--
+  Copyright (C) 2004-2026 The thinksynth authors
+  
+  This program is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by the
+  Free Software Foundation; either version 2 of the License, or (at your
+  option) any later version.
+  
+  This program is distributed in the hope that it will be useful, but
+  WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+  Public License for more details.
+  
+  You should have received a copy of the GNU General
+  Public License along with this program; if not, write to the
+  Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knobs to try</title>
+<link rel="stylesheet" href="knob.css">
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; padding: 0.75rem; background: Canvas; color: CanvasText;
+       background: light-dark(#f7f4f8, #1f1a21);
+       color: light-dark(#231c26, #ede7ef); }
+main { max-width: 46rem; margin: 0 auto; }
+h1 { margin: 0 0 0.5rem; font-size: 1.4rem; }
+h2 { margin: 0.75rem 0 0.5rem; font-size: 1rem; }
+p { margin: 0.25rem 0; }
+button.theme { font: inherit; min-height: 2.75rem; padding: 0 1rem; }
+#panel { height: 60vh; overflow: auto; border: 1px solid;
+         border-radius: 0.5rem; padding: 0 0.5rem 0.5rem; }
+.knobs { display: flex; flex-wrap: wrap; gap: 0.75rem 0.25rem;
+         align-items: end; }
+.wide { overflow-x: auto; }
+.wide .knobs { flex-wrap: nowrap; width: max-content; }
+#events { min-height: 9.5em; margin: 0; padding: 0; list-style: none;
+          font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+<h1>Knobs to try</h1>
+<p>Drag up or sideways. With a finger, drag sideways, and slide up or down to
+go slower. Tap the number to type. Tap twice to go back to where it started.</p>
+<p><button type="button" class="theme" data-theme="light">Light</button>
+<button type="button" class="theme" data-theme="dark">Dark</button></p>
+
+<div id="panel">
+  <h2>Three sizes</h2>
+  <div class="knobs">
+    <turn-knob label="Large" size="l" max="100" default="25" decimals="0" unit="%" unitlong="percent"></turn-knob>
+    <turn-knob label="Middle" max="100" default="50" decimals="0" unit="%" unitlong="percent"></turn-knob>
+    <turn-knob label="Small" size="s" max="100" default="75" decimals="0" unit="%" unitlong="percent"></turn-knob>
+  </div>
+
+  <h2>Kinds of range</h2>
+  <div class="knobs">
+    <turn-knob label="Even" max="600" decimals="0" default="200"></turn-knob>
+    <turn-knob label="Pitch" travel="ratio" min="20" max="20000" default="600" decimals="1" unit="Hz" unitlong="hertz"></turn-knob>
+    <turn-knob label="Wait" travel="cubed" max="5000" default="100" decimals="1" unit="ms" unitlong="milliseconds"></turn-knob>
+    <turn-knob label="Balance" min="-100" max="100" default="0" decimals="0"></turn-knob>
+    <turn-knob label="Count" min="1" max="8" step="1" default="4" decimals="0"></turn-knob>
+  </div>
+
+  <h2>Others</h2>
+  <div class="knobs">
+    <turn-knob label="Locked" max="10" default="7" locked></turn-knob>
+    <turn-knob id="moving" label="Moves by itself" max="100" default="50" decimals="0"></turn-knob>
+  </div>
+
+  <h2>A row that scrolls sideways</h2>
+  <div class="wide">
+    <div class="knobs" id="row"></div>
+  </div>
+
+  <h2>Room to scroll</h2>
+  <p>Swipe up or down, starting on a knob or between them. The panel should
+  scroll and nothing should turn.</p>
+  <div class="knobs" id="more"></div>
+</div>
+
+<h2>What just happened</h2>
+<ul id="events" aria-live="off"></ul>
+</main>
+
+<script type="module">
+import './knob.js';
+
+for (const [id, n] of [['row', 12], ['more', 30]])
+    for (let i = 1; i <= n; i++)
+    {
+        const knob = document.createElement('turn-knob');
+
+        Object.assign(knob, { label: `Knob ${i}`, max: 10, decimals: 1,
+                              default: 5 });
+        document.getElementById(id).append(knob);
+    }
+
+const moving = document.getElementById('moving');
+let t = 0;
+
+setInterval(() => moving.value = 50 + 40 * Math.sin(t += 0.05), 100);
+
+const list = document.getElementById('events');
+
+for (const type of ['input', 'change'])
+    document.addEventListener(type, (e) =>
+    {
+        const item = document.createElement('li');
+
+        item.textContent = `${e.target.label}: ` +
+            `${type === 'input' ? 'turning' : 'set to'} ${e.target.value}`;
+        list.prepend(item);
+        while (list.children.length > 6)
+            list.lastChild.remove();
+    });
+
+for (const button of document.querySelectorAll('button.theme'))
+    button.addEventListener('click', () =>
+        document.documentElement.style.colorScheme = button.dataset.theme);
+</script>
+</body>
+</html>
