@@ -96,6 +96,51 @@ check('wheel and touchpad', cases.wheel, ([held, delta, after, dir]) =>
 check('typed text', cases.typed, ([name, text, v]) =>
     assert.equal(rules.parse(control(name), text), v));
 
+check('what leaving the text box means', cases.left, ([name, was, text, v]) =>
+    assert.equal(rules.typed(control(name), was, text),
+                 v === 'untouched' ? undefined : v));
+
+check('a wheel event in pixels', cases.pixels, ([event, pixels]) =>
+    near(rules.wheelPixels(event), pixels));
+
+check('a second tap', cases.taps, ([last, now, is]) =>
+    assert.equal(rules.isSecondTap(last, now), is));
+
+check('acts', cases.acts, ({ control: name, start, steps }) =>
+{
+    let d = control(name);
+    let state = rules.code(rules.newState(), start ?? undefined).state;
+
+    steps.forEach(([op, arg, shown, events], i) =>
+    {
+        let done = { state, events: [] };
+
+        if (op === 'begin')
+            done = rules.begin(state, d, arg);
+        else if (op === 'set')
+            done = rules.set(state, d, arg);
+        else if (op === 'code')
+            done = rules.code(state, arg);
+        else if (op === 'lock')
+            done = rules.lock(state, d, arg);
+        else if (op === 'wheel')
+            done = rules.wheel(state, d, arg);
+        else if (op === 'min' || op === 'max')
+            d = { ...d, [op]: arg };
+        else if (op === 'range')
+        {
+            const range = rules.rangeOf(d, state);
+
+            assert.deepEqual([range.min, range.max], arg, `step ${i}`);
+        }
+        else
+            done = rules[op](state, d);
+        state = done.state;
+        assert.deepEqual([rules.shown(d, state), done.events], [shown, events],
+                         `step ${i}: ${op} ${arg}`);
+    });
+});
+
 check('the value as text', cases.text, ([name, v, short, long]) =>
 {
     assert.equal(rules.format(control(name), v), short);

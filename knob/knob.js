@@ -26,11 +26,10 @@ import { knobOps, SIZES } from './draw.js';
 
 const NUMBERS = ['min', 'max', 'step', 'decimals', 'default'];
 const STRINGS = { label: '', unit: '', unitLong: '', travel: 'even', size: 'm' };
-const SETTINGS = [...NUMBERS, ...Object.keys(STRINGS), 'value', 'locked'];
+const SETTINGS = [...NUMBERS, ...Object.keys(STRINGS), 'value', 'locked',
+                  'unbounded'];
 const NATIVE_MAX = 1000;
-const WHEEL_SETTLES_MS = 300;
-const TAP_AGAIN_MS = 400;
-const LINE_PX = 100 / 3;
+const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta'];
 
 let ids = 0;
 
@@ -66,6 +65,23 @@ function svg (ops)
     }).join('');
 }
 
+function write (e, text)
+{
+    if (e.textContent !== text)
+        e.textContent = text;
+}
+
+/* null takes it away. */
+function attribute (e, name, v)
+{
+    if (e.getAttribute(name) === v)
+        return;
+    if (v === null)
+        e.removeAttribute(name);
+    else
+        e.setAttribute(name, v);
+}
+
 /* What would cut off a box that hangs out of `el', left and right. */
 function clipOf (el)
 {
@@ -86,14 +102,15 @@ class TurnKnob extends HTMLElement
         [...SETTINGS.map((n) => n.toLowerCase()), 'aria-labelledby'];
 
     #set = {};
-    #value;
+    #state = rules.newState();
     #drag = null;
     #edit = null;
-    #wheel = null;
+    #settling;
     #tap = null;
-    #moved = false;
+    #lastTap = null;
     #native = 0;
     #nativeOff = false;
+    #still;
     #name; #face; #input; #art; #button; #bubble;
 
     constructor ()
@@ -124,21 +141,20 @@ class TurnKnob extends HTMLElement
             property(n, function () { return this.#set[n] ?? STRINGS[n]; },
                      function (v) { this.#keep(n, String(v)); });
 
-        property('locked', function () { return this.#set.locked ?? false; },
-                 function (v) { this.#keep('locked', Boolean(v)); });
+        property('unbounded',
+                 function () { return this.#set.unbounded ?? false; },
+                 function (v) { this.#keep('unbounded', Boolean(v)); });
+
+        property('locked', function () { return this.#state.locked; },
+                 function (v) { this.#lock(Boolean(v)); });
 
         property('value', function ()
         {
-            const d = this.#description();
-
-            return rules.clamp(this.#value ?? d.default, d.min, d.max);
+            return rules.shown(this.#description(), this.#state);
         }, function (v)
         {
-            /* The hand on it wins. */
-            if (this.#drag || this.#edit || !Number.isFinite(Number(v)))
-                return;
-            this.#value = Number(v);
-            this.#render();
+            if (Number.isFinite(Number(v)))
+                this.#do(rules.code(this.#state, Number(v)));
         });
     }
 
@@ -156,23 +172,26 @@ class TurnKnob extends HTMLElement
         const min = s.min ?? 0;
 
         return { min, max: s.max ?? 1, step: s.step ?? 0,
-                 decimals: s.decimals ?? 2, default: s.default ?? min,
-                 unit: this.unit, unitLong: this.unitLong,
-                 travel: this.travel };
+                 decimals: rules.places({ decimals: s.decimals ?? 2 }),
+                 default: s.default ?? min, unit: this.unit,
+                 unitLong: this.unitLong, travel: this.travel,
+                 unbounded: this.unbounded };
     }
 
     attributeChangedCallback (attr, _, text)
     {
-        if (attr === 'aria-labelledby')
-            this.#render();
+        const name = SETTINGS.find((n) => n.toLowerCase() === attr);
+
+        if (name === 'locked' || name === 'unbounded')
+            this[name] = text !== null;
+        else if (name === 'value' && text === null)
+            this.#do(rules.code(this.#state, undefined));
+        else if (name && text !== null)
+            this[name] = text;
         else
         {
-            const name = SETTINGS.find((n) => n.toLowerCase() === attr);
-
-            if (name === 'locked')
-                this.locked = text !== null;
-            else if (text !== null)
-                this[name] = text;
+            delete this.#set[name];
+            this.#render();
         }
     }
 
@@ -205,6 +224,8 @@ class TurnKnob extends HTMLElement
                                         class: 'knob-number' });
         this.#bubble = make('span', { class: 'knob-bubble', popover: 'manual',
                                       'aria-hidden': 'true' });
+        /* A browser with no popovers would show it where it lies. */
+        this.#bubble.hidden = !this.#bubble.showPopover;
         this.#face.append(this.#input, this.#art);
 
         const value = make('span', { class: 'knob-value' });
@@ -215,24 +236,27 @@ class TurnKnob extends HTMLElement
         const face = this.#face;
 
         face.addEventListener('mousedown', (e) => e.preventDefault());
+        face.addEventListener('contextmenu', (e) =>
+        {
+            if (this.#drag)
+                e.preventDefault();
+        });
         face.addEventListener('pointerdown', (e) => this.#press(e));
         face.addEventListener('pointermove', (e) => this.#move(e));
         face.addEventListener('pointerup', (e) => this.#release(e));
         for (const type of ['pointercancel', 'lostpointercapture'])
             face.addEventListener(type, (e) =>
             {
-                const drag = this.#drag;
-
-                if (e.pointerId !== drag?.id)
+                if (e.pointerId !== this.#drag?.id)
                     return;
                 /* The browser took the finger, to scroll with. */
-                if (type === 'pointercancel' && drag.state.touch)
-                    this.#person(drag.before);
+                if (type === 'pointercancel' && this.#drag.state.touch)
+                    this.#do(rules.undo(this.#state, this.#description()));
                 this.#endDrag();
             });
         face.addEventListener('dblclick', () =>
         {
-            if (this.#tap?.type !== 'touch' && !this.#moved)
+            if (this.#tap?.type !== 'touch' && !this.#tap?.moved)
                 this.#reset();
         });
 
@@ -241,7 +265,8 @@ class TurnKnob extends HTMLElement
         this.#input.addEventListener('blur', () =>
         {
             this.#nativeOff = false;
-            this.#settle();
+            this.#input.removeAttribute('data-pointed');
+            this.#do(rules.blur(this.#state, this.#description()));
         });
         /* Ours are the only `input' and `change' to leave the element. */
         this.#input.addEventListener('change', (e) => e.stopPropagation());
@@ -264,67 +289,92 @@ class TurnKnob extends HTMLElement
         });
     }
 
-    /* A value a person made. */
-    #person (v)
+    /* Takes on what an act left, then says what there is to hear. */
+    #do ({ state, events })
     {
-        if (v === this.value)
-            return;
-        this.#value = v;
-        this.#render();
-        this.dispatchEvent(new Event('input', { bubbles: true }));
+        if (state !== this.#state)
+        {
+            this.#state = state;
+            this.#render();
+        }
+        for (const type of events)
+            this.dispatchEvent(new Event(type, { bubbles: true }));
     }
 
-    /* The end of an act that began at `before'. */
-    #commit (before)
+    /* An act still open ends, and is heard, before the next one begins, so
+       that whoever hears it can still set the value. */
+    #begin (kind)
     {
-        if (this.value !== before)
-            this.dispatchEvent(new Event('change', { bubbles: true }));
+        this.#do(rules.end(this.#state, this.#description()));
+        this.#do(rules.begin(this.#state, this.#description(), kind));
     }
 
-    #act (v)
+    /* A whole act that makes one value. */
+    #act (kind, v)
     {
-        const before = this.value;
+        this.#begin(kind);
+        this.#do(rules.set(this.#state, this.#description(), v));
+        this.#do(rules.end(this.#state, this.#description()));
+    }
 
-        this.#person(v);
-        this.#commit(before);
+    /* What a key would make of the value. */
+    #keyed (key, shift)
+    {
+        return rules.keyAction(
+            rules.rangeOf(this.#description(), this.#state), this.value, key,
+            shift);
     }
 
     #reset ()
     {
-        const d = this.#description();
+        this.#act('reset', this.#keyed('Delete').value);
+    }
 
-        if (!this.locked)
-            this.#act(rules.clamp(d.default, d.min, d.max));
+    #lock (locked)
+    {
+        const done = rules.lock(this.#state, this.#description(), locked);
+        const typing = this.#edit?.row.contains(document.activeElement);
+
+        if (locked)
+        {
+            this.#dropDrag();
+            this.#shut();
+        }
+        this.#do(done);
+        if (locked && typing)
+            this.#input.focus({ preventScroll: true });
     }
 
     #press (e)
     {
         if (this.#drag || e.button !== 0)
             return;
-        this.#input.focus({ preventScroll: true, focusVisible: false });
+        this.#close(true);
+        this.#input.setAttribute('data-pointed', '');
+        this.#input.focus({ preventScroll: true });
         if (this.locked)
             return;
-        this.#settle();
+        this.#begin('drag');
+        if (!this.isConnected)
+            return;
         this.#face.setPointerCapture(e.pointerId);
-        this.#moved = false;
+        this.#tap = null;
 
-        const touch = e.pointerType === 'touch';
         const escape = (k) =>
         {
-            const drag = this.#drag;
-
-            if (k.key !== 'Escape' || drag.undone)
+            if (k.key !== 'Escape' || this.#state.act?.dead)
                 return;
             k.preventDefault();
             k.stopPropagation();
-            drag.undone = true;
             this.#bubbleOff();
-            this.#person(drag.before);
+            this.#do(rules.undo(this.#state, this.#description()));
         };
 
-        this.#drag = { id: e.pointerId, before: this.value, escape,
-                       state: rules.dragStart(this.#description(), this.value,
-                           { x: e.clientX, y: e.clientY, touch }) };
+        this.#drag = { id: e.pointerId, escape, moved: false,
+                       state: rules.dragStart(
+                           rules.rangeOf(this.#description(), this.#state),
+                           this.value, { x: e.clientX, y: e.clientY,
+                                         touch: e.pointerType === 'touch' }) };
         window.addEventListener('keydown', escape, true);
     }
 
@@ -332,19 +382,27 @@ class TurnKnob extends HTMLElement
     {
         const drag = this.#drag;
 
-        if (e.pointerId !== drag?.id || drag.undone)
+        if (e.pointerId !== drag?.id)
             return;
+        /* A release this page never saw. */
+        if (e.pointerType !== 'touch' && !(e.buttons & 1))
+        {
+            this.#endDrag();
+            return;
+        }
 
-        const next = rules.dragMove(this.#description(), drag.state,
+        const next = rules.dragMove(
+            rules.rangeOf(this.#description(), this.#state), drag.state,
             { x: e.clientX, y: e.clientY,
               fine: e.shiftKey || e.ctrlKey || e.metaKey });
 
         drag.state = next.drag;
-        if (next.value === undefined)
+        if (next.value === undefined || this.#state.act?.dead)
             return;
-        this.#moved = true;
-        this.#person(next.value);
-        if (drag.state.touch)
+        drag.moved = true;
+        this.#do(rules.set(this.#state, this.#description(), next.value));
+        /* Whoever heard that may have moved or removed the knob. */
+        if (drag.state.touch && this.#drag === drag)
             this.#bubbleOn();
     }
 
@@ -353,24 +411,23 @@ class TurnKnob extends HTMLElement
         if (e.pointerId !== this.#drag?.id)
             return;
 
-        const last = this.#tap;
-        const now = { type: e.pointerType, at: e.timeStamp,
-                      x: e.clientX, y: e.clientY, moved: this.#moved };
+        const last = this.#lastTap;
+        const now = { type: e.pointerType, at: e.timeStamp, x: e.clientX,
+                      y: e.clientY, moved: this.#drag.moved };
 
         this.#endDrag();
-        this.#tap = now;
+        this.#tap = this.#lastTap = now;
 
         /* Not every browser makes a dblclick of two taps. */
-        if (now.type === 'touch' && !now.moved && last?.type === 'touch' &&
-            !last.moved && now.at - last.at < TAP_AGAIN_MS &&
-            Math.hypot(now.x - last.x, now.y - last.y) < 30)
+        if (rules.isSecondTap(last, now))
         {
-            this.#tap = { type: 'touch' };
+            this.#lastTap = null;
             this.#reset();
         }
     }
 
-    #endDrag ()
+    /* Lets go of the pointer, leaving the act to whoever ends it. */
+    #dropDrag ()
     {
         const drag = this.#drag;
 
@@ -379,7 +436,14 @@ class TurnKnob extends HTMLElement
         this.#drag = null;
         window.removeEventListener('keydown', drag.escape, true);
         this.#bubbleOff();
-        this.#commit(drag.before);
+    }
+
+    #endDrag ()
+    {
+        if (!this.#drag)
+            return;
+        this.#dropDrag();
+        this.#do(rules.end(this.#state, this.#description()));
     }
 
     #bubbleOn ()
@@ -401,12 +465,16 @@ class TurnKnob extends HTMLElement
 
     #bubbleOff ()
     {
-        if (this.#bubble.matches?.('[popover]:popover-open'))
-            this.#bubble.hidePopover();
+        const b = this.#bubble;
+
+        if (b.showPopover && b.matches(':popover-open'))
+            b.hidePopover();
     }
 
     #key (e)
     {
+        if (!MODIFIERS.includes(e.key))
+            this.#input.removeAttribute('data-pointed');
         if (e.ctrlKey || e.altKey || e.metaKey)
         {
             /* Left to the page, but the slider must not move by it. */
@@ -414,19 +482,17 @@ class TurnKnob extends HTMLElement
             return;
         }
 
-        const action = rules.keyAction(this.#description(), this.value, e.key,
-                                       e.shiftKey);
+        const action = this.#keyed(e.key, e.shiftKey);
 
         if (!action)
             return;
         e.preventDefault();
-        if (this.locked || this.#drag)
+        if (this.locked || this.#drag || (action.type && e.repeat))
             return;
-        this.#settle();
         if (action.type)
             this.#open(false);
         else
-            this.#act(action.value);
+            this.#act('key', action.value);
     }
 
     /* A screen reader moves the slider itself; take only which way. */
@@ -435,9 +501,9 @@ class TurnKnob extends HTMLElement
         const dir = Math.sign(this.#input.valueAsNumber - this.#native);
 
         if (dir && !this.locked && !this.#drag && !this.#nativeOff)
-            this.#act(rules.keyAction(this.#description(), this.value,
-                dir > 0 ? 'ArrowUp' : 'ArrowDown').value);
-        this.#render();
+            this.#act('key',
+                      this.#keyed(dir > 0 ? 'ArrowUp' : 'ArrowDown').value);
+        this.#input.value = this.#native;
     }
 
     #turnWheel (e)
@@ -449,37 +515,28 @@ class TurnKnob extends HTMLElement
         if (this.#drag)
             return;
 
-        /* With Shift a browser may report a wheel as sideways. */
-        const raw = e.shiftKey ? -(e.deltaY || e.deltaX)
-            : Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? -e.deltaY : e.deltaX;
-        const wheel = this.#wheel ??= { before: this.value, held: 0 };
-        const { held, dir } = rules.wheelStep(wheel.held,
-            raw * (e.deltaMode ? LINE_PX : 1));
-
-        wheel.held = held;
-        if (dir)
-            this.#person(rules.keyAction(this.#description(), this.value,
-                dir > 0 ? 'ArrowUp' : 'ArrowDown', e.shiftKey).value);
-        clearTimeout(wheel.timer);
-        wheel.timer = setTimeout(() => this.#settle(), WHEEL_SETTLES_MS);
+        clearTimeout(this.#settling);
+        this.#settling = setTimeout(() => this.#settle(),
+                                    rules.WHEEL_SETTLES_MS);
+        this.#do(rules.wheel(this.#state, this.#description(),
+            rules.wheelPixels({ x: e.deltaX, y: e.deltaY, shift: e.shiftKey,
+                                mode: e.deltaMode }), e.shiftKey));
     }
 
     #settle ()
     {
-        const wheel = this.#wheel;
-
-        if (!wheel)
-            return;
-        this.#wheel = null;
-        clearTimeout(wheel.timer);
-        this.#commit(wheel.before);
+        clearTimeout(this.#settling);
+        if (this.#state.act?.kind === 'wheel')
+            this.#do(rules.end(this.#state, this.#description()));
     }
 
     #open (touch)
     {
         if (this.#edit || this.#drag || this.locked)
             return;
-        this.#settle();
+        this.#begin('typing');
+        if (!this.isConnected)
+            return;
 
         const d = this.#description();
         const box = make('input', {
@@ -503,14 +560,7 @@ class TurnKnob extends HTMLElement
                 step.textContent = sign;
                 /* Pressing it must not take the focus from the box. */
                 step.addEventListener('mousedown', (e) => e.preventDefault());
-                step.addEventListener('click', () =>
-                {
-                    this.#keepTyped();
-                    this.#act(rules.keyAction(this.#description(), this.value,
-                                              key).value);
-                    box.value = edit.was =
-                        rules.number(this.#description(), this.value);
-                });
+                step.addEventListener('click', () => this.#stepBox(key));
                 if (sign === '-')
                     row.prepend(step);
                 else
@@ -523,21 +573,41 @@ class TurnKnob extends HTMLElement
                 return;
             e.preventDefault();
             e.stopPropagation();
+            if (e.repeat)
+                return;
+            if (e.key === 'Enter' && rules.typed(this.#description(), edit.was,
+                                                 box.value) === null)
+            {
+                box.setAttribute('aria-invalid', 'true');
+                box.select();
+                return;
+            }
             this.#close(e.key === 'Enter');
             this.#input.focus({ preventScroll: true });
         });
-        for (const type of ['input', 'change'])
-            box.addEventListener(type, (e) => e.stopPropagation());
+        box.addEventListener('input', (e) =>
+        {
+            e.stopPropagation();
+            box.removeAttribute('aria-invalid');
+        });
+        box.addEventListener('change', (e) => e.stopPropagation());
         row.addEventListener('focusout', (e) =>
         {
+            /* Chromium says this of a box being removed with its knob, which
+               only shows once the removal is over. */
             if (!row.contains(e.relatedTarget))
-                this.#close(true);
+                queueMicrotask(() =>
+                {
+                    if (this.#edit === edit && this.isConnected)
+                        this.#close(true);
+                });
         });
 
         this.#button.style.visibility = 'hidden';
         this.#button.parentElement.append(row);
 
         const clip = clipOf(this);
+
         const at = row.getBoundingClientRect();
         const off = Math.max(0, clip.left - at.left) -
                     Math.max(0, at.right - clip.right);
@@ -547,14 +617,34 @@ class TurnKnob extends HTMLElement
         box.select();
     }
 
-    #keepTyped ()
+    /* Minus or plus: what was typed, then one arrow step, each an act of its
+       own, with the box still open after. */
+    #stepBox (key)
     {
-        const { box, was } = this.#edit;
-        const v = box.value === was ? null
-            : rules.parse(this.#description(), box.value);
+        const edit = this.#edit;
+        const v = rules.typed(this.#description(), edit.was, edit.box.value);
 
-        if (v !== null)
-            this.#act(v);
+        if (typeof v === 'number')
+            this.#act('key', v);
+        this.#act('key', this.#keyed(key).value);
+        if (this.#edit !== edit)
+            return;
+        this.#begin('typing');
+        edit.box.removeAttribute('aria-invalid');
+        edit.box.value = edit.was =
+            rules.number(this.#description(), this.value);
+    }
+
+    #shut ()
+    {
+        const edit = this.#edit;
+
+        if (!edit)
+            return;
+        /* Before the removal, whose focusout asks. */
+        this.#edit = null;
+        edit.row.remove();
+        this.#button.style.visibility = '';
     }
 
     #close (keep)
@@ -563,13 +653,14 @@ class TurnKnob extends HTMLElement
 
         if (!edit)
             return;
-        if (keep)
-            this.#keepTyped();
-        /* Before the removal, whose focusout comes back here. */
-        this.#edit = null;
-        edit.row.remove();
-        this.#button.style.visibility = '';
-        this.#render();
+
+        const v = keep
+            ? rules.typed(this.#description(), edit.was, edit.box.value) : null;
+
+        this.#shut();
+        if (typeof v === 'number')
+            this.#do(rules.set(this.#state, this.#description(), v));
+        this.#do(rules.end(this.#state, this.#description()));
     }
 
     #said ()
@@ -580,6 +671,8 @@ class TurnKnob extends HTMLElement
             .join(' ').trim() || this.label;
     }
 
+    /* Writes only what differs: a program may set many values many times a
+       second. */
     #render ()
     {
         if (!this.#input)
@@ -588,36 +681,62 @@ class TurnKnob extends HTMLElement
         const d = this.#description();
         const v = this.value;
         const size = Object.hasOwn(SIZES, this.size) ? this.size : 'm';
-        const m = rules.marks(d, v);
+        const m = rules.marks(rules.rangeOf(d, this.#state), v);
         const text = rules.format(d, v);
         const input = this.#input;
 
-        this.#name.textContent = this.label;
-        input.setAttribute('aria-labelledby',
-            this.getAttribute('aria-labelledby') ?? this.#name.id);
-        input.setAttribute('aria-valuetext', rules.format(d, v, true));
-        input.toggleAttribute('data-locked', this.locked);
-        if (this.locked)
-            input.setAttribute('aria-disabled', 'true');
-        else
-            input.removeAttribute('aria-disabled');
+        write(this.#name, this.label);
+        attribute(input, 'aria-labelledby',
+                  this.getAttribute('aria-labelledby') ?? this.#name.id);
+        attribute(input, 'aria-valuetext', rules.format(d, v, true));
+        attribute(input, 'data-locked', this.locked ? '' : null);
+        attribute(input, 'aria-disabled', this.locked ? 'true' : null);
 
         /* Short of the ends unless the value is there, so that a swipe
            toward one still moves the slider. */
-        this.#native = v <= d.min ? 0 : v >= d.max ? NATIVE_MAX
+        this.#native = m.p <= 0 ? 0 : m.p >= 1 ? NATIVE_MAX
             : rules.clamp(Math.round(m.p * NATIVE_MAX), 1, NATIVE_MAX - 1);
-        input.value = this.#native;
+        if (input.valueAsNumber !== this.#native)
+            input.value = this.#native;
 
-        this.#art.setAttribute('viewBox', `0 0 ${SIZES[size]} ${SIZES[size]}`);
-        this.#art.dataset.size = size;
-        this.#art.innerHTML = svg(knobOps(size, { ...m, locked: this.locked }));
+        this.#draw(size, m);
+        attribute(this, 'data-size', size);
 
-        this.#button.textContent = text;
-        this.#button.setAttribute('aria-label',
+        write(this.#button, text);
+        attribute(this.#button, 'aria-label',
             this.locked ? `${this.#said()}, ${text}`
                         : `${text}, type a value for ${this.#said()}`);
-        this.#button.setAttribute('aria-disabled', String(this.locked));
-        this.#bubble.textContent = text;
+        attribute(this.#button, 'aria-disabled', String(this.locked));
+        write(this.#bubble, text);
+    }
+
+    /* Only the value's arc and the pointer are drawn again as it turns. */
+    #draw (size, m)
+    {
+        const ops = knobOps(size, { ...m, locked: this.locked });
+        const key = JSON.stringify([size, this.locked, m.p0, m.pd, m.ticks]);
+        const art = this.#art;
+
+        if (key !== this.#still)
+        {
+            const of = (test) => svg(ops.filter((o) => test(o.part)));
+
+            this.#still = key;
+            attribute(art, 'viewBox', `0 0 ${SIZES[size]} ${SIZES[size]}`);
+            art.innerHTML = of((p) => p === 'track') + '<g></g>' +
+                of((p) => !['track', 'value', 'pointer'].includes(p)) +
+                '<g></g>';
+        }
+
+        const slots = art.querySelectorAll('g');
+
+        ['value', 'pointer'].forEach((part, i) =>
+        {
+            const marks = svg(ops.filter((o) => o.part === part));
+
+            if (slots[i].drawn !== marks)
+                slots[i].innerHTML = slots[i].drawn = marks;
+        });
     }
 }
 
