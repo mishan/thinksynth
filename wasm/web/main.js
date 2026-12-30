@@ -56,8 +56,8 @@
  * letter, so a non-QWERTY keyboard plays the same shape: Z to / is an
  * octave and a bit from C, Q to P the octave above, with the black keys on
  * the row above each. - and = move both down and up an octave, and move
- * the on-screen keyboard with them. That layout, and the sliders a piece's
- * knobs are drawn as, are keyboard.js's and panel.js's: the room page
+ * the on-screen keyboard with them. That layout, and a piece's
+ * knobs, are keyboard.js's and panel.js's: the room page
  * wants them identical, and two copies of a thing two pages have to agree
  * on is how they stop agreeing.
  */
@@ -94,6 +94,7 @@ import { Keyboard, TypingKeys, noteName, showRange } from './keyboard.js';
 import { createKeyFocus } from './keyfocus.js';
 import { createFrame } from './frame.js';
 import { CHOICE, SLIDER, numberIn, showPanel } from './panel.js';
+import './knob/knob.js';
 import { keepOffline, offerInstall } from './offline.js';
 import * as packs from './packs.js';
 import * as patch from './patch.js';
@@ -1643,11 +1644,16 @@ function setLoaded (text, join = null, amend = false)
     showUndo();
 }
 
+/* Counts the texts opened in each mode, whose knobs reset to what each was
+   opened with. */
+const opened = { seq: 0, piece: 0 };
+
 /* Another document: nothing before it to go back to. */
 function forgetHistory ()
 {
     const h = history();
 
+    opened[textMode]++;
     h?.clear();
     switching = patternStep = null;
 
@@ -4063,6 +4069,7 @@ async function putSequence (text)
         borrowedAt = null;
     }
 
+    opened.seq++;
     $('gen').value = text;
     await loadPiece();
     fromTheTop();
@@ -4332,7 +4339,7 @@ async function drawKnobs ()
 
         if (value !== null)
             synth.knobWrite({ at: -1, knob: Number(row), value });
-    });
+    }, `${textMode} ${opened[textMode]}`);
 }
 
 /* ---- the channels row ---- */

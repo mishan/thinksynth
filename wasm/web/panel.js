@@ -438,6 +438,47 @@ function makeSlider (row, emit, bound)
     return box;
 }
 
+const SPOKEN = { ms: 'milliseconds', s: 'seconds', Hz: 'hertz' };
+
+/* A <turn-knob>, whose own label and number are the whole row; `home' is what
+   it resets to. The page imports knob/knob.js, which defines it: this module
+   is read by Node as well. */
+function makeKnob (row, emit, bound, home)
+{
+    const knob = document.createElement('turn-knob');
+    const unit = unitOf(row);
+
+    /* The module's numbers are floats: 0.7 arrives as 0.699999988. */
+    const clean = (v) => Number(spell(v, row.decimals));
+
+    Object.assign(knob, {
+        label: row.label.replace(/\s*\((ms|s|Hz)\)$/, ''),
+        min: row.lo, max: row.hi, decimals: row.decimals,
+        default: clean(home),
+        /* A short range of whole numbers clicks from one to the next; over a
+           long one that would be a thousand arrow presses. */
+        step: row.decimals === 0 && row.hi - row.lo <= 255 ? 1 : 0,
+        unit, unitLong: SPOKEN[unit] ?? unit,
+        travel: travel(row) === null ? 'even' : row.lo > 0 ? 'ratio' : 'cubed',
+        widens: row.bounded === false, locked: !row.editable,
+        value: clean(row.value),
+    });
+
+    const text = () => spell(knob.value, row.decimals);
+
+    knob.addEventListener('input', () => emit(text()));
+    /* One drawn over in mid-turn ends its turn as it goes, and by then the row
+       may be another piece's. */
+    knob.addEventListener('change', () =>
+    {
+        if (knob.isConnected)
+            emit.commit?.(text());
+    });
+    bound.set(row.id, (value) => { knob.value = clean(value); });
+
+    return knob;
+}
+
 function makeNumber (row, emit, bound)
 {
     const input = document.createElement('input');
@@ -655,7 +696,7 @@ function makeBind (row, panel, onEdit)
    one panel on a page. */
 let labels = 0;
 
-function makeRow (row, panel, onEdit, bound, onCommit)
+function makeRow (row, panel, onEdit, bound, onCommit, homes)
 {
     const line = document.createElement('div');
     const label = document.createElement('label');
@@ -691,6 +732,18 @@ function makeRow (row, panel, onEdit, bound, onCommit)
        slider let go of, a box typed into. For a caller that keeps what
        is edited somewhere a stream of values would be too many writes. */
     emit.commit = (text) => onCommit?.(row.id, text);
+
+    if (homes !== null && row.kind === SLIDER)
+    {
+        if (!homes.has(row.knob))
+            homes.set(row.knob, row.value);
+
+        line.classList.add('panelknob');
+        line.append(makeKnob(row, emit, bound, homes.get(row.knob)));
+
+        return line;
+    }
+
     const control = (CONTROLS[row.kind] ?? makeReadonly)(row, emit, bound);
 
     /* The label names every field of the control: a slider is a range and
@@ -733,6 +786,9 @@ function makeRow (row, panel, onEdit, bound, onCommit)
     return line;
 }
 
+/* Per box, what each piece's knobs reset to. */
+const knobHomes = new WeakMap();
+
 /* The whole panel into `box', replacing whatever was there.
  *
  * Returns a function that puts a value into one row without calling back:
@@ -748,9 +804,23 @@ function makeRow (row, panel, onEdit, bound, onCommit)
  * survive is the model's, not this file's: a declared group beats an
  * inferred one and a group of one is not a group, and both of those are
  * settled before any of this runs.
+ *
+ * With `piece', a name for the piece whose knobs these are, its sliders are
+ * drawn as knobs. A knob resets to the value it had when its piece was first
+ * drawn in this box: letting go of one writes it into the piece, so the value
+ * a later drawing brings is only where it was last left.
  */
-export function showPanel (box, panel, onEdit, onCommit)
+export function showPanel (box, panel, onEdit, onCommit, piece = null)
 {
+    if (!knobHomes.has(box))
+        knobHomes.set(box, new Map());
+
+    const pieces = knobHomes.get(box);
+
+    if (piece !== null && !pieces.has(piece))
+        pieces.set(piece, new Map());
+
+    const homes = pieces.get(piece) ?? null;
     const bound = new Map();
 
     box.replaceChildren();
@@ -761,7 +831,7 @@ export function showPanel (box, panel, onEdit, onCommit)
 
     for (const row of panel.rows)
         if (row.group === '')
-            loose.append(makeRow(row, panel, onEdit, bound, onCommit));
+            loose.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 
     if (loose.childElementCount > 0)
         box.append(loose);
@@ -791,7 +861,7 @@ export function showPanel (box, panel, onEdit, onCommit)
 
         for (const row of panel.rows)
             if (row.group === group)
-                rows.append(makeRow(row, panel, onEdit, bound, onCommit));
+                rows.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 
         block.append(title, rows);
         box.append(block);

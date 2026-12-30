@@ -73,13 +73,14 @@ const COPIED_IN = {
     './panes.js': require.resolve('mullion'),
     './popover.js': require.resolve('mullion/popover.js'),
     './tape.js': path.join(here, '..', 'tape.mjs'),
+    './knob/knob.js': path.join(here, '..', '..', 'knob', 'knob.js'),
 };
 
 const copiedIn = {
     name: 'copied-in',
     setup (build)
     {
-        build.onResolve({ filter: /^\.\/(replay|panes|popover|tape)\.js$/ }, (args) =>
+        build.onResolve({ filter: /^\.\/(replay|panes|popover|tape|knob\/knob)\.js$/ }, (args) =>
             ({ path: COPIED_IN[args.path] }));
     },
 };

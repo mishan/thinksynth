@@ -676,12 +676,11 @@ async function patternTogether (pages)
     await B.page.waitForFunction(() => window.jam.edits() === 1 &&
         [...document.querySelectorAll('#tracks canvas.trackgrid')]
             .every((c) => c.height !== 150), null, { timeout: 15000 });
-    await A.page.$eval('#knobs .panelrow[data-knob="pattern"] ' +
-                       'input[type="range"]', (input) =>
+    await A.page.$eval('#knobs [data-knob="pattern"] turn-knob', (knob) =>
     {
-        input.value = 2;
-        input.dispatchEvent(new Event('input'));
-        input.dispatchEvent(new Event('change'));
+        knob.value = 2;
+        knob.dispatchEvent(new Event('input'));
+        knob.dispatchEvent(new Event('change'));
     });
 
     for (const { page } of pages)
@@ -1132,11 +1131,10 @@ async function switchRaces (pages)
 
     const colony = await shipped(A.page, `gen/${PAINT_PIECE}`);
 
-    await A.page.$eval('#knobs .panelrow[data-knob="density"] ' +
-                       'input[type="range"]', (input) =>
+    await A.page.$eval('#knobs [data-knob="density"] turn-knob', (knob) =>
     {
-        input.value = 0.3;
-        input.dispatchEvent(new Event('change'));
+        knob.value = 0.3;
+        knob.dispatchEvent(new Event('change'));
     });
     await new Promise((r) => setTimeout(r, 2000));
 

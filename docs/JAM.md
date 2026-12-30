@@ -132,7 +132,7 @@ starts where that ends:
   are the same tape, which is a claim about the piece and not about two
   ways of printing a number.
 - The page has a piece mode: the `.gen` in a text box, the shipped pieces
-  in a menu, Play/Stop/Rewind, the knobs the piece declared as sliders, and
+  in a menu, Play/Stop/Rewind, the knobs the piece declared, and
   a piano roll of what came back.
 - And keys on screen, in both modes, so the thing is playable on a device
   with no keyboard to borrow. An `<svg>` whose viewBox is in key units --

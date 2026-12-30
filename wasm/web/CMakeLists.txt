@@ -475,6 +475,16 @@ foreach(name panes.js panes.css popover.js)
   list(APPEND SITE_OUTPUTS "${PROJECT_BINARY_DIR}/${name}")
 endforeach()
 
+# And the knob, which is a folder of its own at the top.
+set(KNOB_FILES knob.js rules.js draw.js knob.css)
+foreach(name IN LISTS KNOB_FILES)
+  add_custom_command(OUTPUT "${PROJECT_BINARY_DIR}/knob/${name}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+              "${THINK_TOP}/knob/${name}" "${PROJECT_BINARY_DIR}/knob/${name}"
+      DEPENDS "${THINK_TOP}/knob/${name}")
+  list(APPEND SITE_OUTPUTS "${PROJECT_BINARY_DIR}/knob/${name}")
+endforeach()
+
 # And the hand tracker beside its model, under mediapipe/, with the license
 # it is shipped under.
 set(MEDIAPIPE_FILES "")
@@ -693,7 +703,8 @@ set(BUNDLE_SOURCES jam.js chat.js room.js mesh.js editor.js doc.js uses.js clock
                    canvasview.js composerview.js nodeview.js rollview.js
                    tapediff.js offline.js layouts.js sourcebox.js seqview.js bandkey.js
                    packs.js evolveui.js roomundo.js mixbuttons.js
-                   thinklang.js bundle.mjs ../../package-lock.json)
+                   thinklang.js bundle.mjs ../../package-lock.json
+                   ../../knob/knob.js ../../knob/rules.js ../../knob/draw.js)
 set(BUNDLE_DEPENDS "")
 
 foreach(f IN LISTS BUNDLE_SOURCES)
@@ -858,6 +869,10 @@ if(HAS_HAND_MODEL)
           DESTINATION mediapipe/wasm PERMISSIONS ${SITE_FILE_MODE})
 endif()
 install(FILES ${DIST_ICON_FILES} DESTINATION icons PERMISSIONS ${SITE_FILE_MODE})
+
+set(DIST_KNOB_FILES ${KNOB_FILES})
+list(TRANSFORM DIST_KNOB_FILES PREPEND "${PROJECT_BINARY_DIR}/knob/")
+install(FILES ${DIST_KNOB_FILES} DESTINATION knob PERMISSIONS ${SITE_FILE_MODE})
 
 # The shipped patches and pieces, from the build directory's copies, with
 # their index.json: what the page's menus are filled from.

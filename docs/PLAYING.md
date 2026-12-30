@@ -174,7 +174,7 @@ In a browser
 ------------
 
 Two things to play: a patch -- one `.dsp` -- and a piece, a `.gen` composed as
-it plays, with the knobs it declares as sliders and a piano roll of what it
+it plays, with the knobs it declares and a piano roll of what it
 delivered. Either is played from the keys on screen or from the computer
 keyboard, and the page works on a phone: the keys take as many octaves as the
 screen has room for, several fingers at once, and a phone opens them from the
@@ -201,8 +201,8 @@ you pick, so any two can be compared by ear; **Hear target** plays what it
 is evolving toward. **Keep** downloads the chosen graph as a `.dsp`.
 
 Switch to *Piece* for the other half: pick one of the shipped `.gen` files
-and press **Play**. The sliders are whatever knobs the piece
-declared and move it as it runs; the **Piano roll** strip is what the scheduler has
+and press **Play**. The knobs are whatever the piece declared
+and move it as it runs; a double click puts one back where the piece had it; the **Piano roll** strip is what the scheduler has
 delivered, a color per channel. The keyboard still plays, into whatever
 chains the piece routed `input midi` to.
 
