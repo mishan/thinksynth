@@ -1656,6 +1656,7 @@ static void describeLike (thArg *arg, const thArg *like)
     arg->setLabel(like->label());
     arg->setUnits(like->units());
     arg->setGroup(like->group());
+    arg->setOrder(like->order());
 }
 
 /* GUI thread. Takes ownership of `arg'. */

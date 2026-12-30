@@ -390,19 +390,19 @@ await suite(async () =>
             /* A pick changes its own track and leaves the rest as set. */
             const knob = async (channel, value) =>
             {
+                const box = pg.locator('#params [data-row="bar"] .value');
+
                 await choose(pg, '#paramchan', { value: String(channel) });
 
                 if (value !== undefined)
                 {
-                    const box = pg.locator('#params .value').nth(1);
-
                     await box.fill(value);
                     await box.dispatchEvent('change');
                     await settle(pg);
                 }
 
                 await pg.evaluate(() => window.solo.pollChanParams());
-                return pg.locator('#params .value').nth(1).inputValue();
+                return box.inputValue();
             };
             const knobSet = await knob(4, '0.62');
 

@@ -322,8 +322,11 @@ void thSynthTree::setChanArg (thArg *arg)
                 i++;
         }
 
+        arg->setOrder(oldArg->order());
         delete oldArg;
     }
+    else
+        arg->setOrder((int)chanargs_.size());
 
     chanargs_[arg->name()] = arg;
 }

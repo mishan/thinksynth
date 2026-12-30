@@ -1997,8 +1997,9 @@ static void checkGroups (const thPanel &panel)
     /* Loose rows first, then each group's rows together, and a dissolved
        group's row keeps its place among the loose ones rather than being
        swept to the end. */
-    check(idsOf(panel) == "amp,both,lonely,quant,cutoff,decay,wave,fa,fb",
-          "the loose rows come first and each group's rows are contiguous",
+    check(idsOf(panel) == "amp,quant,lonely,both,decay,cutoff,wave,fa,fb",
+          "the loose rows come first and each group's rows are contiguous, "
+          "in the file's order",
           idsOf(panel));
 }
 
@@ -2398,7 +2399,7 @@ static void checkEffect (thSynth &synth, const string &file)
     thPanel panel;
 
     check(fx.build(panel), "the effect has a panel of its own");
-    check(idsOf(panel) == "trim,wet",
+    check(idsOf(panel) == "wet,trim",
           "and it holds the effect's controls, not the instrument's",
           idsOf(panel));
 
