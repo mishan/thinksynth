@@ -43,7 +43,7 @@ Each is also an attribute, in lower case.
 | `travel` | `even`; `ratio` (needs `min` > 0); `cubed` (needs `min` = 0) | `even` |
 | `size` | `l`, `m` or `s` | `m` |
 | `locked` | shows a value that cannot be changed | false |
-| `unbounded` | `min` and `max` are only advice: a value set or typed may pass them, and the travel widens to reach it, and stays widened | false |
+| `widens` | `min` and `max` are only advice: a value set or typed may pass them, and the travel widens to reach it, and stays widened | false |
 
 Removing an attribute brings back its default.
 

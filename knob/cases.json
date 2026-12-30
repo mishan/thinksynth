@@ -15,8 +15,8 @@
     "cubedFromFive": {"min":5,"max":105,"step":0,"decimals":2,"unit":"","unitLong":"","default":5,"travel":"cubed"},
     "flat": {"min":5,"max":5,"step":0,"decimals":2,"unit":"","unitLong":"","default":5,"travel":"even"},
     "fiveK": {"min":0,"max":5000,"step":0,"decimals":0,"unit":"","unitLong":"","default":0,"travel":"even"},
-    "open": {"min":0,"max":100,"step":0,"decimals":2,"unit":"","unitLong":"","default":25,"travel":"even","unbounded":true},
-    "openThirds": {"min":0,"max":10,"step":3,"decimals":0,"unit":"","unitLong":"","default":3,"travel":"even","unbounded":true},
+    "open": {"min":0,"max":100,"step":0,"decimals":2,"unit":"","unitLong":"","default":25,"travel":"even","widens":true},
+    "openThirds": {"min":0,"max":10,"step":3,"decimals":0,"unit":"","unitLong":"","default":3,"travel":"even","widens":true},
     "seconds": {"min":0,"max":10,"step":0,"decimals":2,"unit":"s","unitLong":"","default":1,"travel":"even"},
     "kilo": {"min":0,"max":20,"step":0,"decimals":2,"unit":"kHz","unitLong":"","default":1,"travel":"even"},
     "tenth": {"min":-10,"max":10,"step":0,"decimals":1,"unit":"","unitLong":"","default":0,"travel":"even"},
@@ -304,7 +304,7 @@
       ["set",100,100,[]],
       ["end",null,100,[]]
     ]},
-    {"name":"unbounded holds it, and stays widened","control":"open","start":50,"steps":[
+    {"name":"one that widens holds it, and stays widened","control":"open","start":50,"steps":[
       ["code",150,150,[]],
       ["range",[0,150],150,[]],
       ["code",-20,-20,[]],
@@ -313,7 +313,7 @@
       ["wheel",100,52,["input"]],
       ["end",null,52,["change"]]
     ]},
-    {"name":"unbounded widens by whole steps","control":"openThirds","start":3,"steps":[
+    {"name":"a stepped one widens by whole steps","control":"openThirds","start":3,"steps":[
       ["code",-2,-2,[]],
       ["range",[-3,10],-2,[]]
     ]}

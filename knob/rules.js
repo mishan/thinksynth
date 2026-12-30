@@ -21,7 +21,7 @@
  * written to the same cases (cases.json).
  *
  * A control is { min, max, step, decimals, unit, unitLong, default, travel,
- * unbounded }. A position p is 0..1 along the travel. The acts at the end are
+ * widens }. A position p is 0..1 along the travel. The acts at the end are
  * what a person and the program do to its value, and what is heard of it.
  */
 
@@ -47,7 +47,7 @@ function toDecimals (d, v)
 {
     const r = Number(v.toFixed(places(d)));
 
-    return d.unbounded ? r : clamp(r, d.min, d.max);
+    return d.widens ? r : clamp(r, d.min, d.max);
 }
 
 export function travelOf (d)
@@ -313,13 +313,13 @@ export const newState = () => ({ value: undefined, low: Infinity,
 const heldOf = (d, s) => s.value ?? d.default;
 
 export const shown = (d, s) =>
-    d.unbounded ? heldOf(d, s) : clamp(heldOf(d, s), d.min, d.max);
+    d.widens ? heldOf(d, s) : clamp(heldOf(d, s), d.min, d.max);
 
-/* The control as turns, keys and the drawing see it: an unbounded one is
-   widened to every value it has held. */
+/* The control as turns, keys and the drawing see it: one that widens
+   reaches out to every value it has held. */
 export function rangeOf (d, s)
 {
-    if (!d.unbounded)
+    if (!d.widens)
         return d;
 
     const held = heldOf(d, s);
@@ -330,7 +330,7 @@ export function rangeOf (d, s)
         min = d.min - Math.ceil((d.min - min) / d.step - 1e-9) * d.step;
 
     return { ...d, min, max: Math.max(d.max, d.default, held, s.high),
-             unbounded: false };
+             widens: false };
 }
 
 const still = (state) => ({ state, events: [] });

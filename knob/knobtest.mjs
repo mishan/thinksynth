@@ -636,9 +636,9 @@ async function checks (browser, engine)
         assert.deepEqual(await log(page), []);
     });
 
-    await check('an unbounded one takes values past its range, and its travel widens to them', async (page) =>
+    await check('one that widens takes values past its range, and its travel widens to them', async (page) =>
     {
-        await page.$eval('#level', (k) => k.setAttribute('unbounded', ''));
+        await page.$eval('#level', (k) => k.setAttribute('widens', ''));
         await set(page, 'level', 150);
         assert.equal(await value(page, 'level'), 150);
         await set(page, 'level', 50);
@@ -651,7 +651,7 @@ async function checks (browser, engine)
         assert.equal(await value(page, 'level'), -40);
         await page.keyboard.press('Home');
         assert.equal(await value(page, 'level'), -40);
-        await page.$eval('#level', (k) => k.unbounded = false);
+        await page.$eval('#level', (k) => k.widens = false);
         assert.equal(await value(page, 'level'), 0);
     });
 

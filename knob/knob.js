@@ -27,7 +27,7 @@ import { knobOps, SIZES } from './draw.js';
 const NUMBERS = ['min', 'max', 'step', 'decimals', 'default'];
 const STRINGS = { label: '', unit: '', unitLong: '', travel: 'even', size: 'm' };
 const SETTINGS = [...NUMBERS, ...Object.keys(STRINGS), 'value', 'locked',
-                  'unbounded'];
+                  'widens'];
 const NATIVE_MAX = 1000;
 const MODIFIERS = ['Shift', 'Control', 'Alt', 'Meta'];
 
@@ -141,9 +141,9 @@ class TurnKnob extends HTMLElement
             property(n, function () { return this.#set[n] ?? STRINGS[n]; },
                      function (v) { this.#keep(n, String(v)); });
 
-        property('unbounded',
-                 function () { return this.#set.unbounded ?? false; },
-                 function (v) { this.#keep('unbounded', Boolean(v)); });
+        property('widens',
+                 function () { return this.#set.widens ?? false; },
+                 function (v) { this.#keep('widens', Boolean(v)); });
 
         property('locked', function () { return this.#state.locked; },
                  function (v) { this.#lock(Boolean(v)); });
@@ -175,14 +175,14 @@ class TurnKnob extends HTMLElement
                  decimals: rules.places({ decimals: s.decimals ?? 2 }),
                  default: s.default ?? min, unit: this.unit,
                  unitLong: this.unitLong, travel: this.travel,
-                 unbounded: this.unbounded };
+                 widens: this.widens };
     }
 
     attributeChangedCallback (attr, _, text)
     {
         const name = SETTINGS.find((n) => n.toLowerCase() === attr);
 
-        if (name === 'locked' || name === 'unbounded')
+        if (name === 'locked' || name === 'widens')
             this[name] = text !== null;
         else if (name === 'value' && text === null)
             this.#do(rules.code(this.#state, undefined));

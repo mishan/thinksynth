@@ -43,9 +43,6 @@ turn-knob {
     border-radius: 0.4rem;
 }
 
-/* Chromium hides whatever has this attribute, for a feature of its own. */
-:where(turn-knob[unbounded]) { visibility: inherit; }
-
 /* Without light-dark() the defaults follow the system alone. */
 @media (prefers-color-scheme: dark) {
     turn-knob {
