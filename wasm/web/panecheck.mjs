@@ -1063,6 +1063,33 @@ try
                 was = now;
             }
 
+            /* Whatever is on the stage is still there across the fold. */
+            const stage = () => still.evaluate(
+                () => window.solo.pane('layout').stage.join());
+
+            for (const id of [...(offer.views.length > 1 ? offer.views : []),
+                              ...offer.guests])
+            {
+                await view(still, id);
+
+                const at = [await stage()];
+
+                for (const to of [folded ? WIDE : NARROW, size])
+                {
+                    await still.setViewportSize(to);
+                    await still.waitForTimeout(200);
+                    await settled();
+                    at.push(await stage());
+                }
+
+                if (!at[0].split(',').includes(id) || new Set(at).size > 1)
+                    changed.push(`${pass}: ${id} across the fold: ${
+                        at.join(' then ')}`);
+            }
+
+            if (await still.isVisible('.frameback'))
+                await still.click('.frameback');
+
             if (mode !== 'patch')
                 await stop(still);
         }
@@ -1070,7 +1097,8 @@ try
         check(changed.length === 0,
               `${shape}: ${count} views, guests, folds, borders and widths, ` +
               'in every mode: each changes the screen, and none loads, ' +
-              'stops or silences anything or loses a thing: ' +
+              'stops or silences anything or loses a thing, and the fold ' +
+              'leaves the stage as it was: ' +
               changed.join('; '));
         await context.close();
     }

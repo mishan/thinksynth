@@ -274,9 +274,6 @@ function makeFrame (forced)
             showModeTab();
             shapeChrome();
             showInstrumentName();
-
-            if (panes.framed() && mode() === 'grow')
-                panes.choose('growview');
         },
     });
     /* A guest in every mode, so of no mode's list (modePanes). */
