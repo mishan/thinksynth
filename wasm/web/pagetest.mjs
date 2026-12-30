@@ -27,7 +27,7 @@
  * synth the way host.js does and compares samples, piececheck.mjs never
  * opens a browser at all. Nothing ran main.js. So the two things the solo
  * page and the room page share -- the computer keyboard as a musical one,
- * and the knobs a piece declared as sliders (keyboard.js, panel.js) --
+ * and the knobs a piece declared (keyboard.js, panel.js) --
  * were only ever exercised by hand, on the page a change to either is
  * most likely to break.
  *
@@ -1300,99 +1300,93 @@ await suite(async () =>
        (src/KnobPanel.cpp), so a row carries the number a command names it
        by as its id and the value spelled at the resolution its range asks
        for -- not at whatever three significant figures came to. */
-    const knobs = await page.evaluate(() =>
-        [...document.querySelectorAll('#knobs .panelrow')].map((line) =>
-        {
-            const range = line.querySelector('input[type="range"]');
+    const knobs = await page.$$eval('#knobs turn-knob', (all) =>
+        all.map((k) => ({ label: k.querySelector('.knob-name').textContent,
+                          shown: k.querySelector('.knob-number').textContent,
+                          sliders: k.querySelectorAll('input').length })));
 
-            return { label: line.querySelector('label').textContent,
-                     value: range.value,
-                     shown: range.nextElementSibling.value };
-        }));
-
-    check(knobs.length > 0 &&
-          knobs.every((k) => k.shown !== '' && k.label !== ''),
+    check(knobs.length > 0 && knobs.every((k) =>
+              k.label !== '' && k.shown !== '' && k.sliders === 1),
           `${PIECE}'s knobs drew, each with its label and its value: ` +
           knobs.map((k) => `${k.label}=${k.shown}`).join(', '));
 
-    /* Moving a slider moves the number beside it -- the box a remote
-       peer's move writes to on the room page as well.
-     *
-       With the keyboard, because that is a real input event from the
-       browser: fill() sets the value itself and synthesises one, which
-       is a weaker claim about a range input and a poor one to debug.
-       Both numbers go in the message, since a slider that did not move
-       and a number that did not follow it are different bugs. */
-    const firstKnob = '#knobs .panelrow input[type="range"]';
-
-    await page.focus(firstKnob);
-
-    const was = await page.inputValue(firstKnob);
-
-    await page.keyboard.press('ArrowRight');
-
-    let now = await page.inputValue(firstKnob);
-
-    /* At the top of its range there is nowhere rightwards to go. */
-    if (now === was)
+    /* The first knob: what it holds, what it shows and what the piece has. */
+    const firstKnob = () => page.evaluate(() =>
     {
-        await page.keyboard.press('ArrowLeft');
-        now = await page.inputValue(firstKnob);
-    }
+        const k = document.querySelector('#knobs turn-knob');
+        const name = k.closest('.panelrow').dataset.knob;
 
-    const shown = await page.evaluate(
-        (sel) => document.querySelector(sel).nextElementSibling.value,
-        firstKnob);
-
-    check(now !== was && Number(shown) === Number(now),
-          `a nudge moves the slider and the number beside it: ` +
-          `${was} -> ${now}, showing ${shown}`);
-
-    /* An emptied box is not a knob set to zero.
-     *
-       A knob is delivered by a stamped command and not by tw_panel_edit, so
-       nothing between the box and the write reads what is in it: Number('')
-       is 0, and 0 is outside the range of plenty of a piece's knobs. Nor is
-       a number typed past the end of the range applied unheld while the
-       slider beside it clamps. */
-    const knobBox = '#knobs .panelrow .value';
-
-    await page.fill(knobBox, '');
-    await page.evaluate((sel) => document.querySelector(sel).blur(), knobBox);
-    await new Promise((r) => setTimeout(r, 300));
-
-    const emptied = await page.evaluate((sel) =>
+        return { value: k.value, home: k.default, max: k.max,
+                 shown: parseFloat(k.querySelector('.knob-number').textContent),
+                 /* Written as the float it is held as: 0.86 is 0.8600000143. */
+                 file: Number(Number(
+                     new RegExp(`^\\s*@${name}\\s*=\\s*([-\\d.]+)`, 'm')
+                         .exec(window.solo.genText())?.[1]).toFixed(6)) };
+    });
+    const knobAt = async (v) =>
     {
-        const box = document.querySelector(sel);
+        const by = Date.now() + 10000;
+        let k = await firstKnob();
 
-        return { shown: box.value,
-                 range: box.previousElementSibling.value };
-    }, knobBox);
+        while (Date.now() < by &&
+               !(k.value === v && k.shown === v && k.file === v))
+        {
+            await page.waitForTimeout(50);
+            k = await firstKnob();
+        }
 
-    check(Number(emptied.range) === Number(now) &&
-          Number(emptied.shown) === Number(now),
-          `emptying a knob's box moves nothing: still ${emptied.shown}`);
+        return k;
+    };
+    const turned = '#knobs turn-knob input[type="range"]';
+    const was = await firstKnob();
 
-    /* And past the end of its travel it goes to the end and not past it. */
-    const knobMax = await page.evaluate((sel) =>
-        document.querySelector(sel).previousElementSibling.max, knobBox);
+    await page.focus(turned);
+    await page.keyboard.press(was.value < was.max ? 'ArrowRight' : 'ArrowLeft');
 
-    await page.fill(knobBox, String(Number(knobMax) * 10 + 1));
-    await page.evaluate((sel) => document.querySelector(sel).blur(), knobBox);
-    await new Promise((r) => setTimeout(r, 300));
+    const now = (await firstKnob()).value;
+    const stepped = await knobAt(now);
 
-    const past = await page.evaluate((sel) =>
+    check(now !== was.value && stepped.shown === now && stepped.file === now,
+          'an arrow key turns a knob, its number and the piece: ' +
+          `${JSON.stringify(was)} -> ${JSON.stringify(stepped)}`);
+
+    const typeKnob = async (text) =>
     {
-        const box = document.querySelector(sel);
+        await page.click('#knobs .knob-number');
+        await page.fill('#knobs .knob-box', text);
+        await page.press('#knobs .knob-box', 'Tab');
+    };
 
-        return { shown: box.value,
-                 range: box.previousElementSibling.value };
-    }, knobBox);
+    await typeKnob('');
+    await page.waitForTimeout(300);
 
-    check(Number(past.shown) === Number(knobMax) &&
-          Number(past.range) === Number(knobMax),
-          `and a number past its end is held to it: ${past.shown} of ` +
-          `${knobMax}`);
+    const emptied = await firstKnob();
+
+    check(emptied.value === now && emptied.file === now,
+          `emptying a knob's box moves nothing: ${JSON.stringify(emptied)}`);
+
+    await typeKnob(String(was.max * 10 + 1));
+
+    const past = await knobAt(was.max);
+
+    check(past.value === was.max && past.file === was.max,
+          `a number past its end is held to it: ${JSON.stringify(past)}`);
+
+    /* Drawn again from a piece that now holds the turned value. */
+    await page.click('#loadpiece');
+    await page.evaluate(() => window.solo.settled());
+
+    const again = await firstKnob();
+
+    await page.focus(turned);
+    await page.keyboard.press('Delete');
+
+    const home = await knobAt(was.value);
+
+    check(again.value === was.max && home.value === was.value &&
+          home.file === was.value,
+          'a knob drawn again still resets to the piece as it was opened: ' +
+          `${JSON.stringify(again)} -> ${JSON.stringify(home)}`);
 
     /* A computer key holds an on-screen key and lets it go.
      *
@@ -2888,7 +2882,7 @@ await suite(async () =>
               JSON.stringify(values));
 
         const shown = await page.$eval(
-            '#knobs .panelrow input[type="number"]', (e) => e.value);
+            '#knobs turn-knob', (e) => e.value);
 
         check(Number(shown) === 5,
               `...and the knob strip shows where it went: ${shown}`);
@@ -7620,7 +7614,7 @@ await suite(async () =>
         await page.waitForTimeout(500);
 
         const tapesBefore = await page.evaluate(() => window.solo.tapeDiff());
-        const was = await page.inputValue(knob);
+        const was = await page.$eval('#knobs turn-knob', (k) => k.value);
         const loadBefore = await page.evaluate(() => window.solo.quanta());
 
         await page.focus(knob);
@@ -7628,7 +7622,7 @@ await suite(async () =>
         await page.waitForTimeout(1000);
 
         const load = await page.evaluate(() => window.solo.quanta());
-        const now = await page.inputValue(knob);
+        const now = await page.$eval('#knobs turn-knob', (k) => k.value);
 
         await page.waitForTimeout(1500);
 

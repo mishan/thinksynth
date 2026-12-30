@@ -1189,8 +1189,8 @@ jobs:
         working-directory: wasm/web
         run: node mictest.mjs ../../build-web
 
-      # The solo page itself, which nothing above opens: the octave, the
-      # sliders a piece's knobs are drawn as, the channel's parameter panel
+      # The solo page itself, which nothing above opens: the octave, a
+      # piece's knobs, the channel's parameter panel
       # and a computer key held and let go. Both pages share keyboard.js and
       # panel.js, so this is where a change to either shows up first. Then
       # the composer view,

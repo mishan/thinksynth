@@ -94,6 +94,7 @@ import { Keyboard, TypingKeys, noteName, showRange } from './keyboard.js';
 import { createKeyFocus } from './keyfocus.js';
 import { createFrame } from './frame.js';
 import { CHOICE, SLIDER, numberIn, showPanel } from './panel.js';
+import './knob/knob.js';
 import { keepOffline, offerInstall } from './offline.js';
 import * as packs from './packs.js';
 import * as patch from './patch.js';
@@ -4332,7 +4333,7 @@ async function drawKnobs ()
 
         if (value !== null)
             synth.knobWrite({ at: -1, knob: Number(row), value });
-    });
+    }, `${piecesChosen} ${piece.name}`);
 }
 
 /* ---- the channels row ---- */

@@ -760,12 +760,21 @@ details { margin: 0.8em 0; }
     margin: 0.8em 0;
 }
 
-/* The knobs a piece declared, drawn by panel.js the way the channel's
-   parameters are -- same rows, same wrapping, same column pairs. All this
-   has to say is that a knob is a knob and gets a little more room than a
-   parameter, since a piece declares a handful where a patch declares
-   thirty. */
-#knobs { margin: 0.8em 0; }
+/* The knobs a piece declared, which panel.js draws as knobs: side by side,
+   as many as fit. */
+#knobs { margin: 0.8em 0; --knob-ink: var(--fg); --knob-val: var(--accent); }
+
+#knobs .panelrows
+{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0.25rem 0;
+}
+
+/* Four across a phone. */
+#knobs .panelknob { display: block; }
+#knobs turn-knob { width: 5rem; }
 
 /* One line per channel the piece touches: its number, then what is on it.
    The numbers are a column of their own so the row reads down as a list of
@@ -1111,9 +1120,8 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
         display: none;
     }
 
-    /* A slider a thumb can find, in the knob strip and in the parameter
-       panel alike -- both are panel.js's rows now. */
-    #knobs input[type="range"], #params input[type="range"] { height: 44px; }
+    /* A slider a thumb can find. */
+    #params input[type="range"] { height: 44px; }
 }
 
 /* ---- a narrow screen ---- */
@@ -1438,7 +1446,7 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
 
 /* WCAG 2.2's minimum target: rows 0.3rem apart put a 16-pixel slider's
    neighbors inside its 24 pixels. A touch screen's 44 is further down. */
-#knobs input, #params input { min-height: 24px; }
+#params input { min-height: 24px; }
 
 /* One grid for the whole block, and each row a subgrid of it.
  *

@@ -61,6 +61,7 @@ import { createSynth } from './host.js';
 import { Keyboard, TypingKeys, showRange } from './keyboard.js';
 import { createKeyFocus } from './keyfocus.js';
 import { numberIn, showPanel } from './panel.js';
+import './knob/knob.js';
 import { Mesh } from './mesh.js';
 import { midiAvailable, midiToggle } from './midi.js';
 import { MidiOutControls } from './midioutui.js';
@@ -1713,7 +1714,7 @@ async function drawKnobs ()
 
                                  if (value !== null)
                                      writeKnob(Number(row), value);
-                             });
+                             }, `${pieceName(doc)} ${piece.name}`);
 }
 
 /* Beside the choice, what it costs: the round trip to the relay, which is
