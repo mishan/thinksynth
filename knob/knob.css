@@ -23,16 +23,16 @@
  */
 
 turn-knob {
-    --_cap: var(--knob-cap, light-dark(#ffffff, #3a333e));
-    --_low: var(--knob-low, light-dark(#b9aebe, #17131a));
-    --_high: var(--knob-high, light-dark(#ffffff52, #a095a822));
-    --_edge: var(--knob-edge, light-dark(#82788a, #8a808f));
-    --_ink: var(--knob-ink, light-dark(#231c26, #ede7ef));
-    --_val: var(--knob-val, light-dark(#017890, #26c4e8));
+    --_cap: var(--knob-cap, #ffffff);
+    --_low: var(--knob-low, #b9aebe);
+    --_high: var(--knob-high, #ffffff52);
+    --_edge: var(--knob-edge, #82788a);
+    --_ink: var(--knob-ink, #231c26);
+    --_val: var(--knob-val, #017890);
     --_touch: max(44px, 2.75rem);
 
     display: inline-grid;
-    grid-template-rows: 2.1rem auto auto;
+    grid-template-rows: minmax(2.1rem, auto) auto auto;
     justify-items: center;
     align-content: start;
     width: 5.5rem;
@@ -43,9 +43,40 @@ turn-knob {
     border-radius: 0.4rem;
 }
 
-turn-knob:has(input[type=range]:focus-visible) {
+/* Chromium hides whatever has this attribute, for a feature of its own. */
+:where(turn-knob[unbounded]) { visibility: inherit; }
+
+/* Without light-dark() the defaults follow the system alone. */
+@media (prefers-color-scheme: dark) {
+    turn-knob {
+        --_cap: var(--knob-cap, #3a333e);
+        --_low: var(--knob-low, #17131a);
+        --_high: var(--knob-high, #a095a822);
+        --_edge: var(--knob-edge, #8a808f);
+        --_ink: var(--knob-ink, #ede7ef);
+        --_val: var(--knob-val, #26c4e8);
+    }
+}
+
+@supports (color: light-dark(red, red)) {
+    turn-knob {
+        --_cap: var(--knob-cap, light-dark(#ffffff, #3a333e));
+        --_low: var(--knob-low, light-dark(#b9aebe, #17131a));
+        --_high: var(--knob-high, light-dark(#ffffff52, #a095a822));
+        --_edge: var(--knob-edge, light-dark(#82788a, #8a808f));
+        --_ink: var(--knob-ink, light-dark(#231c26, #ede7ef));
+        --_val: var(--knob-val, light-dark(#017890, #26c4e8));
+    }
+}
+
+turn-knob:has(input[type=range]:focus) {
     outline: 2px solid var(--_ink);
     outline-offset: 2px;
+}
+
+/* Clicked or touched: still the one the wheel turns. */
+turn-knob:has(input[type=range][data-pointed]:focus) {
+    outline: 1px solid var(--_edge);
 }
 
 turn-knob .knob-name {
@@ -53,6 +84,10 @@ turn-knob .knob-name {
     padding-bottom: 0.15rem;
     overflow-wrap: anywhere;
 }
+
+/* Named from outside. */
+turn-knob:has(.knob-name:empty) { grid-template-rows: 0 auto auto; }
+turn-knob .knob-name:empty { padding: 0; }
 
 turn-knob .knob-face {
     position: relative;
@@ -62,14 +97,14 @@ turn-knob .knob-face {
     height: max(var(--_touch), var(--_d));
     --_d: 3.125rem;
     cursor: ns-resize;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
 }
 
-turn-knob[size=l] .knob-face { --_d: 4.75rem; }
-turn-knob[size=s] .knob-face { --_d: 1.875rem; }
+turn-knob[data-size=l] .knob-face { --_d: 4.75rem; }
+turn-knob[data-size=s] .knob-face { --_d: 1.875rem; }
 
 turn-knob svg {
     width: var(--_d);
@@ -119,7 +154,7 @@ turn-knob .knob-number {
     cursor: text;
 }
 
-turn-knob[size=l] .knob-number { font-size: 1rem; font-weight: 600; }
+turn-knob[data-size=l] .knob-number { font-size: 1rem; font-weight: 600; }
 turn-knob .knob-number[aria-disabled=true] { cursor: default; }
 
 turn-knob .knob-edit {
@@ -128,13 +163,16 @@ turn-knob .knob-edit {
     left: 50%;
     translate: -50% 0;
     display: flex;
+    width: max-content;
     gap: 0.25rem;
     z-index: 1;
 }
 
 turn-knob .knob-box {
     box-sizing: border-box;
+    flex: 0 1 4.5rem;
     width: 4.5rem;
+    min-width: 0;
     height: var(--_touch);
     padding: 0 0.2rem;
     text-align: center;
@@ -145,8 +183,15 @@ turn-knob .knob-box {
     border-radius: 0.3rem;
 }
 
+turn-knob .knob-box[aria-invalid] {
+    outline: 2px dashed var(--_ink);
+    outline-offset: 1px;
+}
+
+/* Large text in a narrow place shrinks these, to no less than a finger. */
 turn-knob .knob-step {
-    width: var(--_touch);
+    flex: 0 1 var(--_touch);
+    min-width: 44px;
     height: var(--_touch);
     padding: 0;
     font-size: 1.25rem;
@@ -177,4 +222,7 @@ turn-knob .knob-bubble {
     turn-knob svg { opacity: 0 !important; }
     turn-knob .knob-face input { opacity: 1; }
     turn-knob .knob-face { width: 100%; }
+    turn-knob:has([data-locked]) :is(.knob-name, .knob-number) {
+        color: GrayText;
+    }
 }
