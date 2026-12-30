@@ -32,7 +32,7 @@
  *
  *   web-piece.png   mirrorball.gen playing: the canvas, knobs and roll
  *   web-band.png    village.gen as a band: a card per player, playing
- *   web-phone.png   the same piece on a phone, the roll in front
+ *   web-phone.png   the same piece on a phone, the roll open under it
  */
 
 /* Under scripts/headless.sh unless THINK_TEST_HEADLESS=0: see headless.mjs. */
@@ -123,8 +123,10 @@ try
     /* The canvas in front of the sequencer, which a piece with no grid
        tracks leaves empty. */
     await desk.evaluate(() => window.solo.pane('present', 'composerview'));
+    await desk.click('#framestrip-roll');
     await play(desk);
     await shoot(desk, 'web-piece.png');
+    await desk.click('#framestrip-roll');
 
     /* The band with two players moved off where they were written, so
        the picture shows what the band is for. */

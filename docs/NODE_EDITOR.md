@@ -35,8 +35,8 @@ behaviour and layout.
 registers nor owns the result, so looking at a DSP cannot disturb the tree a
 channel is playing.
 
-**The browser's editor** is the page's Patch graph pane, on the solo page and
-in a room. On the solo page it shows the current channel's instrument
+**The browser's editor** is the page's Patch graph, on the solo page (the Graph
+view of Patch mode) and in a room. On the solo page it shows the current channel's instrument
 ([GUI.md](GUI.md) 3). Its File list is the `.dsp` files the page has: the one playing in
 patch mode, or the ones a piece's instruments name. An edit is spliced into
 that text with the same `NodeEdit::Text` and `NodeLayout::Text` calls the
