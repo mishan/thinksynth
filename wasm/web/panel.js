@@ -247,8 +247,9 @@ function widen (input, row, value)
 
 /* What a row is measured in: a duration's units, or what its label says, which
    is where a patch writes that a plain number is hertz. */
+const IN_LABEL = /\s*\((ms|s|Hz|cents|semitones|dB)\)$/;
 const unitOf = ({ units, label = '' }) =>
-    units || (/\((ms|s|Hz)\)$/.exec(label)?.[1] ?? '');
+    units || (IN_LABEL.exec(label)?.[1] ?? '');
 
 /* Where a time or a frequency sits along its slider, from 0 to 1, and the
  * value there; null for a row whose slider is even.
@@ -438,7 +439,8 @@ function makeSlider (row, emit, bound)
     return box;
 }
 
-const SPOKEN = { ms: 'milliseconds', s: 'seconds', Hz: 'hertz' };
+const SPOKEN = { ms: 'milliseconds', s: 'seconds', Hz: 'hertz',
+                 dB: 'decibels' };
 
 /* A <turn-knob>, whose own label and number are the whole row; `home' is what
    it resets to. The page imports knob/knob.js, which defines it: this module
@@ -452,13 +454,13 @@ function makeKnob (row, emit, bound, home)
     const clean = (v) => Number(spell(v, row.decimals));
 
     Object.assign(knob, {
-        label: row.label.replace(/\s*\((ms|s|Hz)\)$/, ''),
+        label: row.label.replace(IN_LABEL, ''),
         min: row.lo, max: row.hi, decimals: row.decimals,
         default: clean(home),
         /* A short range of whole numbers clicks from one to the next; over a
            long one that would be a thousand arrow presses. */
         step: row.decimals === 0 && row.hi - row.lo <= 255 ? 1 : 0,
-        unit, unitLong: SPOKEN[unit] ?? unit,
+        unit: unit === 'semitones' ? 'st' : unit, unitLong: SPOKEN[unit] ?? unit,
         travel: travel(row) === null ? 'even' : row.lo > 0 ? 'ratio' : 'cubed',
         widens: row.bounded === false, locked: !row.editable,
         value: clean(row.value),
@@ -735,11 +737,13 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
 
     if (homes !== null && row.kind === SLIDER)
     {
-        if (!homes.has(row.knob))
-            homes.set(row.knob, row.value);
+        const name = row.knob || row.id;
+
+        if (!homes.has(name))
+            homes.set(name, row.value);
 
         line.classList.add('panelknob');
-        line.append(makeKnob(row, emit, bound, homes.get(row.knob)));
+        line.append(makeKnob(row, emit, bound, homes.get(name)));
 
         return line;
     }
@@ -786,7 +790,7 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
     return line;
 }
 
-/* Per box, what each piece's knobs reset to. */
+/* Per box, what the knobs of each piece or instrument reset to. */
 const knobHomes = new WeakMap();
 
 /* The whole panel into `box', replacing whatever was there.
@@ -805,23 +809,31 @@ const knobHomes = new WeakMap();
  * inferred one and a group of one is not a group, and both of those are
  * settled before any of this runs.
  *
- * With `piece', a name for the piece whose knobs these are, its sliders are
- * drawn as knobs. A knob resets to the value it had when its piece was first
- * drawn in this box: letting go of one writes it into the piece, so the value
- * a later drawing brings is only where it was last left.
+ * With `owner', a name for the piece or the instrument whose controls these
+ * are, its sliders are drawn as knobs, after the menus of their group. A knob
+ * resets to the value it had when its owner was first drawn in this box, as a
+ * list or as knobs: the value a later drawing brings is only where it was last
+ * left. `list' is an owner's sliders as sliders all the same.
  */
-export function showPanel (box, panel, onEdit, onCommit, piece = null)
+export function showPanel (box, panel, onEdit, onCommit, owner = null,
+                           list = false)
 {
     if (!knobHomes.has(box))
         knobHomes.set(box, new Map());
 
-    const pieces = knobHomes.get(box);
+    const owners = knobHomes.get(box);
 
-    if (piece !== null && !pieces.has(piece))
-        pieces.set(piece, new Map());
+    if (owner !== null && !owners.has(owner))
+        owners.set(owner, new Map(panel.rows.map(
+            (row) => [row.knob || row.id, row.value])));
 
-    const homes = pieces.get(piece) ?? null;
+    const homes = list ? null : owners.get(owner) ?? null;
     const bound = new Map();
+    const all = homes === null ? panel.rows
+              : [...panel.rows].sort((a, b) =>
+                    (a.kind === SLIDER) - (b.kind === SLIDER));
+
+    box.classList.toggle('asknobs', homes !== null);
 
     box.replaceChildren();
 
@@ -829,7 +841,7 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
 
     loose.className = 'panelrows';
 
-    for (const row of panel.rows)
+    for (const row of all)
         if (row.group === '')
             loose.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 
@@ -859,7 +871,7 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
         title.textContent = group;
         rows.className = 'panelrows';
 
-        for (const row of panel.rows)
+        for (const row of all)
             if (row.group === group)
                 rows.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 

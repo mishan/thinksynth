@@ -193,6 +193,10 @@ above, and `-` and `=` move both, as do the arrows beside the keys. The page is
 silent until the first press, which turns the sound on wherever it lands. In
 *Patch*, choose **Text** to edit the `.dsp`, and **Load edits** to hear the change.
 
+An instrument's parameters open as knobs if it names groups for them, and as a
+list of sliders if not. **Knobs** and **List** show them the other way, which
+the browser remembers for that instrument.
+
 *Patch*'s **Grow** view changes a patch for you. **Grow** makes one random edit
 to its graph -- a node spliced into a wire, an LFO on a constant, a second
 voice -- and **Evolve** searches for the graph nearest another patch's sound or

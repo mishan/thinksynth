@@ -1989,6 +1989,7 @@ static void checkGroups (const thPanel &panel)
           "a control several nodes read belongs to none of them",
           groupOf(panel, "both"));
 
+    check(panel.named, "a panel with a group its author declared says so");
     check(groupsOf(panel) == "osc,Filter",
           "the groups are listed in the order they were first seen",
           groupsOf(panel));

@@ -69,7 +69,7 @@ const until = (page, f, arg) => page.waitForFunction(f, arg, { timeout: 5000 })
     .then(() => true, () => false);
 const listed = (page) => page.$$eval('#midimaps li', (l) => l.map((i) => i.firstChild.textContent.trim()));
 
-/* A control on the panel moved by hand, as a drag or a pick does. */
+/* A menu on the panel picked from by hand. */
 const move = (page, selector, value) => page.$eval(selector, (e, v) =>
 {
     e.value = v;
@@ -103,20 +103,21 @@ try
 
     const slider = await page.evaluate(() => window.solo.chanParams().rows
         .find((r) => r.kind === 0 && r.knob === '' && r.hi > r.lo));
-    const range = `#params [data-row="${slider.id}"] input[type="range"]`;
+    const knob = `#params [data-row="${slider.id}"] turn-knob`;
+    const turnDown = () => page.press(`${knob} input[type="range"]`, 'Home');
 
     await page.click('#midilearn');
-    await move(page, range, slider.lo);
+    await turnDown();
     await turn(page, 'k1', 74, 0, 10);
     check(JSON.stringify(await listed(page)) === JSON.stringify([`Ch 1 CC 74 -> ${slider.id}`]),
-          'Learn, a slider moved and a knob turned: the knob is listed against it',
+          'Learn, a control moved and a knob turned: the knob is listed against it',
           JSON.stringify(await listed(page)));
 
     await turn(page, 'k1', 74, 10, 127);
     check(await until(page, ([s, hi]) => Math.abs(document.querySelector(s).value - hi) < 1e-6,
-                      [range, slider.hi]),
-          'and turned all the way, the panel shows the slider at its end',
-          await page.$eval(range, (e) => e.value));
+                      [knob, slider.hi]),
+          'and turned all the way, the panel shows the control at its end',
+          await page.$eval(knob, (e) => e.value));
 
     const menu = '#params [data-row="wave1"] select';
 
@@ -132,7 +133,7 @@ try
           'and on the middle one from half way', await page.$eval(menu, (e) => e.value));
 
     await page.click('#midilearn');
-    await move(page, range, slider.lo);
+    await turnDown();
     await turn(page, 'k1', 64, 0, 127);
     await turn(page, 'k1', 64, 127, 0);
     check((await listed(page)).length === 2, 'the pedal is never learned as a knob');

@@ -141,6 +141,37 @@ function saveLineNumbers (on)
     }
 }
 
+/* The instruments whose parameters somebody has asked to see the other way:
+   { "organ0.dsp": "knobs" }. */
+const PARAMS_AS = 'thinksynth:paramsas';
+
+const paramsAs = (() =>
+{
+    try
+    {
+        return new Map(Object.entries(
+            JSON.parse(localStorage.getItem(PARAMS_AS)) ?? {}));
+    }
+    catch
+    {
+        return new Map();
+    }
+})();
+
+function saveParamsAs (dsp, as)
+{
+    paramsAs.set(dsp, as);
+
+    try
+    {
+        localStorage.setItem(PARAMS_AS,
+                             JSON.stringify(Object.fromEntries(paramsAs)));
+    }
+    catch
+    {
+    }
+}
+
 const VELOCITY = 100;
 
 /* The mod wheel and expression controllers (TH_MIDI_CC_MODWHEEL and
@@ -1486,6 +1517,9 @@ function showLatency ()
    box may hold an edit nobody has loaded. */
 let onChannel = null;
 
+/* How many times it has: what a knob resets to is the loaded graph's. */
+let patchLoads = 0;
+
 /* `keep': the text box's graph again -- Load, an edit on the canvas, a
    grown graph -- whose tuning is the channel's and goes on. A patch chosen
    from the menu, or patch mode entered, starts in 12-TET. */
@@ -1530,6 +1564,7 @@ async function loadPatch (keep = false)
     if (ok)
     {
         onChannel = text;
+        patchLoads++;
         grow.loaded(text);
     }
 
@@ -4931,6 +4966,13 @@ async function tune (channel, kind, text = '', fallback = '', asked = null)
     paramsDrawn = paramsDrawn.catch(() => {}).then(() => showParams());
 }
 
+/* The graph whose parameters the panel has, by file name. */
+function paramGraph (channel)
+{
+    return playsPatch() ? $('patch').value
+         : placed.get(channel)?.dsp ?? loaded[channel] ?? '';
+}
+
 async function showParams ()
 {
     if (synth === null)
@@ -4953,6 +4995,7 @@ async function showParams ()
         $('paramwhat').textContent =
             'Nothing on this channel yet; load an instrument.';
         $('tuningrow').hidden = true;
+        $('paramview-as').hidden = true;
 
         return;
     }
@@ -4964,6 +5007,14 @@ async function showParams ()
     $('paramwhat').textContent =
         `${panel.rows.length} parameters on channel ${channel + 1}`;
 
+    const dsp = paramGraph(channel);
+    const as = paramsAs.get(dsp) ?? (panel.named ? 'knobs' : 'list');
+
+    $('paramview-as').hidden = false;
+
+    for (const one of document.getElementsByName('paramsas'))
+        one.checked = one.value === as;
+
     const setValue = showPanel(
         $('params'), panel,
         async (row, text) =>
@@ -4974,7 +5025,12 @@ async function showParams ()
                so. Here rather than in the poll because an edit is a thing
                that happened once and a poll is a thing that runs for ever. */
             await showEdited();
-        });
+        },
+        undefined,
+        playsPatch() ? `patch ${patchLoads}`
+                     : `${textMode} ${opened[textMode]} ${channel} ` +
+                       (placed.get(channel)?.patch || dsp),
+        as === 'list');
 
     params = { channel, panel, setValue };
     midiMap.draw();
@@ -6608,6 +6664,13 @@ async function init ()
         has: (arg) => params === null || params.channel !== controlChannel() ||
                       params.panel.rows.some((r) => r.id === arg),
     });
+
+    for (const one of document.getElementsByName('paramsas'))
+        one.addEventListener('change', () =>
+        {
+            saveParamsAs(paramGraph(paramChannel()), one.value);
+            paramsDrawn = paramsDrawn.catch(() => {}).then(() => showParams());
+        });
 
     /* Learn's control: a row moved that a knob can set. */
     $('params').addEventListener('input', (e) =>

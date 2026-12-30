@@ -1271,6 +1271,100 @@ await suite(async () =>
           risen.box < 0.02 * time.hi,
           `and the arrow keys leave its foot: ${JSON.stringify(risen)}`);
 
+    /* ---- as knobs, or as a list ---- */
+
+    await pickMode(page, 'patch');
+
+    const firstPatch = await page.inputValue('#patch');
+    const openPatch = async (name) =>
+    {
+        await page.selectOption('#patch', name);
+        await page.evaluate(() => window.solo.settled());
+    };
+    const showAs = async (as) =>
+    {
+        await page.check(`[name="paramsas"][value="${as}"]`);
+        await page.evaluate(() => window.solo.settled());
+    };
+    const shownAs = () => page.evaluate(async () =>
+    {
+        const panel = await window.solo.chanParams();
+        const box = document.getElementById('params');
+        const sliders = panel.rows.filter((r) => r.kind === 0).length;
+        const knobs = box.querySelectorAll('turn-knob').length;
+
+        return { as: document.querySelector('[name="paramsas"]:checked')?.value,
+                 named: panel.named, knobs, sliders,
+                 whole: box.querySelectorAll('.panelrow').length ===
+                        panel.rows.length &&
+                        knobs === (box.matches('.asknobs') ? sliders : 0) };
+    });
+    const views = [];
+
+    for (const [name, as] of [['organ0.dsp', null], ['analog.dsp', null],
+                              ['analog.dsp', 'list'], ['organ0.dsp', 'knobs'],
+                              ['analog.dsp', null], ['organ0.dsp', null]])
+    {
+        await openPatch(name);
+
+        if (as !== null)
+            await showAs(as);
+
+        views.push(await shownAs());
+    }
+
+    check(views.every((v) => v.whole && v.sliders > 0) &&
+          views.map((v) => `${v.named} ${v.as}`).join() ===
+          'false list,true knobs,true list,false knobs,true list,false knobs',
+          'a patch that names its groups opens as knobs and another as a ' +
+          `list, until each is asked for the other way: ` +
+          JSON.stringify(views));
+
+    /* Set in one view, reset in the other. The module is asked again as
+       each is drawn, and only then. */
+    await openPatch('analog.dsp');
+
+    const resRow = '#params [data-row="res"]';
+    const heldRes = () => page.evaluate(async () =>
+        Number((await window.solo.chanParams()).rows
+            .find((r) => r.id === 'res').value.toFixed(4)));
+    const resWas = await heldRes();
+
+    await page.fill(`${resRow} .value`, '0.8');
+    await page.dispatchEvent(`${resRow} .value`, 'change');
+    await showAs('knobs');
+
+    const resSet = await heldRes();
+    const resKnob = await page.$eval(`${resRow} turn-knob`, (k) => k.value);
+
+    await page.focus(`${resRow} input[type="range"]`);
+    await page.keyboard.press('Delete');
+    await showAs('list');
+
+    const resBack = await heldRes();
+
+    check(resSet === 0.8 && resKnob === 0.8 && resBack === resWas &&
+          resWas !== 0.8,
+          'a value set in the list is on the knob, which resets to the ' +
+          `patch's: ${resWas}, ${resSet}, ${resKnob}, ${resBack}`);
+
+    await openPatch('organ0.dsp');
+
+    const later = await page.context().newPage();
+
+    await later.goto(page.url());
+    await started(later);
+    await pickMode(later, 'patch');
+    await later.selectOption('#patch', 'organ0.dsp');
+    await later.evaluate(() => window.solo.settled());
+
+    const remembered = await later.$eval('#params', (box) =>
+        box.querySelectorAll('turn-knob').length);
+
+    check(remembered > 0, `and the next visit has it as it was asked: ${remembered} knobs`);
+    await later.close();
+    await openPatch(firstPatch);
+
     await pickMode(page, 'piece');
     await page.selectOption('#piece', PIECE);
 

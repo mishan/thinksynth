@@ -462,7 +462,9 @@ of them — and those are strings rather than knobs. `.widget` is the line the
 format already draws between the two: **316 chanargs, 206 controls.**
 
 `.group` is metadata the engine never reads. It exists so an editor can draw an
-envelope's four sliders as one titled block rather than four unrelated rows:
+envelope's four sliders as one titled block rather than four unrelated rows.
+The web page also opens a patch that has such a block as knobs rather than as a
+list of sliders:
 
 ```
 @a = 5 ms;
