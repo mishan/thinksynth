@@ -177,8 +177,8 @@ Two things to play: a patch -- one `.dsp` -- and a piece, a `.gen` composed as
 it plays, with the knobs it declares as sliders and a piano roll of what it
 delivered. Either is played from the keys on screen or from the computer
 keyboard, and the page works on a phone: the keys take as many octaves as the
-screen has room for, several fingers at once, and a phone held sideways keeps
-them under the thumbs while the rest of the page scrolls past.
+screen has room for, several fingers at once, and a phone opens them from the
+**Keys** button at the bottom.
 
 The solo page installs as an app (the browser's Install item, or Add to Home
 Screen) and keeps itself for offline use: once loaded over https it plays with
@@ -190,10 +190,10 @@ synth's.
 Play -- touch or click the keys, or use the computer
 keyboard: `Z` to `/` is an octave and a bit from C, `Q` to `P` the octave
 above, and `-` and `=` move both, as do the arrows beside the keys. The page is
-silent until the first press, which turns the sound on wherever it lands. Open
-**Patch source** to edit the `.dsp`, and **Load** to hear the change.
+silent until the first press, which turns the sound on wherever it lands. In
+*Patch*, choose **Text** to edit the `.dsp`, and **Load edits** to hear the change.
 
-*Grow* mode changes a patch for you. **Grow** makes one random edit
+*Patch*'s **Grow** view changes a patch for you. **Grow** makes one random edit
 to its graph -- a node spliced into a wire, an LFO on a constant, a second
 voice -- and **Evolve** searches for the graph nearest another patch's sound or
 a recording's. Each graph lands in a list, and the keys play whichever row
@@ -202,7 +202,7 @@ is evolving toward. **Keep** downloads the chosen graph as a `.dsp`.
 
 Switch to *Piece* for the other half: pick one of the shipped `.gen` files
 and press **Play**. The sliders are whatever knobs the piece
-declared and move it as it runs; the roll is what the scheduler has
+declared and move it as it runs; the **Piano roll** strip is what the scheduler has
 delivered, a color per channel. The keyboard still plays, into whatever
 chains the piece routed `input midi` to.
 
@@ -222,7 +222,7 @@ to change. All of it but a Rest in a piece with no scenes is written into the
 
 ![The web page's band, playing village.gen](screenshots/web-band.png)
 
-Under the roll is a line for each channel the piece touches. A piece that
+**Channels** has a line for each channel the piece touches. A piece that
 carries its own instruments has aimed them itself and says so. One whose
 sinks just name channels -- `fern.gen` asks for something plucked and a soft
 pad -- is asking the reader to aim them, and the page fills each from the
