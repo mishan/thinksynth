@@ -1989,6 +1989,7 @@ static void checkGroups (const thPanel &panel)
           "a control several nodes read belongs to none of them",
           groupOf(panel, "both"));
 
+    check(panel.named, "a panel with a group its author declared says so");
     check(groupsOf(panel) == "osc,Filter",
           "the groups are listed in the order they were first seen",
           groupsOf(panel));
@@ -1996,8 +1997,9 @@ static void checkGroups (const thPanel &panel)
     /* Loose rows first, then each group's rows together, and a dissolved
        group's row keeps its place among the loose ones rather than being
        swept to the end. */
-    check(idsOf(panel) == "amp,both,lonely,quant,cutoff,decay,wave,fa,fb",
-          "the loose rows come first and each group's rows are contiguous",
+    check(idsOf(panel) == "amp,quant,lonely,both,decay,cutoff,wave,fa,fb",
+          "the loose rows come first and each group's rows are contiguous, "
+          "in the file's order",
           idsOf(panel));
 }
 
@@ -2031,6 +2033,16 @@ static void checkEdits (ArgPanel &argPanel, thSynth &synth)
     check(argPanel.deliver(edit) &&
           fabs((double)(*cutoff)[0] - 0.5) < 1e-6,
           "delivering does", to_string((double)(*cutoff)[0]));
+
+    thPanel moved;
+
+    argPanel.build(moved);
+
+    const thPanelRow *row = moved.find("cutoff");
+
+    check(row && fabs(row->value - 0.5) < 1e-6 && fabs(row->home - 0.25) < 1e-6,
+          "and what it resets to is still what it was loaded with",
+          row ? to_string(row->home) : "no row");
 
     /* The catching-up guard. Without it a MIDI controller moving this arg
        moves the control, which reports an edit, which marks the patch
@@ -2397,7 +2409,7 @@ static void checkEffect (thSynth &synth, const string &file)
     thPanel panel;
 
     check(fx.build(panel), "the effect has a panel of its own");
-    check(idsOf(panel) == "trim,wet",
+    check(idsOf(panel) == "wet,trim",
           "and it holds the effect's controls, not the instrument's",
           idsOf(panel));
 

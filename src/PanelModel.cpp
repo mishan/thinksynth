@@ -197,6 +197,7 @@ void thPanelBuilder::add (const thPanelRow &row, const string &declared,
 {
     rows_.push_back(row);
     groups_.push_back(declared.empty() ? inferred : declared);
+    declared_.push_back(!declared.empty());
 }
 
 /* ---- the readout ---------------------------------------------------- */
@@ -228,7 +229,9 @@ string thPanelToJson (const thPanel &panel)
         jsonString(out, panel.groupOrder[i]);
     }
 
-    out += "],\"knobs\":[";
+    out += "],\"named\":";
+    out += panel.named ? "true" : "false";
+    out += ",\"knobs\":[";
 
     for (size_t i = 0; i < panel.knobs.size(); i++)
     {
@@ -261,6 +264,13 @@ string thPanelToJson (const thPanel &panel)
         jsonString(out, row.units);
         out += ",\"value\":";
         jsonNumber(out, row.value);
+
+        if (std::isfinite(row.home))
+        {
+            out += ",\"home\":";
+            jsonNumber(out, row.home);
+        }
+
         out += ",\"text\":";
         jsonString(out, row.text);
         out += ",\"lo\":";
@@ -407,6 +417,12 @@ void thPanelBuilder::finish (thPanel &panel) const
         for (size_t g = 0; g < order.size(); g++)
             if (order[g] == groups_[i] && count[g] > 1)
                 kept[i] = groups_[i];
+
+    panel.named = false;
+
+    for (size_t i = 0; i < rows_.size(); i++)
+        if (declared_[i] && !kept[i].empty())
+            panel.named = true;
 
     panel.groupOrder.clear();
     panel.rows.clear();

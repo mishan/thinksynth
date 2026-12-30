@@ -247,8 +247,9 @@ function widen (input, row, value)
 
 /* What a row is measured in: a duration's units, or what its label says, which
    is where a patch writes that a plain number is hertz. */
+const IN_LABEL = /\s*\((ms|s|Hz|cents|semitones|dB)\)$/;
 const unitOf = ({ units, label = '' }) =>
-    units || (/\((ms|s|Hz)\)$/.exec(label)?.[1] ?? '');
+    units || (IN_LABEL.exec(label)?.[1] ?? '');
 
 /* Where a time or a frequency sits along its slider, from 0 to 1, and the
  * value there; null for a row whose slider is even.
@@ -438,7 +439,22 @@ function makeSlider (row, emit, bound)
     return box;
 }
 
-const SPOKEN = { ms: 'milliseconds', s: 'seconds', Hz: 'hertz' };
+const SPOKEN = { ms: 'milliseconds', s: 'seconds', Hz: 'hertz',
+                 dB: 'decibels' };
+
+/* A label under its group's name, without the words the two begin with: Bark
+   Decay in Bark is Decay, and Bark is Bark. */
+function within (group, label)
+{
+    const words = label.split(' ');
+    const said = group.split(' ');
+    let n = 0;
+
+    while (n < words.length - 1 && words[n] === said[n])
+        n++;
+
+    return /^\d/.test(words[n]) ? label : words.slice(n).join(' ');
+}
 
 /* A <turn-knob>, whose own label and number are the whole row; `home' is what
    it resets to. The page imports knob/knob.js, which defines it: this module
@@ -452,13 +468,13 @@ function makeKnob (row, emit, bound, home)
     const clean = (v) => Number(spell(v, row.decimals));
 
     Object.assign(knob, {
-        label: row.label.replace(/\s*\((ms|s|Hz)\)$/, ''),
+        label: within(row.group, row.label.replace(IN_LABEL, '')),
         min: row.lo, max: row.hi, decimals: row.decimals,
         default: clean(home),
         /* A short range of whole numbers clicks from one to the next; over a
            long one that would be a thousand arrow presses. */
         step: row.decimals === 0 && row.hi - row.lo <= 255 ? 1 : 0,
-        unit, unitLong: SPOKEN[unit] ?? unit,
+        unit: unit === 'semitones' ? 'st' : unit, unitLong: SPOKEN[unit] ?? unit,
         travel: travel(row) === null ? 'even' : row.lo > 0 ? 'ratio' : 'cubed',
         widens: row.bounded === false, locked: !row.editable,
         value: clean(row.value),
@@ -739,7 +755,8 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
             homes.set(row.knob, row.value);
 
         line.classList.add('panelknob');
-        line.append(makeKnob(row, emit, bound, homes.get(row.knob)));
+        line.append(makeKnob(row, emit, bound,
+                             row.home ?? homes.get(row.knob)));
 
         return line;
     }
@@ -786,6 +803,21 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
     return line;
 }
 
+/* Rows under a heading that folds them away, open to begin with. */
+function folding (name, rows)
+{
+    const block = document.createElement('details');
+    const title = document.createElement('summary');
+
+    block.open = true;
+    block.className = 'panelgroup';
+    block.setAttribute('aria-label', name);
+    title.textContent = name;
+    block.append(title, rows);
+
+    return block;
+}
+
 /* Per box, what each piece's knobs reset to. */
 const knobHomes = new WeakMap();
 
@@ -805,10 +837,12 @@ const knobHomes = new WeakMap();
  * inferred one and a group of one is not a group, and both of those are
  * settled before any of this runs.
  *
- * With `piece', a name for the piece whose knobs these are, its sliders are
- * drawn as knobs. A knob resets to the value it had when its piece was first
- * drawn in this box: letting go of one writes it into the piece, so the value
- * a later drawing brings is only where it was last left.
+ * With `piece', a name for the piece whose knobs these are or '' for an
+ * instrument's, its sliders are drawn as knobs, after the menus of their group.
+ * An instrument's row says what it resets to. A piece's knob resets to the
+ * value it had when its piece was first drawn in this box: letting go of one
+ * writes it into the piece, so the value a later drawing brings is only where
+ * it was last left.
  */
 export function showPanel (box, panel, onEdit, onCommit, piece = null)
 {
@@ -822,6 +856,11 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
 
     const homes = pieces.get(piece) ?? null;
     const bound = new Map();
+    const all = homes === null ? panel.rows
+              : [...panel.rows].sort((a, b) =>
+                    (a.kind === SLIDER) - (b.kind === SLIDER));
+
+    box.classList.toggle('asknobs', homes !== null);
 
     box.replaceChildren();
 
@@ -829,7 +868,7 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
 
     loose.className = 'panelrows';
 
-    for (const row of panel.rows)
+    for (const row of all)
         if (row.group === '')
             loose.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 
@@ -850,22 +889,21 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
 
     for (const group of groups)
     {
-        const block = document.createElement('details');
-        const title = document.createElement('summary');
         const rows = document.createElement('div');
 
-        block.open = true;
-        block.className = 'panelgroup';
-        title.textContent = group;
         rows.className = 'panelrows';
 
-        for (const row of panel.rows)
+        for (const row of all)
             if (row.group === group)
                 rows.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
 
-        block.append(title, rows);
-        box.append(block);
+        box.append(folding(group, rows));
     }
+
+    /* Among knobs under headings, what is in no group has one too, and is at
+       the end. */
+    if (homes !== null && groups.length > 0 && loose.isConnected)
+        box.append(folding('General', loose));
 
     return (id, value, text) => bound.get(id)?.(value, text);
 }

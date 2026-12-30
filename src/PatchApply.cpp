@@ -199,6 +199,13 @@ thPatchApplied thPatchApply (thSynth *synth, int channel,
         }
     }
 
+    /* The patch's values are what its controls reset to. */
+    for (const thArgMap &args : { synth->getChanArgs(channel),
+                                  synth->getEffectArgs(channel) })
+        for (const auto &a : args)
+            if (a.second != NULL)
+                a.second->settle();
+
     return out;
 }
 

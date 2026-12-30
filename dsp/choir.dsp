@@ -27,6 +27,7 @@ category "Strings and pads";
     @vowel.min = 0;
     @vowel.max = 4;
     @vowel.label = "Vowel (a e i o u)";
+    @vowel.group = "Voice";
 
     # How far either side of `Vowel' each voice's mouth drifts.
     @mouth = 0.4;
@@ -34,12 +35,14 @@ category "Strings and pads";
     @mouth.min = 0;
     @mouth.max = 1;
     @mouth.label = "Mouth Drift";
+    @mouth.group = "Voice";
 
     @gender = 0;
     @gender.widget = 1;
     @gender.min = -1;
     @gender.max = 1;
     @gender.label = "Gender";
+    @gender.group = "Voice";
 
     # The spread of the section's pitches, in cents.
     @spread = 30;
@@ -47,30 +50,35 @@ category "Strings and pads";
     @spread.min = 2;
     @spread.max = 80;
     @spread.label = "Section Spread";
+    @spread.group = "Section";
 
     @breath = 0.04;
     @breath.widget = 1;
     @breath.min = 0;
     @breath.max = 0.3;
     @breath.label = "Breath";
+    @breath.group = "Voice";
 
     @width = 0.5;
     @width.widget = 1;
     @width.min = 0;
     @width.max = 1;
     @width.label = "Width";
+    @width.group = "Section";
 
     @a = 600 ms;
     @a.widget = 1;
     @a.min = 5 ms;
     @a.max = 6000 ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
 
     @r = 2500 ms;
     @r.widget = 1;
     @r.min = 50 ms;
     @r.max = 12000 ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
     @level = 0.5;
     @level.widget = 1;

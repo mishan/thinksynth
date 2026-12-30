@@ -112,6 +112,9 @@ void thChanEffect::copyChanArgs (void)
             continue;
 
         thArg *copy = new thArg(i->second);
+
+        copy->settle();
+
         thArgMap::iterator existing = args_.find(i->first);
 
         if (existing != args_.end())

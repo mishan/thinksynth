@@ -43,106 +43,125 @@ category "Leads and stabs";
     @detune.min = 0;
     @detune.max = 12;
     @detune.label = "Detune (Hz)";
+    @detune.group = "Oscillators";
 
     @sub = 0.3;
     @sub.widget = 1;
     @sub.min = 0;
     @sub.max = 1;
     @sub.label = "Sub Octave";
+    @sub.group = "Oscillators";
 
     @cutoff = 2564;
     @cutoff.widget = 1;
     @cutoff.min = 30;
     @cutoff.max = 12000;
     @cutoff.label = "Cutoff (Hz)";
+    @cutoff.group = "Filter";
 
     @glide = 40 ms;
     @glide.widget = 1;
     @glide.min = 0;
     @glide.max = 2000ms;
     @glide.label = "Cutoff Glide";
+    @glide.group = "Filter";
 
     @fmax = 14415;
     @fmax.widget = 1;
     @fmax.min = 30;
     @fmax.max = 20000;
     @fmax.label = "Envelope Peak (Hz)";
+    @fmax.group = "Filter";
 
     @track = 0;
     @track.widget = 1;
     @track.min = 0;
     @track.max = 2;
     @track.label = "Key Follow";
+    @track.group = "Filter";
 
     @res = 0.45;
     @res.widget = 1;
     @res.min = 0;
     @res.max = 0.95;
     @res.label = "Resonance";
+    @res.group = "Filter";
 
     @drive = 1.6;
     @drive.widget = 1;
     @drive.min = 1;
     @drive.max = 6;
     @drive.label = "Drive";
+    @drive.group = "Filter";
 
     @vibrato = 15;
     @vibrato.widget = 1;
     @vibrato.min = 0;
     @vibrato.max = 100;
     @vibrato.label = "Vibrato (cents)";
+    @vibrato.group = "Vibrato";
     @vibrate = 5.5;
     @vibrate.widget = 1;
     @vibrate.min = 0.5;
     @vibrate.max = 12;
     @vibrate.label = "Vibrato Rate (Hz)";
+    @vibrate.group = "Vibrato";
     @vibdelay = 300 ms;
     @vibdelay.widget = 1;
     @vibdelay.min = 0;
     @vibdelay.max = 2000ms;
     @vibdelay.label = "Vibrato Delay";
+    @vibdelay.group = "Vibrato";
 
     @fa = 4 ms;
     @fa.widget = 1;
     @fa.min = 0;
     @fa.max = 2000ms;
     @fa.label = "Filter Attack";
+    @fa.group = "Filter Envelope";
     @fd = 260 ms;
     @fd.widget = 1;
     @fd.min = 0;
     @fd.max = 5000ms;
     @fd.label = "Filter Decay";
+    @fd.group = "Filter Envelope";
     @fs = 0.25;
     @fs.widget = 1;
     @fs.min = 0;
     @fs.max = 1;
     @fs.label = "Filter Sustain";
+    @fs.group = "Filter Envelope";
     @fr = 200 ms;
     @fr.widget = 1;
     @fr.min = 0;
     @fr.max = 5000ms;
     @fr.label = "Filter Release";
+    @fr.group = "Filter Envelope";
 
     @a = 6 ms;
     @a.widget = 1;
     @a.min = 0;
     @a.max = 2000ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
     @d = 120 ms;
     @d.widget = 1;
     @d.min = 0;
     @d.max = 2000ms;
     @d.label = "Decay";
+    @d.group = "Envelope";
     @s = 0.7;    # 1 = full, 0 = off
     @s.widget = 1;
     @s.min = 0;
     @s.max = 1;
     @s.label = "Sustain";
+    @s.group = "Envelope";
     @r = 120 ms;
     @r.widget = 1;
     @r.min = 0;
     @r.max = 5000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

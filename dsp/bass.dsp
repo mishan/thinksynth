@@ -56,90 +56,106 @@ category "Bass";
     @cutoff.min = 40;
     @cutoff.max = 4000;
     @cutoff.label = "Cutoff (Hz)";
+    @cutoff.group = "Filter";
 
     @depth = 1800;
     @depth.widget = 1;
     @depth.min = 0;
     @depth.max = 8000;
     @depth.label = "Envelope Depth (Hz)";
+    @depth.group = "Filter";
 
     @track = 0;
     @track.widget = 1;
     @track.min = 0;
     @track.max = 2;
     @track.label = "Key Follow";
+    @track.group = "Filter";
 
     @res = 0.8;
     @res.widget = 1;
     @res.min = 0;
     @res.max = 0.99;
     @res.label = "Resonance";
+    @res.group = "Filter";
 
     @accent = 0.72;
     @accent.widget = 1;
     @accent.min = 0.1;
     @accent.max = 0.95;
     @accent.label = "Accent Threshold";
+    @accent.group = "Accent";
 
     @accdepth = 2200;
     @accdepth.widget = 1;
     @accdepth.min = 0;
     @accdepth.max = 8000;
     @accdepth.label = "Accent Depth (Hz)";
+    @accdepth.group = "Accent";
 
     @accres = 0.15;
     @accres.widget = 1;
     @accres.min = 0;
     @accres.max = 0.5;
     @accres.label = "Accent Resonance";
+    @accres.group = "Accent";
 
     @drive = 2.2;
     @drive.widget = 1;
     @drive.min = 1;
     @drive.max = 6;
     @drive.label = "Drive";
+    @drive.group = "Filter";
 
     @fa = 2 ms;
     @fa.widget = 1;
     @fa.min = 0;
     @fa.max = 500ms;
     @fa.label = "Filter Attack";
+    @fa.group = "Filter Envelope";
     @fd = 180 ms;
     @fd.widget = 1;
     @fd.min = 0;
     @fd.max = 3000ms;
     @fd.label = "Filter Decay";
+    @fd.group = "Filter Envelope";
     @fs = 0.1;
     @fs.widget = 1;
     @fs.min = 0;
     @fs.max = 1;
     @fs.label = "Filter Sustain";
+    @fs.group = "Filter Envelope";
     @fr = 120 ms;
     @fr.widget = 1;
     @fr.min = 0;
     @fr.max = 2000ms;
     @fr.label = "Filter Release";
+    @fr.group = "Filter Envelope";
 
     @a = 2 ms;
     @a.widget = 1;
     @a.min = 0;
     @a.max = 500ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
     @d = 400 ms;
     @d.widget = 1;
     @d.min = 0;
     @d.max = 3000ms;
     @d.label = "Decay";
+    @d.group = "Envelope";
     @s = 0.55;
     @s.widget = 1;
     @s.min = 0;
     @s.max = 1;
     @s.label = "Sustain";
+    @s.group = "Envelope";
     @r = 90 ms;
     @r.widget = 1;
     @r.min = 0;
     @r.max = 2000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

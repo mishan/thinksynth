@@ -992,7 +992,11 @@ try
                           ['devices closed',
                            () => still.click('#frame-devices ' +
                                              '.framedrawerclose')]);
-                acts.push(['the sheet up', () => area(still, 'side')]);
+
+                /* Something for Reset to put back. */
+                acts.push(offer.areas.includes('side')
+                    ? ['the sheet up', () => area(still, 'side')]
+                    : ['the text up', () => tab('patchsource')]);
             }
             else
             {
@@ -1063,26 +1067,34 @@ try
                 was = now;
             }
 
-            /* Whatever is on the stage is still there across the fold. */
-            const stage = () => still.evaluate(
-                () => window.solo.pane('layout').stage.join());
+            /* Whatever is on the stage is still there across the fold, or
+               beside it where the wide window has it there. */
+            const stage = (id) => still.evaluate((id) =>
+            {
+                const up = window.solo.pane('layout').stage;
+
+                return !up.includes(id) && document.getElementById(id)
+                    .closest('.framearea')?.checkVisibility()
+                    ? `${id} beside` : up.join();
+            }, id);
 
             for (const id of [...(offer.views.length > 1 ? offer.views : []),
                               ...offer.guests])
             {
                 await view(still, id);
 
-                const at = [await stage()];
+                const at = [await stage(id)];
 
                 for (const to of [folded ? WIDE : NARROW, size])
                 {
                     await still.setViewportSize(to);
                     await still.waitForTimeout(200);
                     await settled();
-                    at.push(await stage());
+                    at.push(await stage(id));
                 }
 
-                if (!at[0].split(',').includes(id) || new Set(at).size > 1)
+                if (!at[0].split(',').includes(id) || at[2] !== at[0] ||
+                    ![at[0], `${id} beside`].includes(at[1]))
                     changed.push(`${pass}: ${id} across the fold: ${
                         at.join(' then ')}`);
             }
@@ -1398,7 +1410,7 @@ try
 
     const BUTTONS = {
         seq: 'side foot', band: 'rail side foot', piece: 'rail side foot',
-        patch: 'side foot', grow: 'side foot',
+        patch: 'foot', grow: 'foot',
     };
 
     for (const { viewport, touch, key } of SIZES)
@@ -1627,15 +1639,47 @@ try
         (b) => [b.textContent, b.dataset.color]);
     const track = await named();
 
+    check(track[0] === 'Rhodes' && track[1] === '5',
+          `the instrument's button says what is on the channel: ${track}`);
+
+    /* A patch opens on what a finger can use, its name over it. */
     await pickMode(phone, 'patch');
     await phone.evaluate(() => window.solo.settled());
 
-    check(track[0] === 'Rhodes' && track[1] === '5' &&
-          (await named())[0] === 'Ladder' &&
-          (await buttons()).length === 2,
-          `the instrument's button says what is on the channel, and a ` +
-          `patch has no Channels: ${track} then ${await named()}`);
+    const patchView = () => phone.evaluate(() => ({
+        stage: window.solo.layout().stage.join(' '),
+        knobs: [...document.querySelectorAll('#params turn-knob')]
+            .filter((k) => k.checkVisibility()).length,
+        picks: document.querySelector('#chrome #patch')?.checkVisibility()
+            ? document.getElementById('patch').selectedOptions[0].textContent
+            : null }));
+    const opened = await patchView();
 
+    await phone.selectOption('#patch', 'rhodes.dsp');
+    await phone.evaluate(() => window.solo.settled());
+
+    const other = await patchView();
+
+    check(opened.stage === 'paramview' && opened.picks === 'Ladder' &&
+          opened.knobs > 0 && other.picks === 'Rhodes' && other.knobs > 0 &&
+          other.knobs !== opened.knobs &&
+          (await buttons()).map((b) => b.split(':')[0]).join() === 'Keys',
+          'a patch opens on its knobs, under the menu of patches: ' +
+          JSON.stringify([opened, other]));
+
+    await view(phone, 'nodeview');
+    await phone.reload();
+    await started(phone);
+    await pickMode(phone, 'patch');
+
+    const leftOn = (await patchView()).stage;
+
+    await view(phone, 'paramview');
+    check(leftOn === 'nodeview' && (await patchView()).stage === 'paramview',
+          `and on the view it was left on after that: ${leftOn}`);
+
+    await pickMode(phone, 'seq');
+    await phone.evaluate(() => window.solo.settled());
     await phone.tap('#framefold-side');
 
     const sheet = () => phone.$eval('#frame-side',
@@ -1649,7 +1693,7 @@ try
 
     await phone.reload();
     await started(phone);
-    await pickMode(phone, 'patch');
+    await pickMode(phone, 'seq');
 
     const shut = await phone.isHidden('#frame-side');
 

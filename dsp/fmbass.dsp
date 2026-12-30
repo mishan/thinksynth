@@ -35,24 +35,28 @@ category "Bass";
     @index.min = 0;
     @index.max = 14;
     @index.label = "Index";
+    @index.group = "Modulator";
 
     @id = 70 ms;
     @id.widget = 1;
     @id.min = 5ms;
     @id.max = 1000ms;
     @id.label = "Index Decay";
+    @id.group = "Modulator";
 
     @is = 0.12;
     @is.widget = 1;
     @is.min = 0;
     @is.max = 1;
     @is.label = "Index Floor";
+    @is.group = "Modulator";
 
     @ratio = 1;
     @ratio.widget = 1;
     @ratio.min = 0.5;
     @ratio.max = 4;
     @ratio.label = "Modulator Ratio";
+    @ratio.group = "Modulator";
 
     # The modulator's own output back into its phase, which fills in the
     # partials between the ones a sine modulator reaches. A quarter of a
@@ -62,6 +66,7 @@ category "Bass";
     @grit.min = 0;
     @grit.max = 1;
     @grit.label = "Growl";
+    @grit.group = "Modulator";
 
     @glide = 45 ms;
     @glide.widget = 1;
@@ -74,12 +79,14 @@ category "Bass";
     @a.min = 0;
     @a.max = 200ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
 
     @d = 400 ms;
     @d.widget = 1;
     @d.min = 20ms;
     @d.max = 4000ms;
     @d.label = "Decay";
+    @d.group = "Envelope";
 
     # The bottom of the slider is a little above zero on purpose: an
     # env::adsr whose decay arrives at a sustain of exactly nothing ends
@@ -90,12 +97,14 @@ category "Bass";
     @s.min = 0.02;
     @s.max = 1;
     @s.label = "Sustain";
+    @s.group = "Envelope";
 
     @r = 90 ms;
     @r.widget = 1;
     @r.min = 5ms;
     @r.max = 2000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

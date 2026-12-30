@@ -100,6 +100,7 @@ thMidiChan::thMidiChan (thSynthTree *mod, float amp, int windowlen,
         a->setMax(MIDIVALMAX);
         a->setLabel("Amplitude");
         a->setWidgetType(thArg::SLIDER);
+        a->settle();
 
         ownArg(a);
         amp_ = a;
@@ -1037,6 +1038,7 @@ void thMidiChan::copyChanArgs (thSynthTree *tree)
         }
 
         newdata = new thArg(data);
+        newdata->settle();
 
         /* Don't leak the arg this replaces. */
         thArgMap::iterator existing = args_.find(i->first);

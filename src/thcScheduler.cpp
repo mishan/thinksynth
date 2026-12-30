@@ -1618,7 +1618,14 @@ thcScheduler::applyValues (const thcInstrument &inst, std::string &why)
     const size_t wired = knobConns_.size();
 
     if (writeValues(inst, why))
+    {
+        /* What the piece wrote is what its controls reset to. */
+        for (const thcInstrumentArg &a : inst.args)
+            if (thArg *arg = findChanArg(inst.channel, a.name))
+                arg->settle();
+
         return true;
+    }
 
     while (knobConns_.size() > wired)
     {

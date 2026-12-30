@@ -20,6 +20,7 @@
 
 #include <stdlib.h>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 
@@ -209,6 +210,7 @@ static thPanelRow rowFor (thArg *arg)
     row.step = pow(10.0, -row.decimals);
     row.valueChars = thPanelValueChars(row.hi, row.decimals);
     row.value = thPanelToDisplay((*arg)[0], row.units);
+    row.home = thPanelToDisplay(arg->loaded(), row.units);
     row.text = thPanelSpell(row.value, row.decimals);
 
     return row;
@@ -247,17 +249,26 @@ bool ArgPanel::build (thPanel &out) const
 
     const std::map<string, string> groups = inferGroups(tree());
 
+    /* In the order the file declares them, which an author chooses: the map's
+       is by name, and draws an envelope as attack, decay, release, sustain. */
+    vector<std::pair<string, thArg *> > shown;
+
+    for (const auto &a : args)
+        if (offers(a.first, a.second))
+            shown.push_back(a);
+
+    std::stable_sort(shown.begin(), shown.end(),
+                     [](const auto &a, const auto &b)
+                     { return a.second->order() < b.second->order(); });
+
     thPanelBuilder build;
 
-    for (thArgMap::const_iterator a = args.begin(); a != args.end(); ++a)
+    for (const auto &a : shown)
     {
-        thArg *arg = a->second;
-
-        if (!offers(a->first, arg))
-            continue;
+        thArg *arg = a.second;
 
         const std::map<string, string>::const_iterator g =
-            groups.find(a->first);
+            groups.find(a.first);
 
         build.add(rowFor(arg), arg->group(),
                   (g == groups.end()) ? string() : g->second);

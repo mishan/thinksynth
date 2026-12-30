@@ -86,6 +86,17 @@ public:
        reads it -- but a patch's controls come in clumps and saying so lets an
        editor draw them as one thing rather than four unrelated rows. */
     const string &group (void) const { return group_; }
+
+    /* Where a control stands among its file's, from 1, so that a panel can
+       draw them as the author wrote them; 0 for one that is no file's, as a
+       channel's own `amp'. */
+    int order (void) const { return order_; }
+
+    /* The value the instrument was loaded with, its patch or piece's over
+       its graph's: what a control resets to, wherever it has been moved
+       since. The GUI thread's alone, as the description is. */
+    float loaded (void) const { return loaded_; }
+    void settle (void) { loaded_ = (values_ && len_ > 0) ? (*this)[0] : 0; }
     const string &units (void) const { return units_; }
     const string &comment (void) const { return comment_; }
 
@@ -139,6 +150,7 @@ public:
 
     void setLabel (const string &label) { label_ = label; };
     void setGroup (const string &group) { group_ = group; };
+    void setOrder (int order) { order_ = order; }
     void setUnits (const string &units) { units_ = units; };
     void setComment (const string &comment) { comment_ = comment; };
     void setMin (float min) { min_ = min; };
@@ -270,6 +282,8 @@ protected:
 
     string label_;
     string group_;           /* This will be displayed in the UI */
+    int order_ = 0;
+    float loaded_ = 0;
     string units_;           /* This will be displayed too. ms, Hz, sec etc.*/
     string comment_;
 

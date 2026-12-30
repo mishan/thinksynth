@@ -50,60 +50,70 @@ category "Keys";
     @bark.min = 0;
     @bark.max = 8;
     @bark.label = "Bark";
+    @bark.group = "Bark";
 
     @bd = 180 ms;
     @bd.widget = 1;
     @bd.min = 10ms;
     @bd.max = 1500ms;
     @bd.label = "Bark Decay";
+    @bd.group = "Bark";
 
     @bar = 0.35;
     @bar.widget = 1;
     @bar.min = 0;
     @bar.max = 1;
     @bar.label = "Tonebar";
+    @bar.group = "Tonebar";
 
     @bard = 320 ms;
     @bard.widget = 1;
     @bard.min = 20ms;
     @bard.max = 2000ms;
     @bard.label = "Tonebar Decay";
+    @bard.group = "Tonebar";
 
     @decay = 2200 ms;
     @decay.widget = 1;
     @decay.min = 200ms;
     @decay.max = 9000ms;
     @decay.label = "Decay";
+    @decay.group = "Ring";
 
     @spread = 1;
     @spread.widget = 1;
     @spread.min = 0;
     @spread.max = 2;
     @spread.label = "Decay Spread";
+    @spread.group = "Ring";
 
     @rate = 5.2;
     @rate.widget = 1;
     @rate.min = 0.1;
     @rate.max = 12;
     @rate.label = "Tremolo (Hz)";
+    @rate.group = "Tremolo";
 
     @depth = 0.7;
     @depth.widget = 1;
     @depth.min = 0;
     @depth.max = 1;
     @depth.label = "Tremolo Depth";
+    @depth.group = "Tremolo";
 
     @a = 3 ms;
     @a.widget = 1;
     @a.min = 0;
     @a.max = 200ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
 
     @r = 320 ms;
     @r.widget = 1;
     @r.min = 10ms;
     @r.max = 3000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 # On an ESP32-S3-BOX (esp32/box), over its strip of keys: roll and the tine barks harder or softer.
 controller box {

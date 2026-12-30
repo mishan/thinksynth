@@ -57,12 +57,14 @@ category "Bass";
     @pluck.min = 1ms;
     @pluck.max = 40ms;
     @pluck.label = "Pluck Length";
+    @pluck.group = "Pluck";
 
     @finger = 80;
     @finger.widget = 1;
     @finger.min = 30;
     @finger.max = 1200;
     @finger.label = "Pluck Corner (Hz)";
+    @finger.group = "Pluck";
 
     # Seconds, and deliberately a plain number: a unit in a .dsp is folded
     # into samples, and what the exponent below wants is seconds.
@@ -71,48 +73,56 @@ category "Bass";
     @decay.min = 0.05;
     @decay.max = 8;
     @decay.label = "String Decay (s)";
+    @decay.group = "String";
 
     @mute = 1;
     @mute.widget = 1;
     @mute.min = 0.05;
     @mute.max = 1;
     @mute.label = "Palm Mute";
+    @mute.group = "String";
 
     @tone = 0.55;
     @tone.widget = 1;
     @tone.min = 0;
     @tone.max = 0.9;
     @tone.label = "String Damping";
+    @tone.group = "String";
 
     @bright = 0.3;
     @bright.widget = 1;
     @bright.min = 0;
     @bright.max = 0.6;
     @bright.label = "Pluck Brightness";
+    @bright.group = "Pluck";
 
     @cutoff = 2200;
     @cutoff.widget = 1;
     @cutoff.min = 300;
     @cutoff.max = 8000;
     @cutoff.label = "Body Cutoff (Hz)";
+    @cutoff.group = "Body";
 
     @drive = 1.8;
     @drive.widget = 1;
     @drive.min = 1;
     @drive.max = 6;
     @drive.label = "Drive";
+    @drive.group = "Body";
 
     @a = 1 ms;
     @a.widget = 1;
     @a.min = 0;
     @a.max = 100ms;
     @a.label = "Attack";
+    @a.group = "Envelope";
 
     @r = 100 ms;
     @r.widget = 1;
     @r.min = 5ms;
     @r.max = 1000ms;
     @r.label = "Release";
+    @r.group = "Envelope";
 
 node ionode {
     channels = 2;

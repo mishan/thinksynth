@@ -141,6 +141,37 @@ function saveLineNumbers (on)
     }
 }
 
+/* The instruments whose parameters somebody has asked to see the other way:
+   { "organ0.dsp": "knobs" }. */
+const PARAMS_AS = 'thinksynth:paramsas';
+
+const paramsAs = (() =>
+{
+    try
+    {
+        return new Map(Object.entries(
+            JSON.parse(localStorage.getItem(PARAMS_AS)) ?? {}));
+    }
+    catch
+    {
+        return new Map();
+    }
+})();
+
+function saveParamsAs (dsp, as)
+{
+    paramsAs.set(dsp, as);
+
+    try
+    {
+        localStorage.setItem(PARAMS_AS,
+                             JSON.stringify(Object.fromEntries(paramsAs)));
+    }
+    catch
+    {
+    }
+}
+
 const VELOCITY = 100;
 
 /* The mod wheel and expression controllers (TH_MIDI_CC_MODWHEEL and
@@ -214,7 +245,15 @@ const VIEWS = {
     patch: { name: 'Patch', views: [
         { id: 'nodeview', name: 'Graph' },
         { id: 'patchsource', name: 'Text' },
-        { id: 'growview', name: 'Grow', with: ['nodeview'] }] },
+        { id: 'growview', name: 'Grow', with: ['nodeview'] }],
+             /* A small screen has not the room for a graph and the controls
+                together, and the controls are what a finger can use. */
+             folded: { views: [
+                 { id: 'paramview', name: 'Controls' },
+                 { id: 'nodeview', name: 'Graph' },
+                 { id: 'patchsource', name: 'Text' },
+                 { id: 'growview', name: 'Grow', with: ['nodeview'] }],
+                       without: ['side'] } },
 };
 
 /* A phone: a finger, on a screen that is narrow or held sideways with no
@@ -284,7 +323,7 @@ function makeFrame (forced)
 
 /* What a folded header has no row for, and the menu has. */
 const FOLDED_AWAY = [
-    ['patchmode', 'menuplay'], ['piecemode', 'menuplay'],
+    ['piecemode', 'menuplay'],
     ['rewind', 'menutransport'], ['tempolabel', 'menutransport'],
     ['speedlabel', 'menutransport'], ['clock', 'menutransport'],
     ['livein', 'menuplay'], ['packneed', 'menuplay'], ['redo', 'menuplay'],
@@ -4931,15 +4970,31 @@ async function tune (channel, kind, text = '', fallback = '', asked = null)
     paramsDrawn = paramsDrawn.catch(() => {}).then(() => showParams());
 }
 
+/* The graph whose parameters the panel has, by file name. */
+function paramGraph (channel)
+{
+    return playsPatch() ? $('patch').value
+         : placed.get(channel)?.dsp ?? loaded[channel] ?? '';
+}
+
+/* The latest drawing asked for: one still waiting for its answers when
+   another starts has the last instrument's, and is dropped. */
+let paramsAsked = 0;
+
 async function showParams ()
 {
     if (synth === null)
         return;
 
+    const asked = ++paramsAsked;
+
     fillParamChannels();
 
     const channel = paramChannel();
     const answer = await synth.panel(0 /* thPanel::CHANARG */, channel);
+
+    if (asked !== paramsAsked)
+        return;
 
     params = null;
 
@@ -4953,16 +5008,28 @@ async function showParams ()
         $('paramwhat').textContent =
             'Nothing on this channel yet; load an instrument.';
         $('tuningrow').hidden = true;
+        $('paramview-as').hidden = true;
 
         return;
     }
 
     await showTuning(channel);
 
+    if (asked !== paramsAsked)
+        return;
+
     const panel = JSON.parse(answer.json);
 
     $('paramwhat').textContent =
         `${panel.rows.length} parameters on channel ${channel + 1}`;
+
+    const dsp = paramGraph(channel);
+    const as = paramsAs.get(dsp) ?? (panel.named ? 'knobs' : 'list');
+
+    $('paramview-as').hidden = false;
+
+    for (const one of document.getElementsByName('paramsas'))
+        one.checked = one.value === as;
 
     const setValue = showPanel(
         $('params'), panel,
@@ -4974,7 +5041,8 @@ async function showParams ()
                so. Here rather than in the poll because an edit is a thing
                that happened once and a poll is a thing that runs for ever. */
             await showEdited();
-        });
+        },
+        undefined, as === 'knobs' ? '' : null);
 
     params = { channel, panel, setValue };
     midiMap.draw();
@@ -6608,6 +6676,13 @@ async function init ()
         has: (arg) => params === null || params.channel !== controlChannel() ||
                       params.panel.rows.some((r) => r.id === arg),
     });
+
+    for (const one of document.getElementsByName('paramsas'))
+        one.addEventListener('change', () =>
+        {
+            saveParamsAs(paramGraph(paramChannel()), one.value);
+            paramsDrawn = paramsDrawn.catch(() => {}).then(() => showParams());
+        });
 
     /* Learn's control: a row moved that a knob can set. */
     $('params').addEventListener('input', (e) =>

@@ -140,6 +140,8 @@ thArg::thArg (const thArg *copyArg)
     text_ = copyArg->text_;
     label_ = copyArg->label_;
     group_ = copyArg->group_;
+    order_ = copyArg->order_;
+    loaded_ = copyArg->loaded_;
     units_ = copyArg->units_;
     min_ = copyArg->min_;
     max_ = copyArg->max_;

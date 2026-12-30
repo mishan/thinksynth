@@ -58,6 +58,7 @@
  * page at all.
  */
 
+#include <limits>
 #include <string>
 #include <vector>
 #include <utility>      /* std::pair; <map> is not required to provide it */
@@ -100,6 +101,10 @@ struct thPanelRow
     /* In display units, already unfolded: 20000 for an envelope time the
        engine holds as 882000 samples. */
     double value;
+
+    /* What a reset puts it back to, in the same units, where the provider
+       knows; NaN where it does not. */
+    double home = std::numeric_limits<double>::quiet_NaN();
 
     /* TEXT and READONLY rows, and a CHOICE's spelling. For a number, the
        value written out at `decimals' places, which is the spelling an edit
@@ -224,6 +229,10 @@ struct thPanel
     /* The groups, in the order they were first seen. Rows carrying no group
        come first in `rows'; each group's rows follow, contiguously. */
     vector<string> groupOrder;
+
+    /* Whether any of those is the author's own and not one inferred, which
+       is what a shell opens as knobs and not as a list. */
+    bool named = false;
 
     /* What a `bindable' row may be bound to: the piece's knobs, bare and in
      * the order it declared them. Empty for a panel with no bindable row and
@@ -413,7 +422,7 @@ public:
     void add (const thPanelRow &row, const string &declared,
               const string &inferred);
 
-    /* Fills `panel.rows', `panel.groupOrder' and `panel.shape'. Leaves the
+    /* Fills `panel.rows', `panel.groupOrder', `panel.named' and `panel.shape'. Leaves the
        panel's title, kind and subject alone -- those are the provider's.
      *
        `actions' and `knobs' have to be in already: both are made of widgets
@@ -424,6 +433,7 @@ public:
 private:
     vector<thPanelRow> rows_;
     vector<string> groups_;     /* parallel to rows_ */
+    vector<bool> declared_;     /* and whether each was the author's */
 };
 
 #endif /* PANEL_MODEL_H */

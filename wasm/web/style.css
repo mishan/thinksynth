@@ -521,8 +521,8 @@ kbd
     outline-offset: 1px;
 }
 
-/* The modes, as one strip of tabs: each radio is laid over its own label. */
-#modes
+/* A strip of tabs, the modes first: each radio is laid over its own label. */
+:is(#modes, .strip)
 {
     display: flex;
     margin: 0;
@@ -532,7 +532,7 @@ kbd
     background: var(--ctl);
 }
 
-#modes legend
+:is(#modes, .strip) legend
 {
     position: absolute;
     width: 1px;
@@ -541,14 +541,14 @@ kbd
     clip-path: inset(50%);
 }
 
-#modes label
+:is(#modes, .strip) label
 {
     position: relative;
     padding: 0.1em 0.7em;
     border-radius: 4px;
 }
 
-#modes input
+:is(#modes, .strip) input
 {
     position: absolute;
     inset: 0;
@@ -562,14 +562,14 @@ kbd
 /* The frame has Grow among a patch's views. */
 #modes.framed label:has([value="grow"]) { display: none; }
 
-#modes label:has(:checked)
+:is(#modes, .strip) label:has(:checked)
 {
     background: var(--bg);
     box-shadow: 0 0 0 1px var(--dim);
     font-weight: 600;
 }
 
-#modes label:has(:focus-visible)
+:is(#modes, .strip) label:has(:focus-visible)
 {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
@@ -760,21 +760,118 @@ details { margin: 0.8em 0; }
     margin: 0.8em 0;
 }
 
-/* The knobs a piece declared, which panel.js draws as knobs: side by side,
-   as many as fit. */
-#knobs { margin: 0.8em 0; --knob-ink: var(--fg); --knob-val: var(--accent); }
+#knobs { margin: 0.8em 0; }
 
-#knobs .panelrows
+/* A panel whose sliders panel.js draws as knobs, on one grid: a knob is a
+   cell, a group as many cells as fit, five across a phone, and nothing
+   between them adds to that, so the columns run down the whole panel. Every
+   name has room for two lines, so the rows run across it. */
+.asknobs
+{
+    --cell: 4rem;
+    --knob-ink: var(--fg);
+    --knob-val: var(--accent);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: start;
+}
+
+.asknobs[data-color] { --knob-val: var(--c); }
+
+.asknobs .panelrows
 {
     display: flex;
     flex-wrap: wrap;
-    align-items: stretch;
-    gap: 0.25rem 0;
+    align-items: start;
+    gap: 0;
 }
 
-/* Four across a phone. */
-#knobs .panelknob { display: block; }
-#knobs turn-knob { width: 5rem; }
+/* The heading is as wide as its knobs and never makes them wider; the line
+   over it stops short of the next group's. */
+.asknobs .panelgroup { margin: 0; }
+
+.asknobs .panelgroup > summary
+{
+    box-sizing: border-box;
+    width: 0;
+    min-width: calc(100% - 0.5rem);
+    height: 1.9rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.85rem;
+    white-space: nowrap;
+}
+
+.asknobs .panelrow.panelknob
+{
+    display: block;
+    margin-bottom: 0;
+}
+
+.asknobs turn-knob
+{
+    width: var(--cell);
+    font-size: 0.75rem;
+}
+
+/* So that two lines fit the room the knob keeps for its name. */
+.asknobs .knob-name { line-height: 1.1; }
+
+/* A number only a mouse can press needs no finger's height. */
+@media not (any-pointer: coarse)
+{
+    .asknobs turn-knob :is(.knob-value, .knob-number) { min-height: 1.6rem; }
+}
+
+/* A finger's height for the number reaches down over the next row's names,
+   which are nothing to press. */
+@media (any-pointer: coarse)
+{
+    .asknobs .panelrows { padding-bottom: 0.9rem; }
+    .asknobs .panelrow.panelknob { margin-bottom: -0.9rem; }
+
+    .strip label
+    {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    /* The heading's reaches down the same way, unless a menu is there. */
+    .asknobs .panelgroup > summary { position: relative; }
+
+    .asknobs .panelgroup:not(:has(.panelrow:not(.panelknob))) > summary::after
+    {
+        content: "";
+        position: absolute;
+        inset: 0 0 -0.9rem;
+    }
+}
+
+/* A narrow pane's columns share its whole width. A hair under, so that their
+   sum is never rounded past it. */
+@container (min-width: 20rem) and (max-width: 23.99rem)
+{
+    .asknobs { --cell: calc(99.9cqi / 5); }
+}
+
+@container (min-width: 24rem) and (max-width: 28rem)
+{
+    .asknobs { --cell: calc(99.9cqi / 6); }
+}
+
+/* A menu among the knobs has a line to itself, its name before it. */
+.asknobs .panelrow:not(.panelknob)
+{
+    display: flex;
+    flex: 0 0 100%;
+    margin-bottom: 0.3rem;
+}
+
+.asknobs .panelgroup:has(.panelrow:not(.panelknob))
+{
+    flex: 0 1 calc(5 * var(--cell));
+}
 
 /* One line per channel the piece touches: its number, then what is on it.
    The numbers are a column of their own so the row reads down as a list of
@@ -1121,7 +1218,7 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
     }
 
     /* A slider a thumb can find. */
-    #params input[type="range"] { height: 44px; }
+    #params:not(.asknobs) input[type="range"] { height: 44px; }
 }
 
 /* ---- a narrow screen ---- */
@@ -1446,7 +1543,7 @@ body:has(#joinrow:not([hidden])) #roomdrawer { display: none; }
 
 /* WCAG 2.2's minimum target: rows 0.3rem apart put a 16-pixel slider's
    neighbors inside its 24 pixels. A touch screen's 44 is further down. */
-#params input { min-height: 24px; }
+#params:not(.asknobs) input { min-height: 24px; }
 
 /* One grid for the whole block, and each row a subgrid of it.
  *
@@ -2048,6 +2145,12 @@ body.folded #chrome #transport
     min-width: 0;
 }
 body.folded #position { flex: 1 1 3em; }
+
+/* Which patch is what a patch's header has in the transport's place. */
+body.folded #patchmode { flex: 1 1 8rem; min-width: 0; max-width: 16rem; }
+body.folded #patchmode label { display: flex; flex: 1; min-width: 0; }
+body.folded #patchmode select { flex: 1; min-width: 0; }
+
 body.folded #document { margin-left: auto; flex-wrap: nowrap; }
 body.folded #chrome #status
 {
@@ -2114,7 +2217,7 @@ body.tiled.folded .panebody .keystrip + #keys
    that a pane of that width has, with a thumb's sliders in them. */
 @container (min-width: 32em) and (max-width: 56em)
 {
-    body.tiled.folded .frame #params .panelrows
+    body.tiled.folded .frame #params:not(.asknobs) .panelrows
     {
         grid-template-columns: max-content minmax(12rem, 1fr);
     }
