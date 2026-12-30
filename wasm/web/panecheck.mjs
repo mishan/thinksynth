@@ -1674,6 +1674,53 @@ try
     check(header.length === 6 && header.every((h) => h === ''),
           `a phone's header is one row, all of it on the screen: ${
               header.join('')}`);
+
+    /* However long a section's name is, the bar stays on the screen. */
+    await phone.setViewportSize({ width: 320, height: 640 });
+    await pickMode(phone, 'piece');
+    await phone.evaluate(() => window.solo.settled());
+
+    const played = await phone.inputValue('#piece');
+
+    await phone.selectOption('#piece', 'mirrorball.gen', { force: true });
+    await phone.evaluate(() => window.solo.settled());
+
+    const wrote = await phone.evaluate(() =>
+    {
+        document.getElementById('gen').value = window.solo.genText().replace(
+            /\bintro\b/g, 'a_very_long_name_for_an_opening_section');
+        document.getElementById('loadpiece').click();
+
+        return window.solo.genText();
+    });
+
+    await phone.evaluate(() => window.solo.settled());
+    await play(phone);
+    await phone.waitForFunction(() => /^a_very\S+ \d+\.\d+$/.test(
+        document.getElementById('position').textContent), null,
+        { timeout: 10000 }).catch(() => {});
+
+    const long = await phone.evaluate(() =>
+    {
+        const [name, bar] = document.getElementById('position').children;
+        const r = bar.getBoundingClientRect();
+
+        return { says: document.getElementById('position').textContent,
+                 cut: name.scrollWidth > name.clientWidth,
+                 bar: r.width > 0 && r.right <= innerWidth &&
+                      bar.scrollWidth <= Math.ceil(r.width),
+                 sideways: document.documentElement.scrollWidth > innerWidth ||
+                           document.body.scrollWidth >
+                           document.body.clientWidth };
+    });
+
+    check(wrote.includes('a_very_long_name') && /^a_very/.test(long.says) &&
+          long.cut && long.bar && !long.sideways,
+          'a long section name is cut short, and the bar after it is not: ' +
+          JSON.stringify(long));
+    await stop(phone);
+    await phone.selectOption('#piece', played, { force: true });
+    await phone.evaluate(() => window.solo.settled());
     await phone.setViewportSize(PHONE);
 
     /* What the header has no row for is in the menu. */

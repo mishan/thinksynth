@@ -578,7 +578,23 @@ kbd
 /* Room for either word, so the bar stays put as it changes. */
 #transport #play { min-width: 4em; }
 
-#position { font-variant-numeric: tabular-nums; min-width: 3em; }
+#position
+{
+    display: flex;
+    min-width: 3em;
+    font-variant-numeric: tabular-nums;
+    white-space: pre;
+}
+
+/* The names are cut short where there is no room, and never the bar. */
+#position > :not(.bar)
+{
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#position > .bar { flex: none; }
 
 /* Taller than the rest of the header, and no reason for its row to be: the
    mode tabs would move as this one comes and goes from it. */
@@ -1905,13 +1921,7 @@ body.tiled .panelrows
         #transport:not(.more) { flex-basis: calc(100% - 7.5rem); }
     }
 
-    #position
-    {
-        flex: 1 1 3em;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
+    #position { flex: 1 1 3em; }
 
     #transport:not(.more) #tempolabel,
     #transport:not(.more) #speedlabel,
@@ -2024,16 +2034,12 @@ body.folded #chrome .word
 body.folded #undo::before { content: "\21B6" / ""; }
 body.folded #chrome #transport
 {
-    flex: 1 0 auto;
+    flex: 1 1 6.5rem;
     flex-wrap: nowrap;
     gap: 0.4em;
     min-width: 0;
 }
-body.folded #position
-{
-    flex: 1 0 auto;
-    white-space: nowrap;
-}
+body.folded #position { flex: 1 1 3em; }
 body.folded #document { margin-left: auto; flex-wrap: nowrap; }
 body.folded #chrome #status
 {

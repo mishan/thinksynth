@@ -596,11 +596,12 @@ function showTransport (m)
     const beat = Math.max(0, Math.floor(m.beat + 1e-6));
     const next = m.sectionCued >= 0 ? name(m.sectionCued) : undefined;
 
-    $('position').textContent = [
-        name(m.section),
-        `${Math.floor(beat / m.meter) + 1}.${Math.floor(beat % m.meter) + 1}`,
-        next === undefined ? undefined : `then ${next}`,
-    ].filter((s) => s !== undefined).join(' ');
+    const [section, bar, then] = $('position').children;
+
+    section.textContent = name(m.section) ? `${name(m.section)} ` : '';
+    bar.textContent =
+        `${Math.floor(beat / m.meter) + 1}.${Math.floor(beat % m.meter) + 1}`;
+    then.textContent = next === undefined ? '' : ` then ${next}`;
 }
 
 /* And the notes off that tape, for window.solo as well.
