@@ -1428,6 +1428,46 @@ await suite(async () =>
           'an envelope is its shape over a bar for each stage, and drawbars ' +
           `are faders, in line with the rest: ${JSON.stringify(shaped)}`);
 
+    /* Folded away one after another, then opened again, each by a press on its
+       heading. analog has menus, faders are tonewheel's. */
+    const folds = {};
+
+    for (const name of ['juno', 'analog', 'tonewheel'])
+    {
+        await openPatch(`${name}.dsp`);
+
+        const groups = page.locator('#params .panelgroup');
+        const press = async (n) =>
+        {
+            const heading = groups.nth(n).locator('summary');
+
+            await heading.scrollIntoViewIfNeeded();
+
+            const at = await heading.boundingBox();
+
+            await page.mouse.click(at.x + 20, at.y + at.height / 2);
+        };
+        const open = () => page.$$eval('#params .panelgroup',
+            (all) => all.map((g) => Number(g.open)).join(''));
+        const count = await groups.count();
+        const seen = [];
+
+        for (let n = 0; n < 2 * count; n++)
+        {
+            await press(n % count);
+            seen.push(await open());
+        }
+
+        folds[name] = seen.every((now, n) => now === (n < count
+            ? '0'.repeat(n + 1) + '1'.repeat(count - n - 1)
+            : '1'.repeat(n - count + 1) + '0'.repeat(2 * count - n - 1)))
+            ? 'ok' : seen.join(' ');
+    }
+
+    check(Object.values(folds).join() === 'ok,ok,ok',
+          'every group folds away and opens again by its heading: ' +
+          JSON.stringify(folds));
+
     {
         await openPatch('ladder.dsp');
         await page.locator('#params .envelope').last().scrollIntoViewIfNeeded();
