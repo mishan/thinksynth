@@ -2419,6 +2419,8 @@ static void checkEnvelopes (thSynth &synth)
           "node e env::adsr { a = @p; d = @q; s = @s * @t; r = 0; };", "" },
         { "one control on two stages is neither", "pqs",
           "node e env::adsr { a = @p; d = @q; s = @s; r = @p; };", "" },
+        { "nor is one with arithmetic on the second", "pqs",
+          "node e env::adsr { a = @p; d = @q; s = @s; r = @p * 2; };", "" },
         { "a control that is none of the envelope's leaves it knobs", "pqst",
           "node e env::adsr { a = @p; d = 0; s = 1; r = @q; };"
           "node m math::mul { in0 = @s; in1 = @t; };", "" },

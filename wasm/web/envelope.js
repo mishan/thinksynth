@@ -148,7 +148,8 @@ export function makeEnvelope (bars)
             window.removeEventListener('keydown', escape, true);
             return;
         }
-        if (e.key !== 'Escape')
+        /* A number box open on a bar has the first Escape. */
+        if (e.key !== 'Escape' || e.target.matches('.knob-box'))
             return;
         e.preventDefault();
         e.stopPropagation();

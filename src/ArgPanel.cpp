@@ -215,13 +215,15 @@ static std::map<string, string> stagesOf (const thSynthTree *tree,
             if (a == args.end() || a->second == NULL)
                 continue;
 
-            if (*port == 's' || a->second->type() == thArg::ARG_CHANNEL)
-                readThrough(tree->nodes(), a->second, controls, seen);
+            readThrough(tree->nodes(), a->second, controls, seen);
+
+            const bool itself = *port == 's' ||
+                                a->second->type() == thArg::ARG_CHANNEL;
 
             for (const string &c : controls)
                 if (group.count(c))
                 {
-                    once = once && found.insert(port).second &&
+                    once = once && itself && found.insert(port).second &&
                            stages.emplace(c, port).second;
                 }
         }

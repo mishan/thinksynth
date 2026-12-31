@@ -1486,6 +1486,18 @@ await suite(async () =>
               'and across and down both, until Escape puts back what it found: ' +
               `${JSON.stringify(lower)} ${JSON.stringify(undone)}`);
 
+        await pull([20, 20]);
+        await page.focus('#params [data-row="s"] input[type="range"]');
+        for (const key of ['Enter', 'Escape', 'Escape'])
+            await page.keyboard.press(key);
+        await page.mouse.up();
+
+        const unboxed = await stages();
+
+        check(JSON.stringify(unboxed) === JSON.stringify(longer),
+              'with a number open Escape shuts that, and the next puts both ' +
+              `back: ${JSON.stringify(unboxed)}`);
+
         /* The bar is moved with nobody told, so the module still has the old
            value and the next poll brings it. */
         const release = '#params [data-row="r"] turn-knob';
