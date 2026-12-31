@@ -475,6 +475,13 @@ list of sliders:
 @a.group = "Envelope";
 ```
 
+Among its knobs, a group is drawn as an envelope's shape when every control in
+it is a stage of one `env::adsr`, `env::adsfr` or `env::ad` node. Attack, decay,
+fade and release have to be wired straight to their ports; sustain may go through
+arithmetic, as in `s = ionode->velocity * @s`. Decay and sustain are both in the
+group or neither is, except for `env::ad`. A group of four or more
+whole-number controls, each from 0 to between 4 and 24, is drawn as faders.
+
 It sits alongside `.label` and `.units` in the grammar — one more case in the
 rule that already handles string metadata — and `thArg` carries it.
 

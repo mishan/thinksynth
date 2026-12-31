@@ -1357,7 +1357,8 @@ await suite(async () =>
     const laid = await page.evaluate(() =>
     {
         const box = document.getElementById('params');
-        const at = [...box.querySelectorAll('turn-knob')].map((k) =>
+        const at = [...box.querySelectorAll(
+            'turn-knob[data-shape=knob]')].map((k) =>
         {
             const r = k.querySelector('.knob-face').getBoundingClientRect();
 
@@ -1377,11 +1378,191 @@ await suite(async () =>
                          .map((n) => n.textContent).join()) };
     });
 
-    check(laid.knobs === 11 && laid.off === 0 &&
+    check(laid.knobs === 9 && laid.off === 0 &&
           laid.said[0] === 'Bark: Bark,Decay' &&
           laid.said.at(-1) === 'General: Amplitude',
           'its knobs stand in rows and columns across the groups, named ' +
           `without their heading's words: ${JSON.stringify(laid)}`);
+
+    /* ---- an envelope as its shape, and drawbars as faders ---- */
+
+    const shaped = {};
+
+    for (const name of ['strings', 'ladder', 'juno', 'horns', 'choir',
+                        'tonewheel'])
+    {
+        await openPatch(`${name}.dsp`);
+        shaped[name] = await page.evaluate(() =>
+        {
+            const all = [...document.querySelectorAll('#params .panelgroup')];
+            const x = (e) => e.getBoundingClientRect().x;
+            const cell = parseFloat(getComputedStyle(
+                document.querySelector('#params turn-knob')).width) / 2;
+
+            return all.map((g) =>
+            {
+                const kinds = [...g.querySelectorAll('turn-knob')]
+                    .map((k) => k.dataset.shape);
+                const off = [...g.querySelectorAll('.panelknob')].filter((e) =>
+                {
+                    const halves = (x(e) - x(all[0])) / cell;
+
+                    return Math.abs(halves - Math.round(halves)) > 0.05;
+                });
+
+                return `${g.querySelector('summary').textContent}: ` +
+                    (g.querySelector('.envelope') ? 'shape ' : '') +
+                    `${kinds.length} ${[...new Set(kinds)].join()}` +
+                    (off.length ? ` ${off.length} off` : '');
+            }).filter((said) => /shape|bar|fader|off/.test(said)).join('; ');
+        });
+    }
+
+    check(JSON.stringify(shaped) === JSON.stringify({
+              strings: 'Envelope: shape 4 bar',
+              ladder: 'Filter Envelope: shape 4 bar; Envelope: shape 4 bar',
+              juno: 'Filter Envelope: shape 3 bar; Envelope: shape 4 bar',
+              horns: 'Envelope: shape 4 bar',
+              choir: 'Envelope: shape 2 bar',
+              tonewheel: 'Drawbars: 9 fader' }),
+          'an envelope is its shape over a bar for each stage, and drawbars ' +
+          `are faders, in line with the rest: ${JSON.stringify(shaped)}`);
+
+    {
+        await openPatch('ladder.dsp');
+        await page.locator('#params .envelope').last().scrollIntoViewIfNeeded();
+
+        const envelope = page.locator('#params .envelope').last();
+        const line = () => envelope.locator('.line').getAttribute('d');
+        /* The poll puts what the module has on the bars, once no hand is on the
+           shape. */
+        const stages = () => page.evaluate(async () =>
+        {
+            await window.solo.pollChanParams();
+
+            return Object.fromEntries(['a', 'd', 's', 'r'].map((id) => [id,
+                document.querySelector(`#params [data-row="${id}"] turn-knob`)
+                    .value]));
+        });
+        /* Attack, decay, release: takes hold of the second and moves it. */
+        const pull = async (...path) =>
+        {
+            const at = await envelope.locator('circle').nth(1).boundingBox();
+            const x = at.x + at.width / 2;
+            const y = at.y + at.height / 2;
+
+            await page.mouse.move(x, y);
+            await page.mouse.down();
+            for (const [dx, dy] of path)
+                await page.mouse.move(x + dx, y + dy, { steps: 4 });
+
+            return { x, y };
+        };
+        const asLoaded = await stages();
+        const lineWas = await line();
+
+        await pull([30, 3]);
+        await page.mouse.up();
+
+        const longer = await stages();
+        const lineNow = await line();
+
+        await pull([20, 20]);
+
+        const lower = await stages();
+
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+
+        const undone = await stages();
+
+        check(longer.d > asLoaded.d && longer.s === asLoaded.s &&
+              longer.a === asLoaded.a && longer.r === asLoaded.r &&
+              lineNow !== lineWas,
+              'the decay handle dragged along turns the decay and nothing else: ' +
+              `${JSON.stringify(asLoaded)} ${JSON.stringify(longer)}`);
+        check(lower.s < longer.s && lower.d > longer.d &&
+              JSON.stringify(undone) === JSON.stringify(longer),
+              'and across and down both, until Escape puts back what it found: ' +
+              `${JSON.stringify(lower)} ${JSON.stringify(undone)}`);
+
+        /* The bar is moved with nobody told, so the module still has the old
+           value and the next poll brings it. */
+        const release = '#params [data-row="r"] turn-knob';
+
+        const from = await pull([-20, 0]);
+
+        await page.$eval(release, (k) => k.value = 3000);
+        await page.mouse.move(from.x - 25, from.y);
+
+        const inHand = (await stages()).r;
+        const lineHeld = await line();
+
+        await page.mouse.up();
+
+        const letGo = (await stages()).r;
+
+        check(inHand === 3000 && letGo === asLoaded.r &&
+              await line() !== lineHeld,
+              'and what comes from behind the panel waits for the hand to let ' +
+              `go, and is then on the shape: ${inHand}, ${letGo}`);
+
+        /* With the decay's number open, half typed. */
+        await page.focus('#params [data-row="d"] input[type="range"]');
+        await page.keyboard.press('Enter');
+        await page.fill('#params [data-row="d"] .knob-box', '900');
+        await pull([0, 20]);
+        await page.mouse.up();
+
+        const typed = await stages();
+
+        check(typed.d === 900 && typed.s < asLoaded.s &&
+              await page.locator('#params .knob-box').count() === 0,
+              'a handle taken while a number is typed keeps the number: ' +
+              JSON.stringify(typed));
+
+        const cdp = await page.context().newCDPSession(page);
+        const at = await envelope.locator('circle').nth(1).boundingBox();
+        const top = () => page.$eval('#params',
+            (e) => e.getBoundingClientRect().top);
+        const topWas = await top();
+
+        for (let i = 0; i <= 8; i++)
+            await cdp.send('Input.dispatchTouchEvent', {
+                type: i === 0 ? 'touchStart' : 'touchMove',
+                touchPoints: [{ x: at.x + 4 - 3 * i, y: at.y + 4 - 3 * i }],
+            });
+        await cdp.send('Input.dispatchTouchEvent',
+                       { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+
+        const touched = await stages();
+
+        check(touched.d < typed.d && touched.s > typed.s &&
+              await top() === topWas,
+              'a finger drags the decay handle both ways and scrolls ' +
+              `nothing: ${JSON.stringify(touched)}`);
+
+        await pull([20, 20]);
+        await openPatch('strings.dsp');
+        await page.mouse.up();
+
+        const other = await stages();
+
+        await page.keyboard.press('Escape');
+
+        const after = await stages();
+
+        check(other.d !== typed.d && JSON.stringify(after) ===
+              JSON.stringify(other),
+              'Escape after a patch opened in mid-drag leaves that patch ' +
+              `alone: ${JSON.stringify(after)}`);
+    }
+
+    await showAs('list');
+    check(await page.locator('#params :is(.envelope, turn-knob)').count() === 0,
+          'the list has neither');
+    await showAs('knobs');
 
     await openPatch('organ0.dsp');
 
