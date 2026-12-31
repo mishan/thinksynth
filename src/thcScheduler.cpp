@@ -3231,6 +3231,25 @@ thcScheduler::prepareEdit (thcScheduler &next,
     }
 }
 
+static bool
+plainLevel (const thcInstrumentArg &a)
+{
+    return a.name == "amp" && a.knob.empty();
+}
+
+/* What an instrument's text says its level is. */
+static float
+levelOf (const thcInstrument &inst)
+{
+    for (const thcInstrumentArg &a : inst.args)
+        if (plainLevel(a))
+            return a.units == "dB"
+                 ? (float)(MIDIVALMAX * thFoldUnit(a.value, a.units, 0))
+                 : (float)a.value;
+
+    return TH_DEFAULT_CHAN_AMP;
+}
+
 bool
 thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
                      std::string &why)
@@ -3739,7 +3758,27 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
             same = false;
 
             for (size_t o = 0; o < was.size() && !same; o++)
+            {
                 same = sameInstrument(was[o], ni);
+
+                /* A level moved leaves the graph sounding, and what a
+                   person has set its other controls to. */
+                thArg *amp = same ? NULL : findChanArg(ni.channel, "amp");
+
+                if (amp != NULL && sameButLevel(was[o], ni))
+                {
+                    /* No move, within what a level in dB is rounded to: the
+                       channel's stands, which a hand may have on it. */
+                    const float from = levelOf(was[o]), to = levelOf(ni);
+
+                    if (fabsf(from - to) > 0.001f * from)
+                    {
+                        amp->setValue(levelOf(ni));
+                        amp->settle();
+                    }
+                    same = true;
+                }
+            }
         }
 
         std::string err;
@@ -3783,6 +3822,28 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
     next.master_.channel = -1;
 
     return ok;
+}
+
+bool
+thcScheduler::sameButLevel (thcInstrument a, thcInstrument b)
+{
+    for (thcInstrument *i : { &a, &b })
+        i->args.erase(std::remove_if(i->args.begin(), i->args.end(),
+                                     plainLevel), i->args.end());
+
+    return sameInstrument(a, b);
+}
+
+void
+thcScheduler::setInstrumentLevel (const std::string &name, float level)
+{
+    for (thcInstrument &inst : instruments_)
+        if (inst.name == name)
+        {
+            inst.args.erase(std::remove_if(inst.args.begin(), inst.args.end(),
+                                           plainLevel), inst.args.end());
+            inst.args.push_back({ "amp", level, "", "" });
+        }
 }
 
 bool

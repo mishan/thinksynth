@@ -181,8 +181,8 @@ enum CmdType
 
 /* CMD_TRANSPORT's `op', and a Scheduled's. worklet.js spells the first
    four too; TW_KNOB, TW_INPUT, TW_STAGEPARAM, TW_SPEED, TW_PARAM, TW_MUTE,
-   TW_SOLO, TW_SECTION, TW_KNOBWRITE, TW_GROWBACK and TW_TRYGRAPH have entry
-   points of their own and never arrive as an op from there. TW_SEEK and
+   TW_SOLO, TW_SECTION, TW_KNOBWRITE, TW_LEVELWRITE, TW_GROWBACK and
+   TW_TRYGRAPH have entry points of their own and never arrive as an op from there. TW_SEEK and
    TW_SEEKSECTION are a solo page's, framed; a room's seek is a begin
    from a time (tw_begin). So are TW_CUE and the person's cues, TW_CUEEND
    and TW_CUEBAR. */
@@ -211,6 +211,7 @@ enum TransportOp
     TW_CUE,
     TW_CUEEND,
     TW_CUEBAR,
+    TW_LEVELWRITE,
 };
 
 struct Command
@@ -1259,6 +1260,43 @@ bool namedStage (Scheduled &c)
     return false;
 }
 
+/* Whether the piece itself moves `channel's level: a knob on its `amp', or
+   a chain that writes it, alone or with a preset's other values. */
+bool levelDriven (int channel)
+{
+    /* A sink names the instrument it was written with, whatever a swap has
+       put there since. */
+    std::string name;
+
+    for (const thcInstrument &inst : sched_->instruments())
+        if (inst.channel == channel)
+            name = inst.name;
+
+    if (const thcInstrument *on = sched_->instrument(sched_->holding(channel)))
+        for (const thcInstrumentArg &a : on->args)
+            if (a.name == "amp" && !a.knob.empty())
+                return true;
+
+    const auto here = [&](const thcGenEdit::Sink &s)
+    {
+        return s.instrument.empty() ? s.channel - 1 == channel
+                                    : s.instrument == name;
+    };
+    bool preset = false;
+
+    for (const thcGenEdit::Preset &p : canvasDoc_.presets)
+        for (const thcGenEdit::PresetValue &v : p.values)
+            preset = preset || v.name == "amp";
+
+    for (const thcGenEdit::Chain &ch : canvasDoc_.chains)
+        for (const thcGenEdit::Sink &s : ch.sinks)
+            if (here(s) && (s.chanarg == "amp" ||
+                            (s.chanarg == "*" && preset)))
+                return true;
+
+    return false;
+}
+
 void applyScheduledAt (const Scheduled &given);
 
 /* A stamped command (a room's) lands what it replays a fixed time after its
@@ -1614,6 +1652,50 @@ void applyScheduledAt (const Scheduled &given)
             if (ev.type == THC_IN_RELEASE && st->plugin->inputEdits())
                 captureEdits(c, st);
 
+            break;
+        }
+
+        case TW_LEVELWRITE:
+        {
+            /* A channel's level written into the piece, for the instrument
+             * on it now, which a swap may have changed: the end of a drag
+             * whose middle was `paneledit's. Reported back with the param
+             * edits. */
+            const std::string name = sched_->holding(c.channel);
+            const thArg *amp = synth_->getChanArg(c.channel, "amp");
+            std::string why, spelled;
+
+            if (name.empty() || amp == NULL || levelDriven(c.channel))
+                break;
+
+            /* The level now, as TW_KNOBWRITE writes a knob's: what a hand
+               let go of may be the instrument's that was there before. To
+               the decimal the panel sets it to. */
+            const double value = std::round((*amp)[0] * 10.0) / 10;
+
+            if (!thcGenEdit::format(value, spelled) ||
+                thcGenEdit::setInstrumentLevel(TW_PIECE_FILE, name, value,
+                                               why) != thcGenEdit::OK)
+            {
+                fprintf(stderr, "%s: %s\n", name.c_str(), why.c_str());
+                break;
+            }
+
+            sched_->setInstrumentLevel(name, (float)value);
+
+            if (!describePiece(why))
+                fprintf(stderr, "the piece will not read back: %s\n",
+                        why.c_str());
+
+            AppliedParam done;
+
+            done.at = c.at;
+            done.chain = done.stage = done.docStage = -1;
+            done.row = name + ".amp";
+            done.param = "amp";
+            done.valueText = spelled;
+
+            applied_.push_back(done);
             break;
         }
 
@@ -7039,6 +7121,47 @@ EMSCRIPTEN_KEEPALIVE void tw_knob_write (double at, int k, double value)
     nextTag_.clear();
 
     schedule(c);
+}
+
+/* A channel's level written into the piece, as tw_knob_write writes a
+   knob's. */
+EMSCRIPTEN_KEEPALIVE void tw_level_write (double at, int channel)
+{
+    Scheduled c = {};
+
+    c.at = at;
+    c.op = TW_LEVELWRITE;
+    c.channel = channel;
+
+    schedule(c);
+}
+
+/* `channel's level, or -1 where nothing with one is on it; what a reset
+   goes back to; and whether the piece moves it. */
+EMSCRIPTEN_KEEPALIVE double tw_level (int channel)
+{
+    const thArg *amp = synth_->getChanArg(channel, "amp");
+
+    return amp != NULL ? (*amp)[0] : -1;
+}
+
+EMSCRIPTEN_KEEPALIVE double tw_level_home (int channel)
+{
+    const thArg *amp = synth_->getChanArg(channel, "amp");
+
+    return amp != NULL ? amp->loaded() : -1;
+}
+
+EMSCRIPTEN_KEEPALIVE int tw_level_driven (int channel)
+{
+    return levelDriven(channel) ? 1 : 0;
+}
+
+/* The whole mix's, 1 for as it is. */
+EMSCRIPTEN_KEEPALIVE void tw_master_gain (double gain)
+{
+    if (std::isfinite(gain))
+        synth_->setMasterGain((float)gain);
 }
 
 /* The name the next input, knob write or trygraph goes by, for what it

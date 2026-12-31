@@ -2077,6 +2077,60 @@ checkEdits (const std::map<std::string, thcPlugin *> &plugins,
         }
     }
 
+    /* A level written over what the instrument says, or where it says none,
+       and the rest of the text as it was. */
+    {
+        const std::string levelled = thUtil::tempFile("gencheck-level-");
+        const std::string chain =
+            "chain c { input midi; sink { instrument = pad; }; };\n";
+        const struct { const char *was, *now; thcGenEdit::Result r; } rows[] = {
+            { "instrument pad {\n    dsp \"amb01.dsp\";\n    amp = 20;  # low\n};\n",
+              "instrument pad {\n    dsp \"amb01.dsp\";\n    amp = 33;  # low\n};\n",
+              thcGenEdit::OK },
+            { "instrument pad { dsp \"amb01.dsp\"; amp = -12 dB; };\n",
+              "instrument pad { dsp \"amb01.dsp\"; amp = -11.71 dB; };\n",
+              thcGenEdit::OK },
+            { "instrument pad {\n    dsp \"amb01.dsp\";\n};\n",
+              "instrument pad {\n    dsp \"amb01.dsp\";\n    amp = 33;\n};\n",
+              thcGenEdit::OK },
+            { "instrument pad { dsp \"amb01.dsp\"; };\n",
+              "instrument pad { dsp \"amb01.dsp\";  amp = 33; };\n",
+              thcGenEdit::OK },
+            { "knob k = 5;\ninstrument pad { dsp \"amb01.dsp\"; amp = @k; };\n",
+              NULL, thcGenEdit::REFUSED },
+            { "instrument other { dsp \"amb01.dsp\"; };\n"
+              "instrument pad2 { dsp \"amb01.dsp\"; };\n",
+              NULL, thcGenEdit::NOT_FOUND },
+        };
+
+        for (const auto &row : rows)
+        {
+            const std::string tail = row.r == thcGenEdit::NOT_FOUND ? "" : chain;
+            const std::string was = row.was + tail;
+
+            std::ofstream(levelled.c_str(), std::ios::trunc) << was;
+
+            const thcGenEdit::Result r =
+                thcGenEdit::setInstrumentLevel(levelled, "pad", 33, why);
+            const std::string want = row.now ? row.now + tail : was;
+
+            if (r != row.r || slurp(levelled) != want)
+                fail("setInstrumentLevel made of " + was + " (" +
+                     thcGenEdit::resultText(r) + "): " + slurp(levelled));
+
+            thcScheduler sched(synth);
+            thcGenLoader loader(plugins);
+
+            drainSynth();
+
+            if (row.now != NULL && !loader.load(levelled, &sched))
+                fail("the piece setInstrumentLevel wrote does not load: " +
+                     slurp(levelled));
+        }
+
+        std::filesystem::remove(levelled);
+    }
+
     editOk(thcGenEdit::setChainInput(path, "pulse", true, why), why,
            "setChainInput on");
     editOk(thcGenEdit::setChainInput(path, "pulse", false, why), why,

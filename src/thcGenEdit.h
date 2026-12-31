@@ -327,6 +327,12 @@ public:
                                       const std::string &dsp,
                                       std::string &why);
 
+    /* The instrument's `amp', on MIDIVALMAX's scale: its line set, or one
+       added at the end of its block. REFUSED where a knob drives it. */
+    static Result setInstrumentLevel (const std::string &filename,
+                                      const std::string &name, double level,
+                                      std::string &why);
+
     /* The piece's own effect, on the mix: replaced as a whole statement,
        added before the first chain, or taken out when `dsp' is empty. */
     static Result setMasterEffect (const std::string &filename,

@@ -59,6 +59,7 @@ a guest is not.
 ☰ menu, the mode, Play, the position and Undo. Under the stage are buttons for
 Channels, the instrument (named) and Keys, all shut at first; a mode without
 the channels column has no button for it, and Channels is then a guest.
+Master is in the menu there, and at the end of the transport otherwise.
 Channels and the instrument share a sheet with a handle to size it. The keys
 can be up with it, except in a very short window, where each shuts the other.
 The menu has the rest of the header, New, Open, Save and Share, the roll, the

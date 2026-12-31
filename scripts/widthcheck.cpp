@@ -30,6 +30,7 @@
 
 #include "config.h"
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -65,6 +66,8 @@ main (int argc, char *argv[])
     if (plugins.back() != '/')
         plugins += '/';
 
+    int failed = 0;
+
     static const struct {
         const char *name;
         int width, instrument;
@@ -89,7 +92,6 @@ main (int argc, char *argv[])
         { "without the limiter, past full scale passes", 3, 3, 1, false, "1 2 3" },
         { "with it, nothing passes full scale", 3, 3, 1, true, NULL },
     };
-    int failed = 0;
 
     for (const auto &r : rows)
     {
@@ -144,6 +146,51 @@ main (int argc, char *argv[])
                    r.want ? r.want : "each at most 1");
             failed++;
         }
+    }
+
+    /* One set before anything sounds has nothing to ramp from. */
+    {
+        thSynth synth(plugins, 64, TH_DEFAULT_SAMPLES, 2);
+
+        synth.setMasterGain(0);
+        synth.loadTreeText("silent", instrument(2, 0.25f), 0, MIDIVALMAX);
+        synth.addNote(0, 60, MIDIVALMAX);
+        synth.process();
+
+        bool silent = true;
+
+        for (int i = 0; i < 128; i++)
+            silent = silent && synth.getOutput()[i] == 0;
+        printf("%s  a master at 0 from the start lets nothing out\n", silent ? "ok  " : "FAIL");
+        failed += !silent;
+    }
+
+    /* A master moved: across one window on every plane, from where it was to
+       where it is, and there from then on. */
+    {
+        thSynth synth(plugins, 64, TH_DEFAULT_SAMPLES, 2);
+
+        synth.setLimiter(false);
+        synth.loadTreeText("master", instrument(2, 0.25f), 0, MIDIVALMAX);
+        synth.addNote(0, 60, MIDIVALMAX);
+        synth.process();
+        synth.setMasterGain(0.5f);
+
+        bool ramped = true;
+
+        for (int window = 0; window < 2; window++)
+        {
+            synth.process();
+            for (int i = 0; i < 128; i++)
+            {
+                const float full = i < 64 ? 0.25f : 0.5f;
+                const float gain = window ? 0.5f : 1 - 0.5f * (i % 64 + 1) / 64;
+
+                ramped = ramped && fabsf(synth.getOutput()[i] - full * gain) < 1e-5f;
+            }
+        }
+        printf("%s  a master moved ramps across a window\n", ramped ? "ok  " : "FAIL");
+        failed += !ramped;
     }
 
     return failed ? 1 : 0;

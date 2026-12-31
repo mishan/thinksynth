@@ -21,7 +21,8 @@
  *
  * One switch: a `load', `instrument', `patch', `chanarg', `piece',
  * `transport', `begin', `batch', `edit', `noteat', `at', `knob', `paneledit',
- * `stageparam', `param', `mute', `solo', `section', `knobwrite', `input',
+ * `stageparam', `param', `mute', `solo', `section', `knobwrite',
+ * `levelwrite', `mastergain', `input',
  * `midion', `midioff', `on', `off', `alloff', `hid' or `control' message,
  * turned into the tw_ call that applies it. It used to live in worklet.js,
  * and moved here when there were two instances to apply it to.
@@ -380,6 +381,14 @@ export function apply (M, m, host = NOWHERE)
                 M.ccall('tw_command_tag', null, ['string'], [m.tag]);
 
             M._tw_knob_write(m.at ?? -1, m.knob, m.value);
+            return true;
+
+        case 'levelwrite':
+            M._tw_level_write(m.at ?? -1, m.channel);
+            return true;
+
+        case 'mastergain':
+            M._tw_master_gain(m.value);
             return true;
 
         case 'section':
