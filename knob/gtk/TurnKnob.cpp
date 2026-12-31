@@ -649,6 +649,9 @@ void TurnKnob::openBox (void)
         return;
 
     tell(begin(state_, control_, Act::TYPING));
+    /* As for a press. */
+    if (!state_.act)
+        return;
     typing_ = true;
     was_ = number(control_, value());
     box_.set_text(was_);
