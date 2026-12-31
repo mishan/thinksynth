@@ -775,6 +775,25 @@ void checkPanelViewKnobs (void)
        "what was being typed goes with its panel and not into the next "
        "(%zu)", edits.size());
 
+    /* A name may be nothing but spaces. */
+    thPanel blank;
+
+    for (const char *group : { "Filter", " " })
+        for (const char *label : { " ", "Attack" })
+        {
+            blank.rows.push_back(panel.rows.back());
+            blank.rows.back().group = group;
+            blank.rows.back().label = label;
+            blank.rows.back().id = "blank" + std::to_string(blank.rows.size());
+        }
+    view->setPanel(blank);
+    pump(0.2);
+    all.clear();
+    collectWidgets<TurnKnob>(view, all);
+    ok(all.size() == 4 && named(all[0], "blank1") &&
+           named(all[1], "Attack, Filter") && named(all[3], "Attack"),
+       "one named with spaces is called by its id (%zu)", all.size());
+
     /* Whole numbers in no group are no drawbars. */
     thPanel loose;
 

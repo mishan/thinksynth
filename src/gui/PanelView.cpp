@@ -406,7 +406,7 @@ Gtk::Widget *PanelView::makeKnob (size_t at, TurnKnob::Shape shape)
     const thPanelRow &row = panel_.rows[at];
     string label;
     const string unit = unitOf(row, label);
-    const auto said = spoken.find(unit);
+    const auto longer = spoken.find(unit);
     turnknob::Control d;
 
     bound_[at].row = row;
@@ -421,14 +421,19 @@ Gtk::Widget *PanelView::makeKnob (size_t at, TurnKnob::Shape shape)
     d.travel = travelOf(row, unit);
     d.widens = !row.bounded;
     d.unit = unit == "semitones" ? "st" : unit;
-    d.unitLong = said == spoken.end() ? unit : said->second;
+    d.unitLong = longer == spoken.end() ? unit : longer->second;
 
     TurnKnob *knob = manage(new TurnKnob(d, within(row.group, label), shape));
 
     knob->add_css_class(shape == TurnKnob::Shape::FADER
                         ? CellLayout::HALF_CELL : CellLayout::ONE_CELL);
+
     /* Three groups may each have a Decay. */
-    if (!row.group.empty() && words(label)[0] != words(row.group)[0])
+    const std::vector<string> own = words(label), said = words(row.group);
+
+    if (own.empty())
+        knob->setSpokenLabel(row.id);
+    else if (!said.empty() && own[0] != said[0])
         knob->setSpokenLabel(label + ", " + row.group);
     else
         knob->setSpokenLabel(label);

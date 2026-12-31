@@ -18,6 +18,7 @@
 
 #include "TurnKnob.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace turnknob;
@@ -417,6 +418,9 @@ void TurnKnob::setValue (double v)
 {
     if (!std::isfinite(v))
         return;
+    if (state_.act && state_.act->kind != Act::KEY &&
+        state_.act->kind != Act::RESET)
+        missed_ = v;
     code(state_, v);
     render();
 }
@@ -456,6 +460,15 @@ void TurnKnob::setPaint (const Gdk::RGBA &color)
 
 void TurnKnob::tell (const Events &heard)
 {
+    /* A hand that changed nothing leaves the value to the program. */
+    if (std::find(heard.begin(), heard.end(), Event::CHANGE) != heard.end())
+        missed_.reset();
+    else if (!state_.act && missed_)
+    {
+        code(state_, missed_);
+        missed_.reset();
+    }
+
     render();
     for (Event e : heard)
         (e == Event::INPUT ? input_ : change_).emit();

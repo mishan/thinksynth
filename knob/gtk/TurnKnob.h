@@ -50,8 +50,8 @@ public:
        of its name to the eye. Empty for the label. */
     void setSpokenLabel (const Glib::ustring &label);
 
-    /* Fires nothing, and is not taken while a person drags, types or turns
-       the wheel. */
+    /* Fires nothing. While a person drags, types or turns the wheel it
+       waits, and is dropped if they change the value. */
     void setValue (double v);
     double value (void) const;
 
@@ -102,6 +102,7 @@ private:
 
     turnknob::Control control_;
     turnknob::State state_;
+    std::optional<double> missed_;      /* set by the program meanwhile */
     Glib::ustring label_, spokenLabel_;
     Shape shape_;
     turnknob::Size size_;

@@ -257,6 +257,40 @@ static void hands (Gtk::Window &window)
               k.setValue(90);
               k.release(0);
           }, 35, "ic" },
+        { "but does once a press has changed nothing",
+          [] (Hand &k)
+          {
+              k.press(20, 20, false);
+              k.setValue(90);
+              k.release(0);
+          }, 90, "" },
+        { "or a drag was taken back",
+          [] (Hand &k)
+          {
+              k.press(20, 20, false);
+              k.motion(47, 20, false);
+              k.setValue(90);
+              k.key(GDK_KEY_Escape);
+              k.release(0);
+          }, 90, "ii" },
+        { "or a box was closed as it was opened",
+          [] (Hand &k)
+          {
+              k.openBox();
+              k.setValue(80);
+              k.setValue(90);
+              k.closeBox(true);
+          }, 90, "" },
+        { "and not once a number was typed",
+          [] (Hand &k)
+          {
+              k.openBox();
+              k.setValue(90);
+              k.box().set_text("61");
+              k.closeBox(true);
+              k.openBox();
+              k.closeBox(false);
+          }, 61, "ic" },
         { "an arrow key is an act",
           [] (Hand &k) { k.key(GDK_KEY_Up); }, 26, "ic" },
         { "with Control it is not the knob's",
