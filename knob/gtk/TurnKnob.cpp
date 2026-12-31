@@ -216,6 +216,10 @@ TurnKnob::TurnKnob (const Control &control, const Glib::ustring &label,
     /* The keyboard's way to it is Enter on the face. */
     number_.set_focusable(false);
     number_.set_has_frame(false);
+    /* Whatever the number, the knob is no wider than it is let be. */
+    number_.set_label("0");
+    if (Gtk::Label *text = dynamic_cast<Gtk::Label *>(number_.get_child()))
+        text->set_ellipsize(Pango::EllipsizeMode::END);
     number_.signal_clicked().connect(
         sigc::mem_fun(*this, &TurnKnob::openBox));
 
@@ -400,6 +404,12 @@ void TurnKnob::setControl (const Control &control)
 void TurnKnob::setLabel (const Glib::ustring &label)
 {
     label_ = label;
+    render();
+}
+
+void TurnKnob::setSpokenLabel (const Glib::ustring &label)
+{
+    spokenLabel_ = label;
     render();
 }
 
@@ -655,7 +665,8 @@ void TurnKnob::openBox (void)
     sayWrong(false);
     gtk_accessible_update_property(GTK_ACCESSIBLE(box_.gobj()),
         GTK_ACCESSIBLE_PROPERTY_LABEL,
-        (label_ + ", " + format(control_, control_.min, true) + " to " +
+        ((spokenLabel_.empty() ? label_ : spokenLabel_) + ", " +
+         format(control_, control_.min, true) + " to " +
          format(control_, control_.max, true)).c_str(), -1);
     value_.set_visible_child(box_);
     box_.grab_focus();
@@ -711,7 +722,9 @@ void TurnKnob::render (void)
     const Control range = rangeOf(control_, state_);
     const Glib::ustring text = format(control_, value());
     const Glib::ustring spoken = format(control_, value(), true);
-    const Glib::ustring all = label_ + "\n" + text + "\n" + spoken + "\n" +
+    const Glib::ustring &name = spokenLabel_.empty() ? label_ : spokenLabel_;
+    const Glib::ustring all = label_ + "\n" + name + "\n" + text + "\n" +
+        spoken + "\n" +
         number(control_, range.min) + "\n" + number(control_, range.max) +
         (locked() ? "\nlocked" : "");
     GtkAccessible *const face = GTK_ACCESSIBLE(face_->gobj());
@@ -728,7 +741,7 @@ void TurnKnob::render (void)
     face_->set_cursor(locked() ? "default" : "ns-resize");
 
     gtk_accessible_update_property(face,
-        GTK_ACCESSIBLE_PROPERTY_LABEL, label_.c_str(),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(),
         GTK_ACCESSIBLE_PROPERTY_VALUE_MIN, range.min,
         GTK_ACCESSIBLE_PROPERTY_VALUE_MAX, range.max,
         GTK_ACCESSIBLE_PROPERTY_VALUE_NOW, value(),
@@ -739,6 +752,6 @@ void TurnKnob::render (void)
                                   GTK_ACCESSIBLE_RELATION_LABELLED_BY);
     gtk_accessible_update_property(GTK_ACCESSIBLE(number_.gobj()),
         GTK_ACCESSIBLE_PROPERTY_LABEL,
-        (locked() ? label_ + ", " + text
-                  : text + ", type a value for " + label_).c_str(), -1);
+        (locked() ? name + ", " + text
+                  : text + ", type a value for " + name).c_str(), -1);
 }

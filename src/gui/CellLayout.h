@@ -19,31 +19,52 @@
 #ifndef CELL_LAYOUT_H
 #define CELL_LAYOUT_H
 
+#include <glibmm/extraclassinit.h>
 #include <gtkmm.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 /* Children side by side, as many to a line as fit, each a whole number of
- * cells wide, so that what is under one another lines up. A half cell is one
- * too, for what is narrow; two of them share a cell.
+ * cells wide, so that what is under one another lines up. FlowBox's columns
+ * are all as wide as its widest child.
  *
- * A child of the class WHOLE_LINE has a line to itself. FlowBox does neither:
- * its columns are all as wide as its widest child. */
+ * A child's class says how wide it is: a cell, half of one, or a line to
+ * itself. A knob must have one, or a longer number would widen it, and move it
+ * from under the hand that turns it. A child with none takes the cells it
+ * wants. */
 class CellLayout : public Gtk::LayoutManager
 {
 public:
+    static constexpr const char *ONE_CELL = "onecell";
+    static constexpr const char *HALF_CELL = "halfcell";
     static constexpr const char *WHOLE_LINE = "wholeline";
     /* What such a line asks for where nothing holds it narrower. */
     static constexpr int LINE_CELLS = 5;
 
-    static Glib::RefPtr<CellLayout> create (int cell)
+    static Glib::RefPtr<CellLayout> create (void)
     {
-        return Glib::make_refptr_for_instance(new CellLayout(cell));
+        return Glib::make_refptr_for_instance(new CellLayout);
+    }
+
+    /* As wide as a knob, its name and its number, and wider with the text. An
+       even number, for its halves. */
+    static int cell (Gtk::Widget &w)
+    {
+        const Glib::RefPtr<Pango::Context> text = w.get_pango_context();
+        const Pango::FontDescription font = text->get_font_description();
+        double px = (double)font.get_size() / PANGO_SCALE;
+
+        if (!font.get_size_is_absolute())
+            px *= pango_cairo_context_get_resolution(text->gobj()) / 72;
+
+        /* 38 of them at 11 points. */
+        return 2 * std::max(38, (int)std::lround(px * 38 * 72 / (11 * 96)));
     }
 
 protected:
-    explicit CellLayout (int cell) : cell_(cell) {}
+    CellLayout (void) {}
 
     Gtk::SizeRequestMode
     get_request_mode_vfunc (const Gtk::Widget &) const override
@@ -72,12 +93,14 @@ protected:
             return;
         }
 
+        const int one = cell(box);
+
         for (Gtk::Widget *c = box.get_first_child(); c != NULL;
              c = c->get_next_sibling())
             if (c->should_layout())
             {
                 int min = 0;
-                const int nat = cells(*c, min);
+                const int nat = cells(*c, one, min);
 
                 least = std::max(least, min);
                 if (whole(*c))
@@ -87,16 +110,19 @@ protected:
             }
 
         /* A line of half cells ends with a whole one. */
-        wants = (wants + cell_ - 1) / cell_ * cell_;
+        wants = (wants + one - 1) / one * one;
         wants = std::max(wants, least);
     }
 
     void allocate_vfunc (const Gtk::Widget &w, int width, int, int) override
     {
+        const bool rtl = w.get_direction() == Gtk::TextDirection::RTL;
+
         lay(const_cast<Gtk::Widget &>(w), width,
-            [] (Gtk::Widget &c, int x, int y, int cw, int ch)
+            [rtl, width] (Gtk::Widget &c, int x, int y, int cw, int ch)
             {
-                c.size_allocate(Gtk::Allocation(x, y, cw, ch), -1);
+                c.size_allocate(Gtk::Allocation(rtl ? width - x - cw : x, y,
+                                                cw, ch), -1);
             });
     }
 
@@ -106,18 +132,21 @@ private:
         return w.has_css_class(WHOLE_LINE);
     }
 
-    /* The width a child wants, in whole or half cells. */
-    int cells (Gtk::Widget &c, int &min) const
+    /* The width a child has, in whole or half cells. */
+    static int cells (Gtk::Widget &c, int one, int &min)
     {
         int nat = 0, unused;
 
+        if (c.has_css_class(ONE_CELL))
+            return min = one;
+        if (c.has_css_class(HALF_CELL))
+            return min = one / 2;
+
         c.measure(Gtk::Orientation::HORIZONTAL, -1, min, nat, unused, unused);
         if (whole(c))
-            return std::max(nat, LINE_CELLS * cell_);
-        if (nat <= cell_ / 2)
-            return cell_ / 2;
+            return std::max(nat, LINE_CELLS * one);
 
-        return (nat + cell_ - 1) / cell_ * cell_;
+        return (nat + one - 1) / one * one;
     }
 
     /* Puts every child in its place, and says how high that came to. */
@@ -125,7 +154,8 @@ private:
              const std::function<void(Gtk::Widget &, int, int, int, int)>
                  &place) const
     {
-        const int fits = std::max(cell_, width / cell_ * cell_);
+        const int one = cell(box);
+        const int fits = std::max(one, width / one * one);
         int x = 0, y = 0, line = 0;
 
         for (Gtk::Widget *c = box.get_first_child(); c != NULL;
@@ -135,7 +165,7 @@ private:
                 continue;
 
             int min = 0, high = 0, unused;
-            const int nat = cells(*c, min);
+            const int nat = cells(*c, one, min);
             const int cw = std::max(min, whole(*c) ? width
                                                    : std::min(nat, fits));
 
@@ -154,8 +184,45 @@ private:
 
         return y + line;
     }
+};
 
-    const int cell_;
+/* A box of them. Tab goes through it in its children's order: GTK's own goes
+ * by where their middles are, and so to the shorter of two in a line first. */
+class CellBox : public Glib::ExtraClassInit, public Gtk::Box
+{
+public:
+    CellBox (void)
+        : Glib::ObjectBase("thCellBox"), Glib::ExtraClassInit(classInit)
+    {
+        set_layout_manager(CellLayout::create());
+    }
+
+private:
+    static gboolean focus (GtkWidget *w, GtkDirectionType way)
+    {
+        const bool on = way == GTK_DIR_TAB_FORWARD;
+
+        if (!on && way != GTK_DIR_TAB_BACKWARD)
+            return GTK_WIDGET_CLASS(g_type_class_peek(GTK_TYPE_BOX))
+                ->focus(w, way);
+
+        GtkWidget *c = gtk_widget_get_focus_child(w);
+
+        if (c == NULL)
+            c = on ? gtk_widget_get_first_child(w)
+                   : gtk_widget_get_last_child(w);
+        for (; c != NULL; c = on ? gtk_widget_get_next_sibling(c)
+                                 : gtk_widget_get_prev_sibling(c))
+            if (gtk_widget_child_focus(c, way))
+                return TRUE;
+
+        return FALSE;
+    }
+
+    static void classInit (void *klass, void *)
+    {
+        GTK_WIDGET_CLASS(klass)->focus = focus;
+    }
 };
 
 #endif /* CELL_LAYOUT_H */

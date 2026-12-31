@@ -624,12 +624,14 @@ checkParamsAs (TestWindow *win, const std::string &dsp)
     pump(4);
     check(count(6).first == was.second && button(6, "Knobs")->get_active(),
           "...on the next channel it is put on too");
-    patchMgr->unloadPatch(6);
-    pump(4);
 
     button(2, "List")->set_active(true);
     pump(4);
     check(count(2) == was, "...till a list is asked for again");
+    check(count(6) == was && button(6, "List")->get_active(),
+          "...which the other channel then shows as well");
+    patchMgr->unloadPatch(6);
+    pump(4);
 
     const std::string named = thUtil::findDataFile("rhodes.dsp", "dsp",
                                                    "THINK_DSP_PATH", DSP_PATH);

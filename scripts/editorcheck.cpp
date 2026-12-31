@@ -592,18 +592,20 @@ void checkPanelViewKnobs (void)
         return wrong;
     };
 
-    ok(astray(72) == 0,
+    const float one = at(*all[0]).size.width;
+
+    ok(one >= 72 && astray(one) == 0,
        "they stand in columns, and drawbars are faders two to a column "
-       "(%d astray)", astray(72));
+       "(%g wide, %d astray)", one, astray(one));
     ok(at(*all[0]).origin.y > at(*menus[0]).origin.y &&
        at(*all[1]).origin.y == at(*all[0]).origin.y,
        "a menu has a line above its group's knobs");
 
     win->set_default_size(240, 900);
     pump(0.4);
-    ok(view->get_width() < 300 && astray(72) == 0,
+    ok(view->get_width() < 300 && astray(one) == 0,
        "narrow, they wrap and still do (%d wide, %d astray)",
-       view->get_width(), astray(72));
+       view->get_width(), astray(one));
     win->set_default_size(480, 700);
     pump(0.3);
 
@@ -637,6 +639,104 @@ void checkPanelViewKnobs (void)
         groups[1]->set_expanded(true);
         pump(0.2);
     }
+
+    /* Tab goes as they are drawn, and each is told from its like. Drawbars
+       beside a lower group are the tallest in their line. */
+    win->set_default_size(1100, 700);
+    pump(0.4);
+
+    std::vector<Gtk::Widget *> stops;
+
+    all[0]->face().grab_focus();
+    for (size_t i = 0; i < 60; i++)
+    {
+        Gtk::Widget *const now = win->get_focus();
+
+        for (TurnKnob *k : all)
+            if (&k->face() == now)
+                stops.push_back(k);
+        gtk_widget_child_focus(GTK_WIDGET(win->gobj()), GTK_DIR_TAB_FORWARD);
+        if (win->get_focus() == &all[0]->face())
+            break;
+    }
+
+    size_t same = 0;
+
+    while (same < stops.size() && same < all.size() &&
+           stops[same] == all[same])
+        same++;
+    ok(same == all.size() && stops.size() == all.size(),
+       "Tab goes through them as they are drawn (%zu of %zu)", same,
+       all.size());
+
+    const auto named = [] (TurnKnob *k, const char *what)
+    {
+        char *const wrong = gtk_test_accessible_check_property(
+            GTK_ACCESSIBLE(k->face().gobj()), GTK_ACCESSIBLE_PROPERTY_LABEL,
+            what);
+        const bool right = wrong == NULL;
+
+        g_free(wrong);
+
+        return right;
+    };
+
+    ok(named(all[1], "Bark Decay") && named(all[3], "Slow, Bark") &&
+       named(all.back(), "Drive"),
+       "a screen reader hears which group's it is");
+
+    /* Large text, and a number that grows under the hand. */
+    const Glib::RefPtr<Gtk::Settings> how = Gtk::Settings::get_default();
+    const int dpi = how->property_gtk_xft_dpi();
+
+    win->set_default_size(480, 700);
+    for (double by : { 1.0, 1.06, 1.25, 1.5, 2.0 })
+    {
+        how->property_gtk_xft_dpi() = (int)((dpi > 0 ? dpi : 96 * 1024) * by);
+        pump(0.3);
+
+        int moved = 0;
+        std::vector<graphene_rect_t> places;
+
+        for (TurnKnob *k : all)
+            places.push_back(at(*k));
+        view->setValue("k0", 7.7777);
+        view->setValue("k1", 1444);
+        view->setValue("k6", 11);
+        view->setValue("k8", 0.8888);
+        pump(0.2);
+        for (size_t i = 0; i < all.size(); i++)
+        {
+            const graphene_rect_t r = at(*all[i]);
+
+            moved += !graphene_rect_equal(&r, &places[i]);
+        }
+        view->setValue("k0", 0);
+        view->setValue("k1", 10);
+        view->setValue("k6", 0);
+        view->setValue("k8", 0);
+        pump(0.2);
+
+        ok(moved == 0 && astray(at(*all[0]).size.width) == 0 &&
+               at(*all[0]).size.width >= one * by * 0.8,
+           "text at %g: a longer number moves no knob (%d moved, %g wide)", by,
+           moved, at(*all[0]).size.width);
+    }
+    how->property_gtk_xft_dpi() = dpi;
+    pump(0.3);
+
+    view->set_direction(Gtk::TextDirection::RTL);
+    for (Gtk::Widget *w : std::vector<Gtk::Widget *>{
+             all[0]->get_parent(), all[0]->get_parent()->get_parent(),
+             groups.at(0)->get_parent() })
+        w->set_direction(Gtk::TextDirection::RTL);
+    pump(0.3);
+    ok(at(*all[1]).origin.x < at(*all[0]).origin.x,
+       "read from the right, they stand from the right");
+    for (Gtk::Widget *w : std::vector<Gtk::Widget *>{
+             view, all[0]->get_parent(), all[0]->get_parent()->get_parent(),
+             groups.at(0)->get_parent() })
+        w->set_direction(Gtk::TextDirection::LTR);
 
     const auto turned = [] (TurnKnob *k, double v)
     {
@@ -674,6 +774,22 @@ void checkPanelViewKnobs (void)
     ok(edits.empty(),
        "what was being typed goes with its panel and not into the next "
        "(%zu)", edits.size());
+
+    /* Whole numbers in no group are no drawbars. */
+    thPanel loose;
+
+    for (int i = 0; i < 5; i++)
+    {
+        loose.rows.push_back(panel.rows.back());
+        loose.rows.back().group = "";
+        loose.rows.back().id = "loose" + std::to_string(i);
+    }
+    view->setPanel(loose);
+    pump(0.2);
+    all.clear();
+    collectWidgets<TurnKnob>(view, all);
+    ok(all.size() == 5 && at(*all[0]).size.width == one,
+       "whole numbers in no group are knobs (%zu)", all.size());
 
     view->setKnobs(false);
     view->setPanel(panel);

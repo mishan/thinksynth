@@ -88,9 +88,6 @@ static void takeTyped (Gtk::SpinButton *box,
  * The page's rules (wasm/web/panel.js): what a row is measured in, how it
  * travels, and what it is called under its group's name. */
 
-/* A knob, its name and its number, in pixels. */
-static const int CELL = 72;
-
 /* A row's units, or what its label ends in, which is where a patch writes
    that a plain number is hertz; and the label without them. */
 static string unitOf (const thPanelRow &row, string &label)
@@ -312,9 +309,8 @@ void PanelView::setPanel (const thPanel &panel)
             blocks.push_back(blocks.empty() ? makeKnobs(loose)
                              : makeGroup("General", *makeKnobs(loose)));
 
-        Gtk::Box *side = manage(new Gtk::Box);
+        Gtk::Box *side = manage(new CellBox);
 
-        side->set_layout_manager(CellLayout::create(CELL));
         for (Gtk::Widget *block : blocks)
             side->append(*block);
         blocks.assign(1, side);
@@ -379,10 +375,8 @@ Gtk::Expander *PanelView::makeGroup (const string &name, Gtk::Widget &rows)
    control it has in a list and gets a line to itself. */
 Gtk::Widget *PanelView::makeKnobs (const std::vector<size_t> &rows)
 {
-    Gtk::Box *box = manage(new Gtk::Box);
-    bool drawbars = rows.size() > 3;
-
-    box->set_layout_manager(CellLayout::create(CELL));
+    Gtk::Box *box = manage(new CellBox);
+    bool drawbars = rows.size() > 3 && !panel_.rows[rows[0]].group.empty();
 
     for (size_t at : rows)
         drawbars = drawbars && isDrawbar(panel_.rows[at]);
@@ -431,8 +425,13 @@ Gtk::Widget *PanelView::makeKnob (size_t at, TurnKnob::Shape shape)
 
     TurnKnob *knob = manage(new TurnKnob(d, within(row.group, label), shape));
 
-    knob->set_size_request(shape == TurnKnob::Shape::FADER ? CELL / 2 : CELL,
-                           -1);
+    knob->add_css_class(shape == TurnKnob::Shape::FADER
+                        ? CellLayout::HALF_CELL : CellLayout::ONE_CELL);
+    /* Three groups may each have a Decay. */
+    if (!row.group.empty() && words(label)[0] != words(row.group)[0])
+        knob->setSpokenLabel(label + ", " + row.group);
+    else
+        knob->setSpokenLabel(label);
     knob->setValue(clean(row.value, row.decimals));
     knob->setLocked(!row.editable);
     knob->set_tooltip_text(row.desc.empty() ? row.id : row.desc);

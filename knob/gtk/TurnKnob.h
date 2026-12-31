@@ -46,6 +46,9 @@ public:
     const turnknob::Control &control (void) const { return control_; }
 
     void setLabel (const Glib::ustring &label);
+    /* What a screen reader says for it, where what is around the knob is part
+       of its name to the eye. Empty for the label. */
+    void setSpokenLabel (const Glib::ustring &label);
 
     /* Fires nothing, and is not taken while a person drags, types or turns
        the wheel. */
@@ -99,7 +102,7 @@ private:
 
     turnknob::Control control_;
     turnknob::State state_;
-    Glib::ustring label_;
+    Glib::ustring label_, spokenLabel_;
     Shape shape_;
     turnknob::Size size_;
     std::optional<Gdk::RGBA> paint_;

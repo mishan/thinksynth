@@ -1670,16 +1670,31 @@ Gtk::Widget *MainSynthWindow::makeParamsAs (ArgPanelView *table,
     both->append(*knobs);
     both->append(*list);
 
-    knobs->signal_toggled().connect([table, knobs, dsp]
+    knobs->signal_toggled().connect([this, table, knobs, dsp]
     {
+        const bool as = knobs->get_active();
+
+        table->chooseKnobs(as);
+        table->rebuild();
+
+        if (paramsAs(dsp) == as)
+            return;
+
         string **vals = new string *[2];
 
-        vals[0] = new string(knobs->get_active() ? "knobs" : "list");
+        vals[0] = new string(as ? "knobs" : "list");
         vals[1] = NULL;
         gthPrefs::instance()->Set(paramsAsKey(dsp), vals);
-        table->chooseKnobs(knobs->get_active());
-        table->rebuild();
+        paramsAsChosen_.emit(paramsAsKey(dsp), as);
     });
+
+    /* The same graph on another channel. */
+    paramsAsChosen_.connect(sigc::track_obj(
+        [knobs, list, dsp] (const string &key, bool as)
+        {
+            if (key == paramsAsKey(dsp))
+                (as ? knobs : list)->set_active(true);
+        }, *knobs));
 
     return both;
 }
