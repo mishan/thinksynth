@@ -23,7 +23,8 @@ import './knob/knob.js';
  * levels.js -- each channel's level, as a bar with the instrument's name on it.
  *
  * A strip is asked for by the place it goes in, `key', and is the same
- * element each time, so that a list drawn again keeps it. `ask(channels)'
+ * element each time, so that a list drawn again keeps it. One taken away is
+ * forgotten: what it showed is not what the next piece has there. `ask(channels)'
  * resolves to what host.js's levels() does; `move(channel, text)' is every
  * step of a drag and `commit(channel, value)' its end.
  */
@@ -132,8 +133,9 @@ export function createLevels ({ ask, move, commit })
             {
                 s.channel = channel;
                 show(s, null);
-                askedAt = -EVERY_MS;
             }
+
+            askedAt = -EVERY_MS;
 
             s.own.textContent = named ? '' : name;
             s.knob.label = named ? 'Level' : name;
@@ -146,8 +148,11 @@ export function createLevels ({ ask, move, commit })
         /* Called every frame. */
         tick (t)
         {
-            const driven = [...strips.values()].some(
-                (s) => s.driven && s.el.isConnected);
+            for (const [key, s] of strips)
+                if (!s.el.isConnected)
+                    strips.delete(key);
+
+            const driven = [...strips.values()].some((s) => s.driven);
 
             if (t - askedAt < (driven ? DRIVEN_EVERY_MS : EVERY_MS))
                 return;

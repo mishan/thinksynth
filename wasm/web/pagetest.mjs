@@ -2721,9 +2721,6 @@ await suite(async () =>
 
     /* ---- a camera ---- */
 
-    const cameraHolds = (note) => page.waitForFunction(
-        (n) => window.solo.sounding().some((h) => h.note === n && h.camera === 1),
-        note, { timeout: 10000 }).then(() => true, () => false);
     const quiet = () => page.waitForFunction(
         () => window.solo.sounding().length === 0,
         null, { timeout: 10000 }).then(() => true, () => false);
@@ -2741,17 +2738,20 @@ await suite(async () =>
     await page.waitForTimeout(500);
     await page.evaluate(() => window.fakeCamera.show([5 / 6, 5 / 6], true));
 
-    const struck = await cameraHolds(60);
-
-    /* In one go, so the zone has no frame in which to strike it again. */
-    const blurred = await page.evaluate(() =>
+    /* In one go, so the zone has no frame in which to strike it again, and
+       a slow machine no pause in which its stalled feed lets it go. */
+    const blurred = await page.waitForFunction(() =>
     {
+        if (!window.solo.sounding().some((h) => h.note === 60 &&
+                                                h.camera === 1))
+            return null;
+
         window.dispatchEvent(new Event('blur'));
 
         return window.solo.sounding();
-    });
+    }, null, { timeout: 10000 }).then((h) => h.jsonValue(), () => []);
 
-    check(struck && blurred.some((h) => h.note === 60 && h.camera === 1),
+    check(blurred.some((h) => h.note === 60 && h.camera === 1),
           'a hand struck into the player\'s bottom left plays C4, and a ' +
           'blur leaves it down: ' + JSON.stringify(blurred));
 
@@ -4590,6 +4590,8 @@ await suite(async () =>
 
         await put(text);
         await reads('low', 20);
+        await until(([b]) => [...document.querySelectorAll(b)].some(
+            (k) => !k.hidden && k.label === 'moved' && k.locked), bar);
 
         const first = await bars();
 
@@ -4722,6 +4724,41 @@ await suite(async () =>
         check(peaks[0] > 0 && peaks[2] === 0 &&
               Math.abs(peaks[1] / peaks[0] - 0.5) < 0.01,
               `the master scales what is heard: ${peaks}`);
+
+        /* A row gone and back is another instrument's. */
+        const alone = 'instrument low { dsp "amb01.dsp"; };\n' +
+            'chain c { input midi; sink { instrument = low; }; };\n';
+
+        await put(alone);
+        await page.evaluate((b) =>
+        {
+            window.shownLevels = new Set();
+            window.showing = true;
+
+            const look = () =>
+            {
+                for (const k of document.querySelectorAll(b))
+                    if (!k.hidden && k.label === 'moved')
+                        window.shownLevels.add(`${k.value} ${k.locked}`);
+
+                if (window.showing)
+                    requestAnimationFrame(look);
+            };
+
+            look();
+        }, bar);
+        await put(text.replace('amp = 30;', 'amp = 77;')
+            .replace(/chain rider[^]*/, ''));
+        await reads('moved', 77);
+
+        const shown = await page.evaluate(() =>
+        {
+            window.showing = false;
+            return [...window.shownLevels];
+        });
+
+        check(shown.join() === '77 false',
+              `a new row never shows the last piece's level: ${shown}`);
 
         await put(was);
     }
