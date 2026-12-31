@@ -80,7 +80,7 @@ static void addStyle (void)
 
     css->load_from_data(
         ".turnknob { font-size: 0.85em; }"
-        ".turnknob > .name { min-height: 2.6em; }"
+        ".turnknob > .name { min-height: 3em; }"
         ".turnknob knobface { border-radius: 6px; }"
         ".turnknob knobface:focus {"
         " outline: 1px solid alpha(currentColor, 0.4); }"

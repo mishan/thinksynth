@@ -228,7 +228,13 @@ these are the rules across panes.
   file, so there the rule is only that a rebuild keeps the history.
 - **A number beside a slider has no stepper buttons**; a number with no slider
   keeps them.
-- **A time or a frequency has a slider that is not even** (browser): it goes by
+- **Patch params is knobs or a list**, as somebody chose for that `.dsp`, which
+  each program remembers. With no choice made it is knobs where the author
+  named the parameters' groups. A group of drawbars is faders. The browser
+  page draws an envelope's shape over its stages; the desktop has a knob for
+  each.
+- **A time or a frequency has a control that is not even** (the browser's
+  sliders and knobs, the desktop's knobs): it goes by
   ratio, as both are heard, so the short and low end has room. A narrow range,
   and anything else, is even.
 

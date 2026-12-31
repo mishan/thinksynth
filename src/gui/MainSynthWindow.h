@@ -33,6 +33,7 @@ class gthPrefs;
 class AboutBox;
 class MidiMap;
 class NodeEditor;
+class ArgPanelView;
 class SaveButton;
 class Composer;
 class KeyboardPanel;
@@ -140,6 +141,10 @@ protected:
        A panel of their own because an effect's `@a' and an instrument's
        are two different numbers. */
     Gtk::Widget *makeEffectParams (int chan);
+
+    /* Knobs or List, for `table', which draws `dsp'; NULL where it has no
+       slider to draw either way. */
+    Gtk::Widget *makeParamsAs (ArgPanelView *table, const string &dsp);
 
     void onEffectBrowse (int chan);
 

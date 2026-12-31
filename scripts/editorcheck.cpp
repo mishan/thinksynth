@@ -442,6 +442,250 @@ void checkPanelViewRows (void)
     delete win;
 }
 
+/* The same panel drawn as knobs (PanelView::setKnobs): what each row makes of
+ * its knob, how they are laid out, and that a value goes in and out as it does
+ * in a list. */
+void checkPanelViewKnobs (void)
+{
+    struct Want
+    {
+        const char *group, *label, *units;
+        double lo, hi;
+        int decimals;
+        const char *shown, *unit;
+        turnknob::Travel travel;
+        double step;
+    };
+    using turnknob::Travel;
+    static const Want wants[] = {
+        { "Bark", "Bark", "", 0, 8, 4, "Bark", "", Travel::EVEN, 0 },
+        { "Bark", "Bark Decay", "ms", 10, 1500, 0, "Decay", "ms",
+          Travel::RATIO, 0 },
+        { "Bark", "Rate (Hz)", "", 0, 20, 1, "Rate", "Hz", Travel::CUBED, 0 },
+        { "Bark", "Slow (Hz)", "", 0, 5, 1, "Slow", "Hz", Travel::EVEN, 0 },
+        { "Bark", "Hold", "s", 0, 2, 2, "Hold", "s", Travel::CUBED, 0 },
+        { "Pitch", "Pitch 2", "", -24, 24, 0, "Pitch 2", "", Travel::EVEN, 1 },
+        { "Pitch", "Bend (semitones)", "", 0, 12, 0, "Bend", "st",
+          Travel::EVEN, 1 },
+        { "Pitch", "Grain", "ms", 5, 60, 0, "Grain", "ms", Travel::EVEN, 1 },
+        { "", "Drive", "", 0, 1, 4, "Drive", "", Travel::EVEN, 0 },
+    };
+    const size_t n = sizeof wants / sizeof *wants;
+    thPanel panel;
+
+    for (size_t i = 0; i < n; i++)
+    {
+        thPanelRow row;
+
+        row.id = "k" + std::to_string(i);
+        row.group = wants[i].group;
+        row.label = wants[i].label;
+        row.units = wants[i].units;
+        row.lo = wants[i].lo;
+        row.hi = wants[i].hi;
+        row.decimals = wants[i].decimals;
+        row.step = pow(10, -row.decimals);
+        row.value = row.lo;
+        row.home = row.hi;
+        panel.rows.push_back(row);
+    }
+
+    /* Not in the order they are drawn in: a menu is before its group's
+       knobs, and what is in no group is last. */
+    thPanelRow menu;
+
+    menu.kind = thPanelRow::CHOICE;
+    menu.id = "wave";
+    menu.label = "Wave";
+    menu.group = "Bark";
+    menu.choices = { { "sine", 0 }, { "saw", 1 } };
+    panel.rows.push_back(menu);
+
+    for (int i = 0; i < 9; i++)
+    {
+        thPanelRow bar;
+
+        bar.id = "bar" + std::to_string(i);
+        bar.label = std::to_string(i + 1) + "'";
+        bar.group = "Drawbars";
+        bar.hi = 8;
+        bar.step = 1;
+        panel.rows.push_back(bar);
+    }
+
+    Gtk::Window *win = new Gtk::Window();
+    PanelView *view = Gtk::manage(new PanelView);
+    std::vector<string> edits;
+
+    view->signal_edited().connect([&] (const string &row, const string &text)
+    {
+        edits.push_back(row + "=" + text);
+    });
+    view->setKnobs(true);
+    view->setPanel(panel);
+    win->set_child(*view);
+    win->set_default_size(480, 700);
+    win->set_visible(true);
+    pump(0.4);
+
+    std::vector<TurnKnob *> all;
+    std::vector<Gtk::Scale *> scales;
+    std::vector<Gtk::DropDown *> menus;
+
+    collectWidgets<TurnKnob>(view, all);
+    collectWidgets<Gtk::Scale>(view, scales);
+    collectWidgets<Gtk::DropDown>(view, menus);
+
+    ok(all.size() == n + 9 && scales.empty() && menus.size() == 1,
+       "as knobs, every slider is one and a menu stays a menu "
+       "(%zu, %zu, %zu)", all.size(), scales.size(), menus.size());
+
+    if (all.size() != n + 9 || menus.size() != 1)
+        return;
+
+    /* As drawn: Bark, Pitch, Drawbars, then the loose one. */
+    std::vector<TurnKnob *> knobs(all.begin(), all.begin() + (n - 1));
+
+    knobs.push_back(all.back());
+
+    for (size_t i = 0; i < n; i++)
+    {
+        const turnknob::Control &d = knobs[i]->control();
+        Gtk::Label *name =
+            dynamic_cast<Gtk::Label *>(knobs[i]->get_first_child());
+        const string shown = name ? name->get_text().raw() : "";
+
+        ok(shown == wants[i].shown && d.unit == wants[i].unit &&
+           d.travel == wants[i].travel && d.step == wants[i].step &&
+           d.min == wants[i].lo && d.max == wants[i].hi &&
+           d.home == wants[i].hi && d.decimals == wants[i].decimals,
+           "%s in %s is %s, in %s, travel %d, step %g", wants[i].label,
+           *wants[i].group ? wants[i].group : "no group", shown.c_str(),
+           d.unit.c_str(), (int)d.travel, d.step);
+    }
+
+    /* Where a widget is in the panel. */
+    const auto at = [view] (Gtk::Widget &w)
+    {
+        graphene_rect_t r;
+
+        if (!gtk_widget_compute_bounds(w.gobj(), GTK_WIDGET(view->gobj()), &r))
+            r = GRAPHENE_RECT_INIT(-1, -1, 0, 0);
+
+        return r;
+    };
+    const auto astray = [&] (float cell)
+    {
+        int wrong = 0;
+
+        for (size_t i = 0; i < all.size(); i++)
+        {
+            const graphene_rect_t r = at(*all[i]);
+            const bool bar = i >= n - 1 && i < n + 8;
+            const float x = r.origin.x - at(*all[0]).origin.x;
+
+            wrong += r.size.width != (bar ? cell / 2 : cell) ||
+                     fmodf(x + cell * 100, bar ? cell / 2 : cell) != 0 ||
+                     r.origin.x + r.size.width > view->get_width();
+        }
+
+        return wrong;
+    };
+
+    ok(astray(72) == 0,
+       "they stand in columns, and drawbars are faders two to a column "
+       "(%d astray)", astray(72));
+    ok(at(*all[0]).origin.y > at(*menus[0]).origin.y &&
+       at(*all[1]).origin.y == at(*all[0]).origin.y,
+       "a menu has a line above its group's knobs");
+
+    win->set_default_size(240, 900);
+    pump(0.4);
+    ok(view->get_width() < 300 && astray(72) == 0,
+       "narrow, they wrap and still do (%d wide, %d astray)",
+       view->get_width(), astray(72));
+    win->set_default_size(480, 700);
+    pump(0.3);
+
+    std::vector<Gtk::Expander *> groups;
+
+    collectWidgets<Gtk::Expander>(view, groups);
+    ok(groups.size() == 4 && groups[3]->get_label() == "General",
+       "each group folds, the loose ones under General (%zu)", groups.size());
+
+    if (groups.size() == 4)
+    {
+        const float beside = at(*groups[3]).origin.y;
+
+        groups[1]->set_expanded(false);
+        pump(0.3);
+
+        int over = 0;
+
+        for (size_t i = 0; i < groups.size(); i++)
+            for (size_t j = i + 1; j < groups.size(); j++)
+            {
+                const graphene_rect_t a = at(*groups[i]), b = at(*groups[j]);
+
+                over += graphene_rect_intersection(&a, &b, NULL);
+            }
+        ok(over == 0 && at(*groups[1]).size.width > 400 &&
+           at(*groups[2]).origin.y > at(*groups[1]).origin.y,
+           "a folded one has a line of its own, over no other "
+           "(%d over, %g wide, was at %g)", over,
+           at(*groups[1]).size.width, beside);
+        groups[1]->set_expanded(true);
+        pump(0.2);
+    }
+
+    const auto turned = [] (TurnKnob *k, double v)
+    {
+        GtkAccessibleRange *range = GTK_ACCESSIBLE_RANGE(k->face().gobj());
+
+        GTK_ACCESSIBLE_RANGE_GET_IFACE(range)->set_current_value(range, v);
+    };
+
+    view->setValue("k0", 0.699999988);
+    view->setValue("bar3", 5);
+    ok(edits.empty() && knobs[0]->value() == 0.7 &&
+       all[n - 1 + 3]->value() == 5,
+       "a value pushed in moves its knob, as the row shows it, and is no edit "
+       "(%g, %zu)", knobs[0]->value(), edits.size());
+
+    turned(knobs[0], 0.3);
+    turned(all[n - 1 + 8], 7);
+    ok(edits == std::vector<string>({ "k0=0.3000", "bar8=7" }),
+       "one turned is an edit of its row, spelled as a list spells it "
+       "(%s)", edits.empty() ? "none" : edits[0].c_str());
+
+    /* Half typed, and the panel is another's. */
+    std::vector<Gtk::Entry *> boxes;
+    std::vector<Gtk::Button *> numbers;
+
+    edits.clear();
+    collectWidgets<Gtk::Button>(knobs[0], numbers);
+    collectWidgets<Gtk::Entry>(knobs[0], boxes);
+    g_signal_emit_by_name(numbers.at(0)->gobj(), "clicked");
+    pump(0.2);
+    boxes.at(0)->set_text("6");
+    ok(boxes.at(0)->get_mapped(), "a number pressed is a box to type in");
+    view->setPanel(panel);
+    pump(0.2);
+    ok(edits.empty(),
+       "what was being typed goes with its panel and not into the next "
+       "(%zu)", edits.size());
+
+    view->setKnobs(false);
+    view->setPanel(panel);
+    pump(0.2);
+    all.clear();
+    collectWidgets<TurnKnob>(view, all);
+    ok(all.empty(), "and the same view is a list again (%zu)", all.size());
+
+    win->set_visible(false);
+    delete win;
+}
+
 /* The parameter panel over a channel *effect's* chanargs.
  *
  * A channel has two chanarg maps, and one lookup reaches both: thSynth::
@@ -5342,6 +5586,7 @@ int run (const string &pluginPath, const char *file)
     checkNodePanel(synth, file);
     checkEffectPanel(synth, pluginPath);
     checkPanelViewRows();
+    checkPanelViewKnobs();
 
     return failures;
 }

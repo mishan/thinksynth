@@ -998,6 +998,25 @@ void MainSynthWindow::setTheme (gthThemeChoice choice)
     gthPrefs::instance()->Set("theme", vals);
 }
 
+/* A graph's parameters as knobs or as a list, where somebody has chosen, as
+   `paramsas.<file> knobs'. */
+static const char *const PARAMS_AS = "paramsas.";
+
+static string paramsAsKey (const string &dsp)
+{
+    return PARAMS_AS + gthPrefs::escape(thUtil::basename(dsp.c_str()));
+}
+
+static std::optional<bool> paramsAs (const string &dsp)
+{
+    string **vals = gthPrefs::instance()->Get(paramsAsKey(dsp));
+
+    if (vals == NULL || vals[0] == NULL)
+        return std::nullopt;
+
+    return *vals[0] == "knobs";
+}
+
 /* A MIDI route per port pattern, as `midiroute.<pattern> <port>', and the
    delay as `midioutdelay <ms>'; both names escaped (gthPrefs::escape). */
 static const char *const ROUTE_KEY = "midiroute.";
@@ -1526,6 +1545,10 @@ void MainSynthWindow::appendChannel (const string &tabName, const string &tip,
         infoRows++;
     }
 
+    Gtk::Box *top = manage(new Gtk::Box(Gtk::Orientation::HORIZONTAL, 6));
+
+    tab_vbox->append(*top);
+
     if (infoRows > 0)
     {
         Gtk::Expander *about = manage(new Gtk::Expander(
@@ -1533,7 +1556,8 @@ void MainSynthWindow::appendChannel (const string &tabName, const string &tip,
             : "About " + thUtil::basename(patch->doc.dsp.c_str())));
 
         about->set_child(*manage(info_table));
-        tab_vbox->append(*about);
+        about->set_hexpand(true);
+        top->append(*about);
     }
     else
         delete info_table;
@@ -1548,8 +1572,14 @@ void MainSynthWindow::appendChannel (const string &tabName, const string &tip,
     dsp_table->setChannel(num);
     dsp_table->exclude("amp");
 
+    dsp_table->chooseKnobs(paramsAs(patch->doc.dsp));
+
     if (dsp_table->rebuild())
+    {
+        if (Gtk::Widget *as = makeParamsAs(dsp_table, patch->doc.dsp))
+            top->append(*as);
         tab_vbox->append(*manage(dsp_table));
+    }
     else
     {
         delete dsp_table;
@@ -1561,6 +1591,7 @@ void MainSynthWindow::appendChannel (const string &tabName, const string &tip,
         sorry->add_css_class("dim-label");
         tab_vbox->append(*sorry);
     }
+    top->set_visible(top->get_first_child() != NULL);
 
     if (Gtk::Widget *fx = makeEffectParams(num))
         tab_vbox->append(*fx);
@@ -1616,6 +1647,43 @@ void MainSynthWindow::appendEffectControls (Gtk::Box *row, int chan)
     row->append(*none);
 }
 
+Gtk::Widget *MainSynthWindow::makeParamsAs (ArgPanelView *table,
+                                            const string &dsp)
+{
+    bool sliders = false;
+
+    for (const thPanelRow &row : table->panel().rows)
+        sliders = sliders || row.kind == thPanelRow::SLIDER;
+
+    if (!sliders)
+        return NULL;
+
+    Gtk::Box *both = manage(new Gtk::Box);
+    Gtk::ToggleButton *knobs = manage(new Gtk::ToggleButton("Knobs"));
+    Gtk::ToggleButton *list = manage(new Gtk::ToggleButton("List"));
+
+    both->add_css_class("linked");
+    both->set_halign(Gtk::Align::END);
+    both->set_valign(Gtk::Align::START);
+    list->set_group(*knobs);
+    (table->knobs() ? knobs : list)->set_active(true);
+    both->append(*knobs);
+    both->append(*list);
+
+    knobs->signal_toggled().connect([table, knobs, dsp]
+    {
+        string **vals = new string *[2];
+
+        vals[0] = new string(knobs->get_active() ? "knobs" : "list");
+        vals[1] = NULL;
+        gthPrefs::instance()->Set(paramsAsKey(dsp), vals);
+        table->chooseKnobs(knobs->get_active());
+        table->rebuild();
+    });
+
+    return both;
+}
+
 /* The second parameter panel: the effect's own chanargs, which are a second
  * map -- see thSynth::getChanArg and TH_EFFECT_PREFIX. Same widget as the
  * instrument's, differing by the prefix its lookups carry. */
@@ -1634,6 +1702,7 @@ Gtk::Widget *MainSynthWindow::makeEffectParams (int chan)
 
     /* Built before it is managed: an effect with no parameters gets no
        panel, and a managed widget nothing ever takes is never freed. */
+    table->chooseKnobs(paramsAs(patch->doc.effect));
     if (!table->rebuild())
     {
         delete table;
@@ -1641,14 +1710,19 @@ Gtk::Widget *MainSynthWindow::makeEffectParams (int chan)
     }
 
     Gtk::Box *box = manage(new Gtk::Box(Gtk::Orientation::VERTICAL));
+    Gtk::Box *top = manage(new Gtk::Box(Gtk::Orientation::HORIZONTAL, 6));
     Gtk::Label *heading = manage(new Gtk::Label);
 
     heading->set_markup("<b>Effect: " + Glib::Markup::escape_text(
                             thUtil::basename(patch->doc.effect.c_str())) +
                         "</b>");
     heading->set_xalign(0.0);
+    heading->set_hexpand(true);
+    top->append(*heading);
+    if (Gtk::Widget *as = makeParamsAs(table, patch->doc.effect))
+        top->append(*as);
     box->set_spacing(6);
-    box->append(*heading);
+    box->append(*top);
     box->append(*manage(table));
 
     return box;

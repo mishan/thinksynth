@@ -739,7 +739,7 @@ if(THINK_GUI)
                       "${PROJECT_SOURCE_DIR}/src/gthPatchfile.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/Dialogs.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/SaveButton.cpp")
-  target_link_libraries(editorcheck PRIVATE PkgConfig::GTKMM)
+  target_link_libraries(editorcheck PRIVATE turnknob PkgConfig::GTKMM)
   # An index past the end of one of the editor's vectors -- a selection kept
   # across a reparse that took boxes away -- reads quietly; libstdc++'s
   # checked operator[] aborts on it.
@@ -788,7 +788,7 @@ if(THINK_GUI)
                       "${PROJECT_SOURCE_DIR}/src/gui/GrowthView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/Dialogs.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gthPatchfile.cpp")
-  target_link_libraries(composercheck PRIVATE PkgConfig::GTKMM ${THINK_RTMIDI_LIB})
+  target_link_libraries(composercheck PRIVATE turnknob PkgConfig::GTKMM ${THINK_RTMIDI_LIB})
 
   if(WIN32)
     target_link_libraries(composercheck PRIVATE winmm)
@@ -834,7 +834,7 @@ if(THINK_GUI)
                       "${PROJECT_SOURCE_DIR}/src/gui/GrowthView.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/SaveButton.cpp"
                       "${PROJECT_SOURCE_DIR}/src/gui/StageParamsView.cpp")
-  target_link_libraries(windowcheck PRIVATE PkgConfig::GTKMM ${THINK_MULLION_LIB}
+  target_link_libraries(windowcheck PRIVATE turnknob PkgConfig::GTKMM ${THINK_MULLION_LIB}
                                             ${THINK_RTMIDI_LIB})
 
   if(WIN32)

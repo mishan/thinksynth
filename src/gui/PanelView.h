@@ -20,6 +20,7 @@
 #define PANEL_VIEW_H
 
 #include "PanelModel.h"
+#include "TurnKnob.h"
 
 /* A thPanel, drawn: label/control/value rows, in as many columns as fit.
  *
@@ -50,6 +51,11 @@ public:
     void setPanel (const thPanel &panel);
 
     const thPanel &panel (void) const { return panel_; }
+
+    /* Whether the next setPanel draws its sliders as knobs, side by side
+       under their groups, and not as a list. */
+    void setKnobs (bool knobs) { knobs_ = knobs; }
+    bool knobs (void) const { return knobs_; }
 
     /* A value that moved behind the panel -- a MIDI controller, the node
      * editor, another peer.
@@ -89,6 +95,7 @@ protected:
         thPanelRow row;
 
         Glib::RefPtr<Gtk::Adjustment> adjust;    /* SLIDER, NUMBER */
+        TurnKnob *knob;                          /* SLIDER, as a knob */
         Gtk::DropDown *choice;                   /* CHOICE */
         Gtk::Entry *entry;                       /* TEXT */
         Gtk::Label *readout;                     /* READONLY */
@@ -103,7 +110,7 @@ protected:
         Gtk::DropDown *bind;
 
         Bound (void)
-            : choice(NULL), entry(NULL), readout(NULL), toggle(NULL),
+            : knob(NULL), choice(NULL), entry(NULL), readout(NULL), toggle(NULL),
               unit(NULL), bind(NULL) {}
     };
 
@@ -120,6 +127,7 @@ protected:
     Gtk::Widget *makeText   (size_t at);
     Gtk::Widget *makeRead   (size_t at);
     Gtk::Widget *makeToggle (size_t at);
+    Gtk::Widget *makeKnob   (size_t at, TurnKnob::Shape shape);
 
     /* The menus beside the control, where the row asks for them. */
     Gtk::Widget *makeUnit (size_t at);
@@ -127,10 +135,14 @@ protected:
 
     /* These rows, wrapped into however many columns the width allows. */
     Gtk::FlowBox *makeFlow (const std::vector<size_t> &rows);
+    /* These, as knobs in cells. */
+    Gtk::Widget *makeKnobs (const std::vector<size_t> &rows);
+    Gtk::Expander *makeGroup (const string &name, Gtk::Widget &rows);
 
     void emitEdit (const string &row, const string &valueText);
 
     void onAdjust (size_t at, Gtk::Adjustment *from);
+    void onKnob (size_t at, TurnKnob *from);
     void onChoice (size_t at);
     void onEntry (size_t at);
     void onToggle (size_t at);
@@ -138,6 +150,7 @@ protected:
     void onBind (size_t at);
     void onAction (string id);
 
+    bool knobs_ = false;
     thPanel panel_;
     std::vector<Bound> bound_;
 
