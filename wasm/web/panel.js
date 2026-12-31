@@ -40,6 +40,8 @@
  * the page is the nearest peer and not a privileged one (docs/JAM.md).
  */
 
+import { makeEnvelope } from './envelope.js';
+
 /* thPanelRow::Kind. */
 export const SLIDER = 0;
 export const CHOICE = 1;
@@ -459,7 +461,7 @@ function within (group, label)
 /* A <turn-knob>, whose own label and number are the whole row; `home' is what
    it resets to. The page imports knob/knob.js, which defines it: this module
    is read by Node as well. */
-function makeKnob (row, emit, bound, home)
+function makeKnob (row, emit, bound, home, shape)
 {
     const knob = document.createElement('turn-knob');
     const unit = unitOf(row);
@@ -468,6 +470,7 @@ function makeKnob (row, emit, bound, home)
     const clean = (v) => Number(spell(v, row.decimals));
 
     Object.assign(knob, {
+        shape,
         label: within(row.group, row.label.replace(IN_LABEL, '')),
         min: row.lo, max: row.hi, decimals: row.decimals,
         default: clean(home),
@@ -712,7 +715,7 @@ function makeBind (row, panel, onEdit)
    one panel on a page. */
 let labels = 0;
 
-function makeRow (row, panel, onEdit, bound, onCommit, homes)
+function makeRow (row, panel, onEdit, bound, onCommit, homes, shape = 'knob')
 {
     const line = document.createElement('div');
     const label = document.createElement('label');
@@ -756,7 +759,7 @@ function makeRow (row, panel, onEdit, bound, onCommit, homes)
 
         line.classList.add('panelknob');
         line.append(makeKnob(row, emit, bound,
-                             row.home ?? homes.get(row.knob)));
+                             row.home ?? homes.get(row.knob), shape));
 
         return line;
     }
@@ -818,6 +821,10 @@ function folding (name, rows)
     return block;
 }
 
+/* A drawbar, or another like it: a few whole steps up from nothing. */
+const isDrawbar = (row) => row.kind === SLIDER && row.decimals === 0 &&
+    row.lo === 0 && row.hi > 3 && row.hi <= 24;
+
 /* Per box, what each piece's knobs reset to. */
 const knobHomes = new WeakMap();
 
@@ -839,6 +846,8 @@ const knobHomes = new WeakMap();
  *
  * With `piece', a name for the piece whose knobs these are or '' for an
  * instrument's, its sliders are drawn as knobs, after the menus of their group.
+ * An instrument's envelope is drawn as its shape, over a bar for each stage,
+ * and a group of drawbars as faders.
  * An instrument's row says what it resets to. A piece's knob resets to the
  * value it had when its piece was first drawn in this box: letting go of one
  * writes it into the piece, so the value a later drawing brings is only where
@@ -891,11 +900,44 @@ export function showPanel (box, panel, onEdit, onCommit, piece = null)
     {
         const rows = document.createElement('div');
 
+        const inside = all.filter((row) => row.group === group);
+        const stages = piece === '' &&
+            inside.every((row) => row.stage && row.kind === SLIDER);
+        const faders = piece === '' && inside.length > 3 &&
+                       inside.every(isDrawbar);
+
         rows.className = 'panelrows';
 
-        for (const row of all)
-            if (row.group === group)
-                rows.append(makeRow(row, panel, onEdit, bound, onCommit, homes));
+        for (const row of inside)
+            rows.append(makeRow(row, panel, onEdit, bound, onCommit, homes,
+                                stages ? 'bar' : faders ? 'fader' : 'knob'));
+
+        if (stages)
+        {
+            const knobs = rows.querySelectorAll('turn-knob');
+            const shape = makeEnvelope(Object.fromEntries(
+                inside.map((row, i) => [row.stage, knobs[i]])));
+
+            rows.prepend(shape.pic);
+
+            /* A hand on the shape wins over what comes from behind it. */
+            for (const [i, { id }] of inside.entries())
+            {
+                const put = bound.get(id);
+
+                bound.set(id, (value) =>
+                {
+                    if (shape.held())
+                        return;
+
+                    const was = knobs[i].value;
+
+                    put(value);
+                    if (knobs[i].value !== was)
+                        shape.draw();
+                });
+            }
+        }
 
         box.append(folding(group, rows));
     }

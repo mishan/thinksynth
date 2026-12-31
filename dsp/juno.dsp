@@ -80,13 +80,13 @@ use "subtractive";
     @res.group = "Filter";
 
     @fa = 180 ms;
-    @fa.group = "Filter";
+    @fa.group = "Filter Envelope";
 
     @fd = 900 ms;
-    @fd.group = "Filter";
+    @fd.group = "Filter Envelope";
 
     @fs = 0.35;
-    @fs.group = "Filter";
+    @fs.group = "Filter Envelope";
 
     @chorus = 0.5;
     @chorus.widget = 1;

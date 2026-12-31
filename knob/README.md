@@ -18,7 +18,7 @@
 
 # turn-knob
 
-A knob for the web, with no dependencies: `<turn-knob>`, a custom element
+A knob, fader and bar for the web, with no dependencies: `<turn-knob>`, a custom element
 over a real `<input type="range">`. Load `knob.css` and `knob.js`; open
 `demo.html` from any static server to try it.
 
@@ -41,11 +41,16 @@ Each is also an attribute, in lower case.
 | `default` | what a reset goes back to | `min` |
 | `value` | | `default` |
 | `travel` | `even`; `ratio` (needs `min` > 0); `cubed` (needs `min` = 0) | `even` |
-| `size` | `l`, `m` or `s` | `m` |
+| `size` | `l`, `m` or `s`, of a knob | `m` |
+| `shape` | `knob`; `fader`, upright; `bar`, a name and number over a strip | `knob` |
 | `locked` | shows a value that cannot be changed | false |
 | `widens` | `min` and `max` are only advice: a value set or typed may pass them, and the travel widens to reach it, and stays widened | false |
 
 Removing an attribute brings back its default.
+
+`position` (read only) is how far along its travel the value is, 0 to 1, and
+`turnTo(position, fine)` sets the value a turn that far would land on, for
+another control that moves this one. Like setting `value`, it fires nothing.
 
 Colors: `--knob-cap`, `--knob-low`, `--knob-high`, `--knob-edge`,
 `--knob-ink`, `--knob-val`. The defaults are light or dark by the page's
@@ -65,6 +70,8 @@ it, ends what the person was doing; text not yet kept is dropped.
 |---|---|
 | Mouse, pen | drag up or right to raise; 250 px is the range; the first 2 px do nothing |
 | Finger | drag sideways, after 6 px; more up or down than sideways scrolls. Sliding away slows it: full speed to 40 px, a tenth from 160 px |
+| A fader | up and down, by the height of its own track. A finger drags it by its cap, and slows as it slides sideways; from the rest it scrolls |
+| A bar | as a knob, from anywhere on it; a tap on the number types |
 | Fine | Shift, Ctrl or Cmd: a tenth |
 | Wheel | only a focused knob; a notch is one arrow step, and one of less than 40 px takes several |
 | Arrows | 1/100 of the travel, Shift 1/1000, Page Up and Down 1/10; a stepped one goes a step, or a tenth of the range |

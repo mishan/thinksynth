@@ -26,7 +26,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as rules from './rules.js';
-import { knobOps, SIZES } from './draw.js';
+import { barOps, faderOps, knobOps, SIZES } from './draw.js';
 
 const cases = JSON.parse(fs.readFileSync(new URL('cases.json', import.meta.url)));
 const control = (name) =>
@@ -76,10 +76,10 @@ check('where a turn lands', cases.turn, ([name, p, fine, v]) =>
 check('what keys do', cases.keys, ([name, v, key, shift, action]) =>
     assert.deepEqual(rules.keyAction(control(name), v, key, shift), action));
 
-check('drags', cases.drags, ({ control: name, start, touch, moves }) =>
+check('drags', cases.drags, ({ control: name, start, touch, up, moves }) =>
 {
     const d = control(name);
-    let drag = rules.dragStart(d, start, { x: 0, y: 0, touch });
+    let drag = rules.dragStart(d, start, { x: 0, y: 0, touch, up });
 
     moves.forEach((move, i) =>
     {
@@ -156,9 +156,13 @@ check('where the marks go', cases.marks, ([name, v, p0, pd, ticks]) =>
     assert.equal(m.ticks.length, ticks);
 });
 
-check('drawings', cases.drawings, ({ size, spec, ops }) =>
+const draw = (shape, size, spec) =>
+    shape === 'fader' ? faderOps(spec) : shape === 'bar' ? barOps(spec)
+        : knobOps(size, spec);
+
+check('drawings', cases.drawings, ({ shape, size, spec, ops }) =>
 {
-    const got = knobOps(size, spec);
+    const got = draw(shape, size, spec);
 
     assert.equal(got.length, ops.length, 'number of ops');
     got.forEach((op, i) =>
@@ -289,26 +293,28 @@ check('up then down comes back within one step', grid, (d) =>
         }
 });
 
-const drawn = Object.keys(SIZES).flatMap((size) =>
-    [false, true].map((locked) => ({ size, locked })));
+const drawn = [...Object.keys(SIZES).map((size) => ({ shape: 'knob', size })),
+               { shape: 'fader' }, { shape: 'bar' }]
+    .flatMap((one) => [false, true].map((locked) => ({ ...one, locked })));
 
-check('only the pointer and the value arc move', drawn, ({ size, locked }) =>
+check('only the pointer and the value move', drawn, ({ shape, size, locked }) =>
 {
-    const still = (p) => knobOps(size, { p, p0: 0.5, pd: 0.25,
+    const still = (p) => draw(shape, size, { p, p0: 0.5, pd: 0.25,
                                          ticks: [0, 0.5, 1], locked })
         .filter((o) => o.part !== 'pointer' && o.part !== 'value');
     const first = still(0);
 
-    assert.equal(first.some((o) => o.part === 'cap'), !locked);
+    if (shape === 'knob')
+        assert.equal(first.some((o) => o.part === 'cap'), !locked);
     for (let i = 0; i <= 100; i++)
         assert.deepEqual(still(i / 100), first, `at ${i / 100}`);
 });
 
-check('ops use only the named colors and shapes', drawn, ({ size, locked }) =>
+check('ops use only the named colors and shapes', drawn, ({ shape, size, locked }) =>
 {
     const colors = [undefined, 'cap', 'low', 'high', 'edge', 'ink', 'val'];
 
-    for (const o of knobOps(size, { p: 0.7, pd: 0, ticks: [0, 1], locked }))
+    for (const o of draw(shape, size, { p: 0.7, pd: 0, ticks: [0, 1], locked }))
     {
         assert.ok(['circle', 'arc', 'line'].includes(o.op), o.op);
         assert.ok(colors.includes(o.fill) && colors.includes(o.stroke),

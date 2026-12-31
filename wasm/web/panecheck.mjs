@@ -1501,6 +1501,12 @@ try
                     const [a, p] = controls[i];
                     const [b, q] = controls[j];
 
+                    /* A bar is all slider, its own number included. */
+                    const bar = a.closest('turn-knob[data-shape=bar]');
+
+                    if (bar !== null && bar.contains(b))
+                        continue;
+
                     if (!a.contains(b) && !b.contains(a) &&
                         Math.min(p.right, q.right) -
                             Math.max(p.left, q.left) > 1 &&

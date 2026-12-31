@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <set>
 
 #include "think.h"
@@ -149,6 +150,92 @@ std::map<string, string> ArgPanel::inferGroups (thSynthTree *tree)
     return host;
 }
 
+/* The controls `arg' reads, itself or through math:: nodes, which is what an
+   expression is by the time it has loaded. */
+static void readThrough (const thSynthTree::NodeMap &nodes, const thArg *arg,
+                         std::set<string> &controls, std::set<string> &seen)
+{
+    if (arg == NULL)
+        return;
+
+    if (arg->type() == thArg::ARG_CHANNEL)
+        controls.insert(arg->argPtrName());
+
+    if (arg->type() != thArg::ARG_POINTER)
+        return;
+
+    const thSynthTree::NodeMap::const_iterator n =
+        nodes.find(arg->nodePtrName());
+
+    if (n == nodes.end() || n->second == NULL || n->second->plugin() == NULL ||
+        std::filesystem::path(n->second->plugin()->path()).parent_path()
+            .filename() != "math" ||
+        !seen.insert(arg->nodePtrName()).second)
+        return;
+
+    for (const auto &a : n->second->args())
+        readThrough(nodes, a.second, controls, seen);
+}
+
+/* Which stage each of a group's controls is, where one envelope node
+ * accounts for all of them, or nothing.
+ *
+ * A time has to be the control itself: a stagger multiplied into an attack
+ * is not the attack. A sustain is mostly the control times the velocity, so
+ * that is read through arithmetic. Decay and sustain go together, since one
+ * without the other is a shape with an end nobody can say the height of. */
+static std::map<string, string> stagesOf (const thSynthTree *tree,
+                                          const std::set<string> &group)
+{
+    if (tree == NULL || group.size() < 2)
+        return {};
+
+    for (const auto &n : tree->nodes())
+    {
+        if (n.second == NULL || n.second->plugin() == NULL)
+            continue;
+
+        const std::filesystem::path plugin(n.second->plugin()->path());
+        const string kind = plugin.stem().string();
+
+        if (plugin.parent_path().filename() != "env" ||
+            (kind != "adsr" && kind != "adsfr" && kind != "ad"))
+            continue;
+
+        std::map<string, string> stages;
+        std::set<string> found;
+        bool once = true;
+
+        for (const char *port : { "a", "d", "s", "f", "r" })
+        {
+            const thArgMap &args = n.second->args();
+            const thArgMap::const_iterator a = args.find(port);
+            std::set<string> controls, seen;
+
+            if (a == args.end() || a->second == NULL)
+                continue;
+
+            readThrough(tree->nodes(), a->second, controls, seen);
+
+            const bool itself = *port == 's' ||
+                                a->second->type() == thArg::ARG_CHANNEL;
+
+            for (const string &c : controls)
+                if (group.count(c))
+                {
+                    once = once && itself && found.insert(port).second &&
+                           stages.emplace(c, port).second;
+                }
+        }
+
+        if (once && stages.size() == group.size() &&
+            (kind == "ad" || found.count("d") == found.count("s")))
+            return stages;
+    }
+
+    return {};
+}
+
 /* One parameter, described.
  *
  * Named values are a list and not a range: six waveforms have no order worth
@@ -261,17 +348,36 @@ bool ArgPanel::build (thPanel &out) const
                      [](const auto &a, const auto &b)
                      { return a.second->order() < b.second->order(); });
 
+    const auto inferred = [&groups](const string &name)
+    {
+        const std::map<string, string>::const_iterator g = groups.find(name);
+
+        return (g == groups.end()) ? string() : g->second;
+    };
+    std::map<string, std::set<string> > members;
+    std::map<string, string> stages;
+
+    for (const auto &a : shown)
+    {
+        const string &said = a.second->group();
+        const string group = said.empty() ? inferred(a.first) : said;
+
+        if (!group.empty())
+            members[group].insert(a.first);
+    }
+
+    for (const auto &m : members)
+        for (const auto &s : stagesOf(tree(), m.second))
+            stages.insert(s);
+
     thPanelBuilder build;
 
     for (const auto &a : shown)
     {
-        thArg *arg = a.second;
+        thPanelRow row = rowFor(a.second);
 
-        const std::map<string, string>::const_iterator g =
-            groups.find(a.first);
-
-        build.add(rowFor(arg), arg->group(),
-                  (g == groups.end()) ? string() : g->second);
+        row.stage = stages[a.first];
+        build.add(row, a.second->group(), inferred(a.first));
     }
 
     build.finish(out);

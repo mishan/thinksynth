@@ -790,6 +790,9 @@ details { margin: 0.8em 0; }
    over it stops short of the next group's. */
 .asknobs .panelgroup { margin: 0; }
 
+/* Folded, there are no knobs to give it a width. */
+.asknobs .panelgroup:not([open]) { min-width: 100%; }
+
 .asknobs .panelgroup > summary
 {
     box-sizing: border-box;
@@ -814,6 +817,80 @@ details { margin: 0.8em 0; }
     font-size: 0.75rem;
 }
 
+/* Nine drawbars are four and a half cells, and the group is whole ones. */
+.asknobs .panelgroup:has([data-shape=fader]) { width: calc(5 * var(--cell)); }
+
+.asknobs turn-knob[data-shape=fader]
+{
+    width: calc(var(--cell) / 2);
+    font-size: 0.6875rem;
+}
+
+.asknobs .panelgroup:has(.envelope) { width: calc(4 * var(--cell)); }
+
+.asknobs .panelgroup:has(.envelope):has(.panelrow:nth-child(6))
+{
+    width: calc(5 * var(--cell));
+}
+
+.asknobs .panelrow.panelknob:has([data-shape=bar])
+{
+    width: var(--cell);
+    margin-bottom: 0;
+}
+
+.asknobs turn-knob[data-shape=bar]
+{
+    display: grid;
+    width: auto;
+    margin-right: 4px;
+}
+
+.envelope
+{
+    position: relative;
+    overflow: hidden;
+    flex: 0 0 100%;
+    height: 4rem;
+    margin-bottom: 0.3rem;
+    cursor: grab;
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Drawn anew under a finger, which would then lose what it holds. */
+.envelope svg
+{
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.envelope path { fill: none; stroke-linejoin: round; }
+.envelope .floor { stroke: var(--line); }
+.envelope .under { fill: var(--knob-val); opacity: 0.2; }
+.envelope .line { stroke: var(--knob-val); stroke-width: 2.5; }
+
+.envelope circle
+{
+    fill: var(--bg);
+    stroke: var(--knob-ink);
+    stroke-width: 1.6;
+}
+
+.envelopegrip
+{
+    position: absolute;
+    width: 56px;
+    height: 56px;
+    translate: -50% -50%;
+    touch-action: none;
+}
+
+@media (forced-colors: active) { .envelope { display: none; } }
+
 /* So that two lines fit the room the knob keeps for its name. */
 .asknobs .knob-name { line-height: 1.1; }
 
@@ -836,6 +913,8 @@ details { margin: 0.8em 0; }
         align-items: center;
         min-height: 44px;
     }
+
+    .asknobs .panelgroup:not([open]) { margin-bottom: 0.9rem; }
 
     /* The heading's reaches down the same way, unless a menu is there. */
     .asknobs .panelgroup > summary { position: relative; }

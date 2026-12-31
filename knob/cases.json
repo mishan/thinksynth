@@ -119,7 +119,12 @@
     {"name":"a finger slows as it slides away, and speeds up again","control":"percent","start":50,"touch":true,"moves":[{"x":31,"y":0,"value":60},{"x":31,"y":-40,"value":60},{"x":56,"y":-40,"value":70},{"x":56,"y":-100,"value":70},{"x":156,"y":-100,"value":92},{"x":256,"y":-200,"value":96},{"x":156,"y":0,"value":56}]},
     {"name":"a finger below slows the same way","control":"percent","start":50,"touch":true,"moves":[{"x":31,"y":0,"value":60},{"x":56,"y":100,"value":65.5}]},
     {"name":"a finger going more up than sideways turns nothing","control":"percent","start":50,"touch":true,"moves":[{"x":20,"y":-31,"value":null},{"x":90,"y":-140,"value":null}]},
-    {"name":"a finger that turns sideways later starts from there, with no jump","control":"percent","start":50,"touch":true,"moves":[{"x":20,"y":-30,"value":null},{"x":35,"y":-30,"value":52}]}
+    {"name":"a finger that turns sideways later starts from there, with no jump","control":"percent","start":50,"touch":true,"moves":[{"x":20,"y":-30,"value":null},{"x":35,"y":-30,"value":52}]},
+    {"name":"a fader goes up and down by its own height","control":"percent","start":50,"up":100,"moves":[{"x":0,"y":-2,"value":null},{"x":0,"y":-12,"value":60},{"x":0,"y":8,"value":40}]},
+    {"name":"and not sideways","control":"percent","start":50,"up":100,"moves":[{"x":60,"y":0,"value":null},{"x":-60,"y":0,"value":null}]},
+    {"name":"a finger drags a fader the same way, after 6 px","control":"percent","start":50,"up":100,"touch":true,"moves":[{"x":0,"y":-6,"value":null},{"x":0,"y":-16,"value":60}]},
+    {"name":"and slows as it slides aside","control":"percent","start":50,"up":100,"touch":true,"moves":[{"x":0,"y":-16,"value":60},{"x":160,"y":-26,"value":61}]},
+    {"name":"a stepped fader lands on its steps","control":"count","start":4,"up":70,"moves":[{"x":0,"y":-12,"value":5},{"x":0,"y":-16,"value":5},{"x":0,"y":-22,"value":6}]}
   ],
   "wheel": [
     [0,100,0,1],
@@ -399,6 +404,27 @@
       {"part":"value","op":"arc","x":25,"y":25,"r":20.5,"a0":2.3562,"a1":5.8905,"stroke":"val","w":4},
       {"part":"default","op":"line","x1":25,"y1":4,"x2":25,"y2":0.3,"stroke":"ink","w":1.6},
       {"part":"pointer","op":"circle","x":43.9395,"y":17.155,"r":3.2,"fill":"ink"}
+    ]},
+    {"name":"a fader a quarter up, of three steps","shape":"fader","spec":{"p":0.25,"pd":0.5,"ticks":[0,0.5,1]},"ops":[
+      {"part":"track","op":"line","x1":15,"y1":95,"x2":15,"y2":9,"stroke":"edge","w":1.2},
+      {"part":"value","op":"line","x1":15,"y1":95,"x2":15,"y2":73.5,"stroke":"val","w":4},
+      {"part":"tick","op":"line","x1":22,"y1":95,"x2":25,"y2":95,"stroke":"edge","w":1},
+      {"part":"tick","op":"line","x1":22,"y1":52,"x2":25,"y2":52,"stroke":"edge","w":1},
+      {"part":"tick","op":"line","x1":22,"y1":9,"x2":25,"y2":9,"stroke":"edge","w":1},
+      {"part":"default","op":"line","x1":22,"y1":52,"x2":27,"y2":52,"stroke":"ink","w":1.6},
+      {"part":"pointer","op":"line","x1":5.5,"y1":73.5,"x2":24.5,"y2":73.5,"stroke":"edge","w":13},
+      {"part":"pointer","op":"line","x1":6.5,"y1":73.5,"x2":23.5,"y2":73.5,"stroke":"cap","w":11},
+      {"part":"pointer","op":"line","x1":6.5,"y1":73.5,"x2":23.5,"y2":73.5,"stroke":"ink","w":2}
+    ]},
+    {"name":"a locked fader","shape":"fader","spec":{"p":1,"pd":0,"locked":true},"ops":[
+      {"part":"track","op":"line","x1":15,"y1":95,"x2":15,"y2":9,"stroke":"edge","w":1.2},
+      {"part":"value","op":"line","x1":15,"y1":95,"x2":15,"y2":9,"stroke":"val","w":4},
+      {"part":"default","op":"line","x1":22,"y1":95,"x2":27,"y2":95,"stroke":"ink","w":1.6},
+      {"part":"pointer","op":"line","x1":6.5,"y1":9,"x2":23.5,"y2":9,"stroke":"ink","w":2}
+    ]},
+    {"name":"a bar on both sides of zero","shape":"bar","spec":{"p":0.25,"p0":0.5,"pd":1},"ops":[
+      {"part":"value","op":"line","x1":50,"y1":2,"x2":25,"y2":2,"stroke":"val","w":4},
+      {"part":"default","op":"line","x1":98.5,"y1":2,"x2":100,"y2":2,"stroke":"ink","w":4}
     ]}
   ]
 }
