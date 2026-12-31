@@ -130,6 +130,69 @@ turn-knob .knob-value {
     min-height: var(--_touch);
 }
 
+turn-knob .knob-grip { display: none; }
+
+/* As wide as the page makes it, with nothing of it over its neighbors. */
+turn-knob[data-shape=fader] { width: 2.75rem; }
+turn-knob[data-shape=fader] :is(.knob-face, .knob-number) {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 0;
+}
+turn-knob[data-shape=fader] .knob-face { height: 6.5rem; }
+turn-knob[data-shape=fader] svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+}
+
+/* A finger drags the cap, and scrolls the page from anywhere else. */
+turn-knob[data-shape=fader] .knob-grip {
+    display: block;
+    position: absolute;
+    left: 0;
+    width: 100%;
+    height: var(--_touch);
+    translate: 0 -50%;
+    touch-action: none;
+}
+
+turn-knob[data-shape=fader]:has([data-locked]) .knob-grip { display: none; }
+
+turn-knob[data-shape=bar] {
+    position: relative;
+    grid-template-rows: auto auto;
+    justify-items: start;
+    align-content: center;
+    box-sizing: border-box;
+    min-height: var(--_touch);
+    padding: 0.2rem 0.35rem 0.4rem;
+    text-align: start;
+    background: var(--_cap);
+    border: 1px solid var(--_edge);
+    border-radius: 0.2rem;
+}
+
+turn-knob[data-shape=bar] .knob-face {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    align-items: end;
+    cursor: ew-resize;
+}
+
+turn-knob[data-shape=bar] svg { width: 100%; height: 4px; }
+turn-knob[data-shape=bar] .knob-name { padding: 0; }
+turn-knob[data-shape=bar] :is(.knob-name, .knob-value) { pointer-events: none; }
+turn-knob[data-shape=bar] .knob-edit { pointer-events: auto; }
+turn-knob[data-shape=bar] .knob-value { justify-items: start; min-height: 0; }
+turn-knob[data-shape=bar] .knob-number {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+}
+
 turn-knob button,
 turn-knob .knob-box {
     font: inherit;
@@ -219,6 +282,11 @@ turn-knob .knob-bubble {
     turn-knob svg { opacity: 0 !important; }
     turn-knob .knob-face input { opacity: 1; }
     turn-knob .knob-face { width: 100%; }
+    turn-knob[data-shape=fader] .knob-face input {
+        writing-mode: vertical-lr;
+        direction: rtl;
+    }
+    turn-knob[data-shape=bar] .knob-face input { top: auto; height: 0.5rem; }
     turn-knob:has([data-locked]) :is(.knob-name, .knob-number) {
         color: GrayText;
     }

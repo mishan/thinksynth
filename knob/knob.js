@@ -17,15 +17,16 @@
  */
 
 /*
- * <turn-knob>: a knob over a real slider. rules.js says how it behaves and
- * draw.js what it looks like; this is the page's end of them.
+ * <turn-knob>: a knob, a fader or a bar over a real slider. rules.js says how
+ * it behaves and draw.js what it looks like; this is the page's end of them.
  */
 
 import * as rules from './rules.js';
-import { knobOps, SIZES } from './draw.js';
+import { BAR, barOps, FADER, faderOps, knobOps, SIZES } from './draw.js';
 
 const NUMBERS = ['min', 'max', 'step', 'decimals', 'default'];
-const STRINGS = { label: '', unit: '', unitLong: '', travel: 'even', size: 'm' };
+const STRINGS = { label: '', unit: '', unitLong: '', travel: 'even', size: 'm',
+                  shape: 'knob' };
 const SETTINGS = [...NUMBERS, ...Object.keys(STRINGS), 'value', 'locked',
                   'widens'];
 const NATIVE_MAX = 1000;
@@ -111,7 +112,7 @@ class TurnKnob extends HTMLElement
     #native = 0;
     #nativeOff = false;
     #still;
-    #name; #face; #input; #art; #button; #bubble;
+    #name; #face; #input; #art; #grip; #button; #bubble;
 
     constructor ()
     {
@@ -156,6 +157,21 @@ class TurnKnob extends HTMLElement
             if (Number.isFinite(Number(v)))
                 this.#do(rules.code(this.#state, Number(v)));
         });
+    }
+
+    /* How far along its travel the value is, 0 to 1. */
+    get position ()
+    {
+        return rules.posOf(rules.rangeOf(this.#description(), this.#state),
+                           this.value);
+    }
+
+    /* To where a turn that far along would land. Like `value', it fires
+       nothing. */
+    turnTo (p, fine = false)
+    {
+        this.value = rules.turn(
+            rules.rangeOf(this.#description(), this.#state), p, fine);
     }
 
     #keep (name, v)
@@ -226,7 +242,10 @@ class TurnKnob extends HTMLElement
                                       'aria-hidden': 'true' });
         /* A browser with no popovers would show it where it lies. */
         this.#bubble.hidden = !this.#bubble.showPopover;
-        this.#face.append(this.#input, this.#art);
+        /* Where a finger takes hold of a fader. The cap's drawing is made
+           anew as it moves, and would go from under the finger. */
+        this.#grip = make('span', { class: 'knob-grip' });
+        this.#face.append(this.#input, this.#art, this.#grip);
 
         const value = make('span', { class: 'knob-value' });
 
@@ -254,6 +273,16 @@ class TurnKnob extends HTMLElement
                     this.#do(rules.undo(this.#state, this.#description()));
                 this.#endDrag();
             });
+        /* A bar's number lets a drag through to the bar. */
+        face.addEventListener('click', (e) =>
+        {
+            const r = this.#button.getBoundingClientRect();
+
+            if (this.#shape() === 'bar' && !this.#tap?.moved &&
+                e.clientX >= r.left && e.clientX <= r.right &&
+                e.clientY >= r.top && e.clientY <= r.bottom)
+                this.#open(this.#tap?.type === 'touch');
+        });
         face.addEventListener('dblclick', () =>
         {
             if (this.#tap?.type !== 'touch' && !this.#tap?.moved)
@@ -346,6 +375,11 @@ class TurnKnob extends HTMLElement
             this.#input.focus({ preventScroll: true });
     }
 
+    #shape ()
+    {
+        return ['fader', 'bar'].includes(this.shape) ? this.shape : 'knob';
+    }
+
     #press (e)
     {
         if (this.#drag || e.button !== 0)
@@ -354,6 +388,10 @@ class TurnKnob extends HTMLElement
         this.#input.setAttribute('data-pointed', '');
         this.#input.focus({ preventScroll: true });
         if (this.locked)
+            return;
+        /* A finger on a fader's track is scrolling. */
+        if (this.#shape() === 'fader' && e.pointerType === 'touch' &&
+            e.target !== this.#grip)
             return;
         this.#begin('drag');
         if (!this.isConnected)
@@ -371,10 +409,14 @@ class TurnKnob extends HTMLElement
             this.#do(rules.undo(this.#state, this.#description()));
         };
 
+        const up = this.#shape() !== 'fader' ? 0
+            : this.#art.getBoundingClientRect().height *
+              (1 - 2 * FADER.end / FADER.h);
+
         this.#drag = { id: e.pointerId, escape, moved: false,
                        state: rules.dragStart(
                            rules.rangeOf(this.#description(), this.#state),
-                           this.value, { x: e.clientX, y: e.clientY,
+                           this.value, { x: e.clientX, y: e.clientY, up,
                                          touch: e.pointerType === 'touch' }) };
         window.addEventListener('keydown', escape, true);
     }
@@ -700,8 +742,13 @@ class TurnKnob extends HTMLElement
         if (input.valueAsNumber !== this.#native)
             input.value = this.#native;
 
-        this.#draw(size, m);
+        const shape = this.#shape();
+
+        attribute(input, 'aria-orientation',
+                  shape === 'fader' ? 'vertical' : null);
+        this.#draw(shape, size, m);
         attribute(this, 'data-size', size);
+        attribute(this, 'data-shape', shape);
 
         write(this.#button, text);
         attribute(this.#button, 'aria-label',
@@ -712,10 +759,15 @@ class TurnKnob extends HTMLElement
     }
 
     /* Only the value's arc and the pointer are drawn again as it turns. */
-    #draw (size, m)
+    #draw (shape, size, m)
     {
-        const ops = knobOps(size, { ...m, locked: this.locked });
-        const key = JSON.stringify([size, this.locked, m.p0, m.pd, m.ticks]);
+        const spec = { ...m, locked: this.locked };
+        const ops = shape === 'fader' ? faderOps(spec)
+            : shape === 'bar' ? barOps(spec) : knobOps(size, spec);
+        const { w, h } = shape === 'fader' ? FADER : shape === 'bar' ? BAR
+            : { w: SIZES[size], h: SIZES[size] };
+        const key = JSON.stringify([shape, size, this.locked, m.p0, m.pd,
+                                    m.ticks]);
         const art = this.#art;
 
         if (key !== this.#still)
@@ -723,11 +775,17 @@ class TurnKnob extends HTMLElement
             const of = (test) => svg(ops.filter((o) => test(o.part)));
 
             this.#still = key;
-            attribute(art, 'viewBox', `0 0 ${SIZES[size]} ${SIZES[size]}`);
+            attribute(art, 'viewBox', `0 0 ${w} ${h}`);
+            attribute(art, 'preserveAspectRatio',
+                      shape === 'bar' ? 'none' : null);
             art.innerHTML = of((p) => p === 'track') + '<g></g>' +
                 of((p) => !['track', 'value', 'pointer'].includes(p)) +
                 '<g></g>';
         }
+
+        if (shape === 'fader')
+            this.#grip.style.top =
+                `${100 * (1 - FADER.end / h - m.p * (1 - 2 * FADER.end / h))}%`;
 
         const slots = art.querySelectorAll('g');
 

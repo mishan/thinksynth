@@ -1348,6 +1348,152 @@ async function checks (browser, engine)
         assert.equal(cut, 0);
     });
 
+    /* Two side by side at the top, `one' to press and `two' beside it. */
+    const shaped = (page, shape) => page.evaluate((kind) =>
+    {
+        for (const id of ['two', 'one'])
+        {
+            const k = document.createElement('turn-knob');
+
+            Object.assign(k, { id, shape: kind, label: id, max: 100,
+                               default: 25, value: 50, decimals: 0 });
+            document.querySelector('#knobs').prepend(k);
+        }
+    }, shape);
+
+    await check('a fader and a bar take keys, the wheel, typing and a reset, and a locked one nothing', async (page) =>
+    {
+        for (const shape of ['knob', 'fader', 'bar'])
+        {
+            await shaped(page, shape);
+            await log(page);
+            await slider(page, 'one').focus();
+            await page.keyboard.press('ArrowUp');
+            assert.equal(await value(page, 'one'), 51, shape);
+
+            const c = await middle(page, 'one');
+
+            await page.mouse.move(c.x, c.y);
+            await page.mouse.wheel(0, -100);
+            await page.waitForFunction(() => window.one.value === 52);
+            await wait(page, SETTLED_MS);
+
+            const n = await number(page, 'one').boundingBox();
+
+            await page.mouse.click(n.x + n.width / 2, n.y + n.height / 2);
+            await box(page, 'one').fill('70');
+            await box(page, 'one').press('Enter');
+            assert.equal(await value(page, 'one'), 70, shape);
+            await page.keyboard.press('Delete');
+            assert.equal(await value(page, 'one'), 25, shape);
+            assert.equal((await kinds(page)).join(' '),
+                         'input change '.repeat(4).trim(), shape);
+
+            await page.$eval('#one', (k) => k.locked = true);
+            await page.keyboard.press('ArrowUp');
+            await drag(page, 'one', [40, -40]);
+            await page.mouse.click(n.x + n.width / 2, n.y + n.height / 2);
+            assert.equal(await box(page, 'one').count(), 0, shape);
+            assert.equal(await value(page, 'one'), 25, shape);
+            assert.equal(await value(page, 'two'), 50, shape);
+            await page.evaluate(() => { window.one.remove(); window.two.remove(); });
+        }
+    });
+
+    await check('turnTo goes where a turn would, says nothing, and position is how far along', async (page) =>
+    {
+        const got = await page.$eval('#tone', (k) =>
+        {
+            k.turnTo(0.5);
+            return [k.value, Number(k.position.toFixed(3))];
+        });
+
+        assert.deepEqual(got, [632, 0.5]);
+        assert.deepEqual(await log(page), []);
+    });
+
+    await check('a fader\'s cap goes as far as the mouse, up for more, and its neighbor stays', async (page) =>
+    {
+        await shaped(page, 'fader');
+
+        const cap = () => page.$eval('#one [data-part=pointer]', (e) =>
+        {
+            const r = e.getBoundingClientRect();
+
+            return r.top + r.height / 2;
+        });
+        const face = await page.locator('#one .knob-face').boundingBox();
+        const was = await cap();
+
+        await page.mouse.move(face.x + face.width - 2, was);
+        await page.mouse.down();
+        await page.mouse.move(face.x + face.width - 2, was - 32, { steps: 4 });
+        await page.mouse.up();
+
+        const now = await cap();
+
+        assert.ok(Math.abs(was - now - 30) < 1.5, `${was} to ${now}`);
+        assert.ok(await value(page, 'one') > 80);
+        assert.equal(await value(page, 'two'), 50);
+        assert.equal(await page.$eval('#one input',
+            (e) => e.getAttribute('aria-orientation')), 'vertical');
+    });
+
+    await check('a finger drags a fader by its cap, and scrolls from the rest of it', async (page, context) =>
+    {
+        await shaped(page, 'fader');
+
+        const f = await finger(page, context);
+        const face = await page.locator('#one .knob-face').boundingBox();
+        const x = face.x + face.width / 2;
+        const y = face.y + face.height / 2;
+
+        await f.down(x, y);
+        await f.to(x, y - 30);
+        await f.up();
+        assert.ok(await value(page, 'one') > 70);
+        assert.equal(await scrolled(page), 0);
+
+        await set(page, 'one', 0);
+        await log(page);
+        await f.down(x, face.y + 20);
+        await f.to(x, face.y - 50);
+        await f.up();
+        assert.equal(await value(page, 'one'), 0);
+        assert.ok(await scrolled(page) > 20);
+        assert.deepEqual(await log(page), []);
+    }, { touch: true });
+
+    await check('a finger drags a bar from its number, and a tap there types', async (page, context) =>
+    {
+        await shaped(page, 'bar');
+
+        const f = await finger(page, context);
+        const n = await number(page, 'one').boundingBox();
+        const x = n.x + n.width / 2;
+        const y = n.y + n.height / 2;
+
+        await f.down(x, y);
+        await f.to(x + 56, y);
+        await f.up();
+        assert.equal(await value(page, 'one'), 70);
+        assert.equal(await box(page, 'one').count(), 0);
+        await f.tap(x, y);
+        await box(page, 'one').waitFor();
+        assert.equal(await page.locator('#one .knob-step').count(), 2);
+    }, { touch: true });
+
+    await check('in forced colors a fader is an upright slider', async (page) =>
+    {
+        await shaped(page, 'fader');
+
+        const at = await slider(page, 'one').boundingBox();
+
+        assert.ok(at.height > 2 * at.width, JSON.stringify(at));
+        assert.equal(await slider(page, 'one').evaluate(
+            (e) => getComputedStyle(e).writingMode), 'vertical-lr');
+    }, { forcedColors: 'active' });
+
     await check('the page to try: fits a phone, turns by itself, lists events, switches light and dark', async (page) =>
     {
         const before = await value(page, 'moving');

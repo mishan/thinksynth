@@ -17,7 +17,7 @@
  */
 
 /*
- * The knob's drawing: a list of circles, arcs and lines naming their colors
+ * The drawings, of a knob, a fader and a bar: each a list of circles, arcs and lines naming their colors
  * (cap low high edge ink val), which SVG and cairo can both replay.
  *
  * Angles are radians, clockwise from three o'clock. `part' says what a mark
@@ -26,19 +26,18 @@
  */
 
 export const SIZES = { l: 76, m: 50, s: 30 };
+/* `end' is how far the middle of the cap stops from the top and the bottom. */
+export const FADER = { w: 30, h: 104, end: 9 };
+export const BAR = { w: 100, h: 4 };
 
 const rad = (deg) => deg * Math.PI / 180;
 const angle = (p) => rad(135 + 270 * p);
 const LAMP = rad(-115);
 const n4 = (x) => typeof x === 'number' ? Math.round(x * 1e4) / 1e4 : x;
 
-export function knobOps (size, { p, p0 = 0, pd, ticks = [], locked = false })
+function adder (ops)
 {
-    const c = SIZES[size] / 2;
-    const ring = c - 4.5;
-    const wide = { l: 5, m: 4, s: 3 }[size];
-    const ops = [];
-    const add = (part, op, fields) =>
+    return (part, op, fields) =>
     {
         const o = { part, op };
 
@@ -46,6 +45,63 @@ export function knobOps (size, { p, p0 = 0, pd, ticks = [], locked = false })
             o[k] = n4(v);
         ops.push(o);
     };
+}
+
+/* A cap on an upright track, whose value rises from the bottom. The cap is
+   all `pointer', as all of it moves. */
+export function faderOps ({ p, p0 = 0, pd, ticks = [], locked = false })
+{
+    const { w, h, end } = FADER;
+    const c = w / 2;
+    const y = (q) => h - end - (h - 2 * end) * q;
+    const ops = [];
+    const add = adder(ops);
+    const line = (part, x1, y1, x2, y2, stroke, wide) =>
+        add(part, 'line', { x1, y1, x2, y2, stroke, w: wide });
+
+    line('track', c, y(0), c, y(1), 'edge', 1.2);
+    if (Math.abs(p - p0) > 0.002)
+        line('value', c, y(p0), c, y(p), 'val', 4);
+    for (const t of ticks)
+        line('tick', c + 7, y(t), c + 10, y(t), 'edge', 1);
+    line('default', c + 7, y(pd), c + 12, y(pd), 'ink', 1.6);
+
+    if (!locked)
+    {
+        line('pointer', c - 9.5, y(p), c + 9.5, y(p), 'edge', 13);
+        line('pointer', c - 8.5, y(p), c + 8.5, y(p), 'cap', 11);
+    }
+    line('pointer', c - 8.5, y(p), c + 8.5, y(p), 'ink', 2);
+
+    return ops;
+}
+
+/* A strip that fills from the left, stretched to whatever it lies under. */
+export function barOps ({ p, p0 = 0, pd })
+{
+    const { w, h } = BAR;
+    const ops = [];
+    const add = adder(ops);
+    const line = (part, x1, x2, stroke) =>
+        add(part, 'line', { x1, y1: h / 2, x2, y2: h / 2, stroke, w: h });
+
+    if (Math.abs(p - p0) > 0.002)
+        line('value', w * p0, w * p, 'val');
+
+    const at = Math.min(w * pd, w - 1.5);
+
+    line('default', at, at + 1.5, 'ink');
+
+    return ops;
+}
+
+export function knobOps (size, { p, p0 = 0, pd, ticks = [], locked = false })
+{
+    const c = SIZES[size] / 2;
+    const ring = c - 4.5;
+    const wide = { l: 5, m: 4, s: 3 }[size];
+    const ops = [];
+    const add = adder(ops);
     const circle = (part, x, y, r, paint) =>
         add(part, 'circle', { x, y, r, ...paint });
     const arc = (part, r, a0, a1, stroke, w) =>

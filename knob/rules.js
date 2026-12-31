@@ -29,7 +29,7 @@ const FULL_PX = 250;
 const MOUSE_SLOP_PX = 2;
 const TOUCH_SLOP_PX = 6;
 const FINE = 0.1;
-/* A finger this far above or below where it started turns at full speed, and
+/* A finger this far to the side of its drag turns at full speed, and
    this far turns at a tenth. */
 const NEAR_PX = 40;
 const FAR_PX = 160;
@@ -168,10 +168,11 @@ function atLeast (d, v, dir, next, step)
 }
 
 /* A drag from a press at (x, y) in screen pixels. It holds its own position,
-   unrounded, so that a slow drag is not lost to rounding. */
-export function dragStart (d, v, { x, y, touch = false })
+   unrounded, so that a slow drag is not lost to rounding. `up' is for a fader:
+   the pixels its cap travels, which it is dragged along. */
+export function dragStart (d, v, { x, y, touch = false, up = 0 })
 {
-    return { x, y, touch, p: posOf(d, v), moved: 0, moving: false };
+    return { x, y, touch, up, p: posOf(d, v), moved: 0, moving: false };
 }
 
 /* The pointer is now at (x, y): { drag, value }, with no value while the
@@ -180,11 +181,12 @@ export function dragMove (d, drag, { x, y, fine = false })
 {
     const dx = x - drag.x;
     const dy = y - drag.y;
-    const moved = drag.touch ? dx : dx - dy;
+    const moved = drag.up ? -dy : drag.touch ? dx : dx - dy;
+    const across = Math.abs(drag.up ? dx : dy);
     const slop = drag.touch ? TOUCH_SLOP_PX : MOUSE_SLOP_PX;
 
-    /* A finger going more up or down than sideways is scrolling. */
-    const start = drag.touch ? Math.max(slop, Math.abs(dy)) : slop;
+    /* A finger going more across than along is scrolling. */
+    const start = drag.touch ? Math.max(slop, across) : slop;
 
     if (!drag.moving && Math.abs(moved) <= start)
         return { drag };
@@ -194,7 +196,7 @@ export function dragMove (d, drag, { x, y, fine = false })
 
     if (drag.touch)
     {
-        const away = clamp((Math.abs(dy) - NEAR_PX) / (FAR_PX - NEAR_PX), 0, 1);
+        const away = clamp((across - NEAR_PX) / (FAR_PX - NEAR_PX), 0, 1);
 
         speed = 1 - away * (1 - FINE);
     }
@@ -202,7 +204,7 @@ export function dragMove (d, drag, { x, y, fine = false })
     if (fine)
         speed = FINE;
 
-    const p = clamp(drag.p + (moved - from) * speed / FULL_PX, 0, 1);
+    const p = clamp(drag.p + (moved - from) * speed / (drag.up || FULL_PX), 0, 1);
 
     return { drag: { ...drag, p, moved, moving: true },
              value: turn(d, p, speed < 1) };
