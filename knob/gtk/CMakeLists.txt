@@ -15,6 +15,9 @@ if(THINK_BUILD_HARNESSES)
   endforeach()
 
   add_test(NAME knobwidgetcheck COMMAND knobwidgetcheck)
+  # The toolkit's own leaks, as for the application's windows.
+  set_tests_properties(knobwidgetcheck PROPERTIES ENVIRONMENT
+      "LSAN_OPTIONS=suppressions=${PROJECT_SOURCE_DIR}/scripts/lsan.supp")
 
   find_program(THINK_NODE node)
   if(THINK_NODE)

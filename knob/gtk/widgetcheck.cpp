@@ -93,10 +93,11 @@ static Control percent (void)
     return d;
 }
 
-/* Runs the main loop until `done', or for two seconds. */
+/* Runs the main loop until `done', or for ten seconds: on a macOS runner one
+   turn of it can take two. */
 static bool until (const std::function<bool(void)> &done)
 {
-    const gint64 end = g_get_monotonic_time() + 2 * G_USEC_PER_SEC;
+    const gint64 end = g_get_monotonic_time() + 10 * G_USEC_PER_SEC;
 
     while (!done() && g_get_monotonic_time() < end)
         g_main_context_iteration(NULL, FALSE);
@@ -315,7 +316,6 @@ static void hands (Gtk::Window &window)
         Hand k(percent());
 
         window.set_child(k);
-        until([&] { return k.face().get_width() > 0; });
         c.does(k);
         if (k.value() != c.value || k.heard != c.heard)
             printf("      %g, heard \"%s\"\n", k.value(), k.heard.c_str());
@@ -336,6 +336,7 @@ int main (void)
     Gtk::Window window;
 
     window.present();
+    until([&] { return window.is_active(); });
     hands(window);
 
     {
