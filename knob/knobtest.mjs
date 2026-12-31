@@ -1478,6 +1478,8 @@ async function checks (browser, engine)
         await f.up();
         assert.equal(await value(page, 'one'), 70);
         assert.equal(await box(page, 'one').count(), 0);
+        /* Chromium makes no click of a tap right on the heels of a drag. */
+        await wait(page, 400);
         await f.tap(x, y);
         await box(page, 'one').waitFor();
         assert.equal(await page.locator('#one .knob-step').count(), 2);
