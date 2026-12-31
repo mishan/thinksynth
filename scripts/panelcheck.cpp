@@ -2389,6 +2389,121 @@ static void checkShape (ArgPanel &argPanel, thSynth &synth)
     }
 }
 
+/* Which rows are an envelope's stages. The controls are p to t, so that
+ * nothing but the wiring says so. */
+static void checkEnvelopes (thSynth &synth)
+{
+    struct Case
+    {
+        const char *what, *rows, *nodes, *stages;
+    };
+
+    static const Case cases[] = {
+        { "an envelope's four controls are its stages", "pqst",
+          "node e env::adsr { a = @p; d = @q; s = @s; r = @t; };",
+          "p=a q=d s=s t=r" },
+        { "wherever they are wired", "pqst",
+          "node e env::adsr { a = @q; d = @p; s = @s; r = @t; };",
+          "p=d q=a s=s t=r" },
+        { "a sustain is read through an expression", "pqst",
+          "node e env::adsr { a = @p; d = @q; r = @t;"
+          " s = @s * (0.5 + ionode->velocity * 0.5); };",
+          "p=a q=d s=s t=r" },
+        { "and through a multiply written as a node", "pqst",
+          "node m math::mul { in0 = ionode->velocity; in1 = @s; };"
+          "node e env::adsr { a = @p; d = @q; s = m->out; r = @t; };",
+          "p=a q=d s=s t=r" },
+        { "a time is not", "pt",
+          "node e env::adsr { a = @p * 2; d = 0; s = 1; r = @t; };", "" },
+        { "a sustain made of two controls is neither's", "pqst",
+          "node e env::adsr { a = @p; d = @q; s = @s * @t; r = 0; };", "" },
+        { "one control on two stages is neither", "pqs",
+          "node e env::adsr { a = @p; d = @q; s = @s; r = @p; };", "" },
+        { "a control that is none of the envelope's leaves it knobs", "pqst",
+          "node e env::adsr { a = @p; d = 0; s = 1; r = @q; };"
+          "node m math::mul { in0 = @s; in1 = @t; };", "" },
+        { "attack and release alone are a shape", "pt",
+          "node e env::adsr { a = @p; d = 0; s = 1; r = @t; };", "p=a t=r" },
+        { "decay without its sustain is not", "pqt",
+          "node e env::adsr { a = @p; d = @q; s = 0.5; r = @t; };", "" },
+        { "nor sustain without its decay", "pst",
+          "node e env::adsr { a = @p; d = 0; s = @s; r = @t; };", "" },
+        { "env::ad has no sustain to miss", "pq",
+          "node e env::ad { a = @p; d = @q; };", "p=a q=d" },
+        { "env::adsfr has a fade", "pqrst",
+          "node e env::adsfr { a = @p; d = @q; s = @s; f = @r; r = @t; };",
+          "p=a q=d r=f s=s t=r" },
+        { "a second envelope with a stage of its own does not matter", "pqst",
+          "node b env::adsr { a = @p; d = @q; s = 0.6; r = @t; };"
+          "node e env::adsr { a = @p; d = @q; s = @s; r = @t; };",
+          "p=a q=d s=s t=r" },
+    };
+    std::map<string, unsigned> shapes;
+
+    for (const bool named : { true, false })
+        for (const Case &c : cases)
+        {
+            string text = "name \"envelopes\";\n";
+
+            for (const char *r = c.rows; *r; r++)
+            {
+                const string at = string("@") + *r;
+
+                text += at + " = 0.5; " + at + ".widget = 1; " + at +
+                        ".min = 0; " + at + ".max = 1;\n";
+
+                if (named)
+                    text += at + ".group = \"Shape\";\n";
+            }
+
+            text += "node ionode { channels = 1; out0 = o->out; play = 1; };\n"
+                    "node o osc::simple { freq = 440; };\n";
+            text += string(c.nodes) + "\nio ionode;\n";
+
+            const string what = string(c.what) + (named ? "" : " (inferred)");
+
+            if (synth.loadTreeText("envelopes", text, 1, 100) == NULL)
+            {
+                fail(what, "it did not load");
+                continue;
+            }
+
+            ArgPanel argPanel;
+            thPanel panel;
+            string got;
+
+            argPanel.setChannel(1);
+            argPanel.build(panel);
+
+            for (const thPanelRow &row : panel.rows)
+                if (!row.stage.empty())
+                    got += (got.empty() ? "" : " ") + row.id + "=" + row.stage;
+
+            if (named)
+            {
+                check(got == c.stages, what, got);
+                shapes[c.what] = panel.shape;
+                continue;
+            }
+
+            /* Inferred groups are smaller, and may be another envelope. */
+            bool whole = true;
+
+            for (const thPanelRow &row : panel.rows)
+                for (const thPanelRow &other : panel.rows)
+                    if (row.group == other.group && !row.group.empty())
+                        whole = whole &&
+                                row.stage.empty() == other.stage.empty();
+                    else if (row.group.empty())
+                        whole = whole && row.stage.empty();
+
+            check(whole, what + ": all of a group or none", got);
+        }
+
+    check(shapes[cases[0].what] != shapes[cases[1].what],
+          "the same rows on other stages are a different shape");
+}
+
 /* The second arg map on the same channel, reached through the same lookup.
  *
  * The way this fails is silently -- a control that moves and changes nothing,
@@ -2769,6 +2884,7 @@ int main (int argc, char **argv)
         checkEdits(argPanel, synth);
         checkEffect(synth, effect);
         checkFraction(synth);
+        checkEnvelopes(synth);
         checkMidiMap(synth);
     }
 

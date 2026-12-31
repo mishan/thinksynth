@@ -98,6 +98,10 @@ struct thPanelRow
     string group;       /* "" for a loose row */
     string units;       /* "ms", "Hz" -- shown with the label */
 
+    /* "a", "d", "s", "f" or "r": which stage of an envelope this row is,
+       where its whole group is the one envelope's. Empty otherwise. */
+    string stage;
+
     /* In display units, already unfolded: 20000 for an envelope time the
        engine holds as 882000 samples. */
     double value;

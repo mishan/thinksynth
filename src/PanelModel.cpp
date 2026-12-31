@@ -262,6 +262,8 @@ string thPanelToJson (const thPanel &panel)
         jsonString(out, row.group);
         out += ",\"units\":";
         jsonString(out, row.units);
+        out += ",\"stage\":";
+        jsonString(out, row.stage);
         out += ",\"value\":";
         jsonNumber(out, row.value);
 
@@ -463,6 +465,7 @@ void thPanelBuilder::finish (thPanel &panel) const
         hashInto(h, row.group);
         hashInto(h, row.label);
         hashInto(h, row.units);
+        hashInto(h, row.stage);
         hashInto(h, row.editable ? 1 : 0);
         hashInto(h, row.bindable ? 1 : 0);
         hashInto(h, row.bounded ? 1 : 0);
