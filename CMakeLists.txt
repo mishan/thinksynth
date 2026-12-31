@@ -442,6 +442,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endif()
 endif()
 
+if(THINK_GUI)
+  add_subdirectory(knob/gtk)
+endif()
+
 if(THINK_BUILD_HARNESSES)
   add_subdirectory(scripts)
 endif()

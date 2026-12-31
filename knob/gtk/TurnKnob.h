@@ -1,0 +1,127 @@
+/*
+ * Copyright (C) 2004-2026 The thinksynth authors
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General
+ * Public License for more details.
+ *
+ * You should have received a copy of the GNU General
+ * Public License along with this program; if not, write to the
+ * Free Software Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
+ */
+
+#ifndef TURN_KNOB_H
+#define TURN_KNOB_H
+
+/*
+ * A knob, or an upright fader, for GTK4: the web's <turn-knob> (../README.md)
+ * with the same properties, signals and rules.
+ *
+ * One stop for the Tab key: the face, a slider to a screen reader. The name is
+ * above it, and the value below is a button that opens a box to type in.
+ */
+
+#include <gtkmm.h>
+
+#include "Draw.h"
+
+class TurnKnob : public Gtk::Box
+{
+public:
+    enum class Shape { KNOB, FADER };
+
+    explicit TurnKnob (const turnknob::Control &control = {},
+                       const Glib::ustring &label = "",
+                       Shape shape = Shape::KNOB,
+                       turnknob::Size size = turnknob::Size::M);
+    ~TurnKnob (void) override;
+
+    void setControl (const turnknob::Control &control);
+    const turnknob::Control &control (void) const { return control_; }
+
+    void setLabel (const Glib::ustring &label);
+
+    /* Fires nothing, and is not taken while a person drags, types or turns
+       the wheel. */
+    void setValue (double v);
+    double value (void) const;
+
+    /* Shows a value that cannot be changed. */
+    void setLocked (bool locked);
+    bool locked (void) const { return state_.locked; }
+
+    /* The color of the value's arc. */
+    void setPaint (const Gdk::RGBA &color);
+
+    /* The slider, for whatever names or describes this from outside. */
+    Gtk::Widget &face (void) { return *face_; }
+
+    /* For each value a person makes, and once at the end of an act if the
+       value differs from before it. A handler must not delete the knob. */
+    sigc::signal<void(void)> &signalInput (void) { return input_; }
+    sigc::signal<void(void)> &signalChange (void) { return change_; }
+
+protected:
+    /* What the event controllers say, in the face's pixels. */
+    void press (double x, double y, bool touch);
+    void motion (double x, double y, bool fine);
+    void release (double at);
+    void cancel (void);
+    bool scrolled (double pixels, bool fine);
+    bool keyPressed (guint key, Gdk::ModifierType mods);
+    /* Whether this is Enter repeating itself. */
+    bool enterAgain (guint key, bool down);
+    void openBox (void);
+    /* Whether it closed: text that is no number keeps it open. */
+    bool enterBox (void);
+    void closeBox (bool keep);
+
+    Gtk::Entry &box (void) { return box_; }
+    bool typing (void) const { return typing_; }
+
+private:
+    void tell (const turnknob::Events &heard);
+    void act (turnknob::Act::Kind kind, double v);
+    double keyedTo (turnknob::Key key, bool shift = false) const;
+    void endDrag (void);
+    void settle (void);
+    void sayWrong (bool wrong);
+    void watchFace (void);
+    void watchBox (void);
+    void render (void);
+    void draw (const Cairo::RefPtr<Cairo::Context> &cr, int w, int h);
+
+    turnknob::Control control_;
+    turnknob::State state_;
+    Glib::ustring label_;
+    Shape shape_;
+    turnknob::Size size_;
+    std::optional<Gdk::RGBA> paint_;
+
+    std::optional<turnknob::Drag> drag_;
+    bool dragged_ = false;
+    double lastX_ = 0, lastY_ = 0;
+    std::optional<turnknob::Tap> tap_;
+    sigc::connection settling_;
+    std::vector<sigc::connection> watch_;   /* to the parts' signals */
+
+    Gtk::Label name_;
+    Gtk::DrawingArea *face_;
+    Gtk::Stack value_;
+    Gtk::Button number_;
+    Gtk::Entry box_;
+    bool typing_ = false;
+    bool enterDown_ = false;
+    Glib::ustring was_;         /* the box's text as it opened */
+    Glib::ustring said_;        /* the last value given a screen reader */
+
+    sigc::signal<void(void)> input_, change_;
+};
+
+#endif /* TURN_KNOB_H */
