@@ -341,7 +341,10 @@ std::optional<double> parse (const Control &d, const std::string &typed)
     else
         return std::nullopt;
 
-    return toDecimals(d, g_ascii_strtod(spelled.c_str(), NULL) * times);
+    const double v = g_ascii_strtod(spelled.c_str(), NULL) * times;
+
+    return std::isfinite(v) ? std::optional<double>(toDecimals(d, v))
+                            : std::nullopt;
 }
 
 /* Never with an exponent, however small. */

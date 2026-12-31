@@ -216,6 +216,16 @@ static void hands (Gtk::Window &window)
               k.motion(47, 20, false);
               k.release(0);
           }, 26, "ic" },
+        { "nor opens the box",
+          [] (Hand &k)
+          {
+              k.signalChange().connect([&k] { k.setLocked(true); });
+              k.face().grab_focus();
+              k.scrolled(100, false);
+              k.openBox();
+              if (k.typing())
+                  k.heard += "open";
+          }, 26, "ic" },
         { "Enter held down opens the box once",
           [] (Hand &k)
           {

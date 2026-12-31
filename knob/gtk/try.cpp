@@ -97,9 +97,10 @@ TurnKnob *Try::add (Gtk::FlowBox &to, const char *label, const Control &d,
                     Size size, TurnKnob::Shape shape)
 {
     TurnKnob *const k = Gtk::make_managed<TurnKnob>(d, label, shape, size);
-    const auto tell = [this, k, label] (const char *what)
+    const auto tell = [this, k, label = Glib::ustring(label)] (
+                          const char *what)
     {
-        say(Glib::ustring(label) + " " + what + " " +
+        say(label + " " + what + " " +
             format(k->control(), k->value()));
     };
 
