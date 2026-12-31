@@ -453,7 +453,7 @@ thSynth::thSynth (int windowlen, int samples, int channels)
     }
 
     masterGain_ = TH_MASTER_GAIN_DEFAULT;
-    masterFrom_ = TH_MASTER_GAIN_DEFAULT;
+    masterFrom_ = -1;
     limiter_ = true;
     spreadMono_ = true;
     nodeLevels_ = false;
@@ -520,7 +520,7 @@ thSynth::thSynth (const string &plugin_path, int windowlen, int samples,
     }
 
     masterGain_ = TH_MASTER_GAIN_DEFAULT;
-    masterFrom_ = TH_MASTER_GAIN_DEFAULT;
+    masterFrom_ = -1;
     limiter_ = true;
     spreadMono_ = true;
     nodeLevels_ = false;
@@ -3142,6 +3142,9 @@ void thSynth::process (const float *add)
 
     /* Moved since the last window: ramped across this one, planar, so that a
        fader dragged does not step. */
+    if (masterFrom_ < 0)
+        masterFrom_ = gain;
+
     if (gain != masterFrom_)
     {
         const float step = (gain - masterFrom_) / windowlen_;

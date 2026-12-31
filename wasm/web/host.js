@@ -1043,13 +1043,12 @@ export async function createSynth (ctx, { windowlen = 128,
 
         /* What a channel's level is worked by: `levels' resolves to a
            { value, home, driven } per channel asked about, null for one
-           with nothing on it, and `levelWrite' puts a level into the
-           piece's instrument there, to come back with the param edits.
+           with nothing on it, and `levelWrite' puts the level there into the
+           piece's instrument, to come back with the param edits.
            panelEdit's `amp' is what moves it. */
         levels: (channels) => ask({ type: 'levels', channels })
             .then((m) => m.levels),
-        levelWrite: (channel, value) =>
-            post({ type: 'levelwrite', channel, value }),
+        levelWrite: (channel) => post({ type: 'levelwrite', channel }),
 
         /* The whole mix, 1 for as it is. */
         masterGain: (value) => post({ type: 'mastergain', value }),

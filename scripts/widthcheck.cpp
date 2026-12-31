@@ -148,6 +148,23 @@ main (int argc, char *argv[])
         }
     }
 
+    /* One set before anything sounds has nothing to ramp from. */
+    {
+        thSynth synth(plugins, 64, TH_DEFAULT_SAMPLES, 2);
+
+        synth.setMasterGain(0);
+        synth.loadTreeText("silent", instrument(2, 0.25f), 0, MIDIVALMAX);
+        synth.addNote(0, 60, MIDIVALMAX);
+        synth.process();
+
+        bool silent = true;
+
+        for (int i = 0; i < 128; i++)
+            silent = silent && synth.getOutput()[i] == 0;
+        printf("%s  a master at 0 from the start lets nothing out\n", silent ? "ok  " : "FAIL");
+        failed += !silent;
+    }
+
     /* A master moved: across one window on every plane, from where it was to
        where it is, and there from then on. */
     {

@@ -2355,6 +2355,8 @@ checkLevel (const std::map<std::string, thcPlugin *> &plugins,
         { "the same in dB, as it is rounded", text("amp = -10.04 dB;"), 41 },
         { "the level undone", text("amp = 20;"), 20 },
         { "a level in dB", text("amp = 0 dB;"), MIDIVALMAX },
+        { "a level near nothing", text("amp = 0.05;"), 0.05f },
+        { "and nothing", text("amp = 0;"), 0 },
         { "the level's line taken out", text(""), TH_DEFAULT_CHAN_AMP },
         { "and put in", text("amp = 7;"), 7 },
     };

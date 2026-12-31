@@ -4725,6 +4725,42 @@ await suite(async () =>
               Math.abs(peaks[1] / peaks[0] - 0.5) < 0.01,
               `the master scales what is heard: ${peaks}`);
 
+        /* A drag that ends after a swap leaves the instrument there now
+           with its own level. */
+        const swaps = 'instrument voice { dsp "amb01.dsp"; amp = 20; };\n' +
+            'instrument bell { dsp "organ0.dsp"; amp = 40; };\n' +
+            'chain s { stage m gen::swap { instruments = "voice,bell"; ' +
+            'every = 3 s; order = 0; }; sink { instrument = voice; }; };\n';
+
+        await put(swaps);
+        await reads('voice', 20);
+        await play(page);
+
+        const voice = page.locator(bar).first();
+
+        await voice.scrollIntoViewIfNeeded();
+
+        const at = await voice.boundingBox();
+
+        await page.mouse.move(at.x + 20, at.y + at.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(at.x + 60, at.y + at.height / 2, { steps: 4 });
+
+        const held = await voice.evaluate((k) => k.value);
+        const onBell = await until(([b]) =>
+            document.querySelector(b)?.label === 'bell', bar);
+
+        await page.mouse.up();
+        await page.waitForTimeout(500);
+
+        const after = await page.evaluate(() => window.solo.genText());
+
+        await stop(page);
+        await settled();
+        check(held > 20 && onBell && after === swaps,
+              'a drag let go of after a swap writes nothing of the last ' +
+              `instrument's: ${held}`);
+
         /* A row gone and back is another instrument's. */
         const alone = 'instrument low { dsp "amb01.dsp"; };\n' +
             'chain c { input midi; sink { instrument = low; }; };\n';

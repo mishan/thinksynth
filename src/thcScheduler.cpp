@@ -3769,7 +3769,9 @@ thcScheduler::adopt (thcScheduler &next, const EditPlan &plan,
                 {
                     /* No move, within what a level in dB is rounded to: the
                        channel's stands, which a hand may have on it. */
-                    if (fabsf(levelOf(was[o]) - levelOf(ni)) > 0.1f)
+                    const float from = levelOf(was[o]), to = levelOf(ni);
+
+                    if (fabsf(from - to) > 0.001f * from)
                     {
                         amp->setValue(levelOf(ni));
                         amp->settle();

@@ -384,7 +384,7 @@ export function apply (M, m, host = NOWHERE)
             return true;
 
         case 'levelwrite':
-            M._tw_level_write(m.at ?? -1, m.channel, m.value);
+            M._tw_level_write(m.at ?? -1, m.channel);
             return true;
 
         case 'mastergain':

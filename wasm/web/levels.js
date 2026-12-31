@@ -26,7 +26,7 @@ import './knob/knob.js';
  * element each time, so that a list drawn again keeps it. One taken away is
  * forgotten: what it showed is not what the next piece has there. `ask(channels)'
  * resolves to what host.js's levels() does; `move(channel, text)' is every
- * step of a drag and `commit(channel, value)' its end.
+ * step of a drag and `commit(channel)' its end.
  */
 const EVERY_MS = 250;
 /* As the module rounds an `amp' it is sent. */
@@ -69,7 +69,7 @@ export function createLevels ({ ask, move, commit })
         knob.addEventListener('change', () =>
         {
             if (knob.isConnected)
-                commit(s.channel, clean(knob.value));
+                commit(s.channel);
         });
         el.append(own, knob);
         return s;
@@ -154,7 +154,7 @@ export function createLevels ({ ask, move, commit })
 
             const driven = [...strips.values()].some((s) => s.driven);
 
-            if (t - askedAt < (driven ? DRIVEN_EVERY_MS : EVERY_MS))
+            if (asking || t - askedAt < (driven ? DRIVEN_EVERY_MS : EVERY_MS))
                 return;
 
             askedAt = t;

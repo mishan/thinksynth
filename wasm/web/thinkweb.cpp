@@ -1662,20 +1662,26 @@ void applyScheduledAt (const Scheduled &given)
              * whose middle was `paneledit's. Reported back with the param
              * edits. */
             const std::string name = sched_->holding(c.channel);
+            const thArg *amp = synth_->getChanArg(c.channel, "amp");
             std::string why, spelled;
 
-            if (name.empty() || levelDriven(c.channel))
+            if (name.empty() || amp == NULL || levelDriven(c.channel))
                 break;
 
-            if (!thcGenEdit::format(c.value, spelled) ||
-                thcGenEdit::setInstrumentLevel(TW_PIECE_FILE, name, c.value,
+            /* The level now, as TW_KNOBWRITE writes a knob's: what a hand
+               let go of may be the instrument's that was there before. To
+               the decimal the panel sets it to. */
+            const double value = std::round((*amp)[0] * 10.0) / 10;
+
+            if (!thcGenEdit::format(value, spelled) ||
+                thcGenEdit::setInstrumentLevel(TW_PIECE_FILE, name, value,
                                                why) != thcGenEdit::OK)
             {
                 fprintf(stderr, "%s: %s\n", name.c_str(), why.c_str());
                 break;
             }
 
-            sched_->setInstrumentLevel(name, (float)c.value);
+            sched_->setInstrumentLevel(name, (float)value);
 
             if (!describePiece(why))
                 fprintf(stderr, "the piece will not read back: %s\n",
@@ -7119,14 +7125,13 @@ EMSCRIPTEN_KEEPALIVE void tw_knob_write (double at, int k, double value)
 
 /* A channel's level written into the piece, as tw_knob_write writes a
    knob's. */
-EMSCRIPTEN_KEEPALIVE void tw_level_write (double at, int channel, double value)
+EMSCRIPTEN_KEEPALIVE void tw_level_write (double at, int channel)
 {
     Scheduled c = {};
 
     c.at = at;
     c.op = TW_LEVELWRITE;
     c.channel = channel;
-    c.value = value;
 
     schedule(c);
 }

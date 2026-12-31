@@ -4479,7 +4479,7 @@ const levelInPiece = (channel) => composing() &&
      !placed.get(channel)?.patch);
 
 /* A level let go of: into the piece, where it has the instrument. */
-function keepLevel (channel, value)
+function keepLevel (channel)
 {
     if (!levelInPiece(channel) || loading > 0)
         showEdited();
@@ -4487,7 +4487,7 @@ function keepLevel (channel, value)
         status('The text has changes that are not loaded, so the level is ' +
                'not in it.', true);
     else
-        synth.levelWrite(channel, value);
+        synth.levelWrite(channel);
 }
 
 const levels = createLevels({
@@ -5118,10 +5118,10 @@ async function showParams ()
                that happened once and a poll is a thing that runs for ever. */
             await showEdited();
         },
-        (row, text) =>
+        (row) =>
         {
             if (row === 'amp')
-                keepLevel(channel, Number(text));
+                keepLevel(channel);
         }, as === 'knobs' ? '' : null);
 
     params = { channel, panel, setValue };
@@ -5287,7 +5287,6 @@ async function start ()
                                              midiOutUI.state(list),
                                          onMirror: fromMirror });
         made.node.connect(ctx.destination);
-        made.masterGain($('master').value / MASTER_UNITY);
 
         /* Not waited for: a browser may hold the sound, and this with it,
            until somebody presses something (wake). */
@@ -5472,6 +5471,7 @@ async function start ()
             .map((name) => patch.patchText(name).catch(() => {})));
 
     synth = made;
+    synth.masterGain($('master').value / MASTER_UNITY);
     showLiveIn();
     delete document.body.dataset.unstarted;
     $('load').disabled = false;
