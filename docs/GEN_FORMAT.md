@@ -1740,7 +1740,9 @@ stage, a new chain) contains:
   which stage — unlike a scale, there is no literal to inline in its place.
 - An instrument value round-trips in the unit its author wrote, exactly as a
   duration does, and for the same reason: `900 ms` read back as `39690` is a
-  file that has been lied to about what it says.
+  file that has been lied to about what it says. A channel's level moved on the
+  page (`setInstrumentLevel`) sets the instrument's `amp`, in dB where that is
+  how it was written, or adds the line. One read from a knob is not changed.
 - A sink round-trips in the spelling it was written in. Switching between
   `instrument = pad` and `channel = 4` replaces that one statement — there is
   no sense in which one can be edited into the other, and a sink left carrying

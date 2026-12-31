@@ -737,6 +737,10 @@ public:
        it back, if a chain writes it. */
     void      setKnobHome (thArg *knob, float value);
 
+    /* An instrument's level written into the piece's text: what a rewind
+       and the next edit take it to say. */
+    void      setInstrumentLevel (const std::string &name, float level);
+
     void      setChainInput (size_t chain, bool midi);
     /* May be set while loading the chain, before transport starts. */
     void      setChainStart (size_t chain, double at, bool beats);
@@ -1800,6 +1804,8 @@ private:
     /* The same declaration: what an edit leaves on its channel. */
     static bool sameInstrument (const thcInstrument &a,
                                 const thcInstrument &b);
+    /* The same but for a plain number on `amp'. */
+    static bool sameButLevel (thcInstrument a, thcInstrument b);
     /* The values half of applyInstrument, on a channel whose graph is
        already up. Split out so every refusal has one caller, and that
        caller can take the graph back down. */

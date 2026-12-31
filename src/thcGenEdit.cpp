@@ -2509,6 +2509,71 @@ thcGenEdit::setInstrumentGraph (const std::string &filename,
     return swapGraph(filename, name, dsp, true, why);
 }
 
+R
+thcGenEdit::setInstrumentLevel (const std::string &filename,
+                                const std::string &name, double level,
+                                std::string &why)
+{
+    std::string text, num;
+    Index ix;
+    R r = loadIndexed(filename, text, ix, why);
+
+    if (r != OK)
+        return r;
+
+    if (!format(level, num))
+    {
+        why = "that level cannot be written";
+        return UNWRITABLE;
+    }
+
+    for (const InstrumentIdx &in : ix.instruments)
+    {
+        if (in.name != name)
+            continue;
+
+        std::vector<Edit> edits;
+
+        for (const PIdx &v : in.values)
+            if (v.name == "amp")
+            {
+                if (v.valueText.find('@') != std::string::npos)
+                {
+                    why = "a knob sets the level of " + name;
+                    return REFUSED;
+                }
+
+                /* In the unit it was written in, and there is no 0 in dB. */
+                if (v.valueText.find("dB") != std::string::npos && level > 0)
+                {
+                    const double dB = 20 * log10(level / MIDIVALMAX);
+
+                    format(std::round(dB * 100) / 100, num);
+                    num += " dB";
+                }
+
+                if (v.valueText != num)
+                    edits.push_back({ v.valA, v.valB, num });
+
+                return finish(filename, text, edits, why);
+            }
+
+        /* A brace with a line of its own gets the value on one above it. */
+        const size_t ls = thLineStart(text, in.bodyClose);
+
+        if (text.find_first_not_of(" \t", ls) >= in.bodyClose)
+            edits.push_back({ ls, ls, "    amp = " + num + ";\n" });
+        else
+            edits.push_back({ in.bodyClose, in.bodyClose,
+                              " amp = " + num + "; " });
+
+        return finish(filename, text, edits, why);
+    }
+
+    why = "no instrument called " + name;
+    return NOT_FOUND;
+}
+
 /* Its values go with the old graph: they are that graph's chanargs, and
    one the new graph does not declare would stop the piece loading. */
 R

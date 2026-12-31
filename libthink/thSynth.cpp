@@ -453,6 +453,7 @@ thSynth::thSynth (int windowlen, int samples, int channels)
     }
 
     masterGain_ = TH_MASTER_GAIN_DEFAULT;
+    masterFrom_ = TH_MASTER_GAIN_DEFAULT;
     limiter_ = true;
     spreadMono_ = true;
     nodeLevels_ = false;
@@ -519,6 +520,7 @@ thSynth::thSynth (const string &plugin_path, int windowlen, int samples,
     }
 
     masterGain_ = TH_MASTER_GAIN_DEFAULT;
+    masterFrom_ = TH_MASTER_GAIN_DEFAULT;
     limiter_ = true;
     spreadMono_ = true;
     nodeLevels_ = false;
@@ -3135,8 +3137,21 @@ void thSynth::process (const float *add)
      * it, and getOutput() hands back the signal that will actually be heard.
      * The clamps in the ALSA and JACK paths stay as a backstop for anything
      * the limiter cannot tame (a NaN out of a diverging DSP, say). */
-    const float gain = masterGain();
+    float gain = masterGain();
     const size_t samples = thOutputSamples(channels_, windowlen_);
+
+    /* Moved since the last window: ramped across this one, planar, so that a
+       fader dragged does not step. */
+    if (gain != masterFrom_)
+    {
+        const float step = (gain - masterFrom_) / windowlen_;
+
+        for (size_t i = 0; i < samples; i++)
+            output_[i] *= masterFrom_ + step * (float)(i % windowlen_ + 1);
+
+        masterFrom_ = gain;
+        gain = 1;
+    }
 
     if (__atomic_load_n(&limiter_, __ATOMIC_RELAXED))
         for (size_t i = 0; i < samples; i++)

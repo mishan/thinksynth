@@ -740,6 +740,7 @@ private:
     int channels_;  /* Number of channels (mono/stereo/etc) */
     int windowlen_;
     float masterGain_;  /* see setMasterGain(); accessed atomically */
+    float masterFrom_;  /* the last window's */
     bool limiter_;      /* see setLimiter(); accessed atomically */
     bool spreadMono_;   /* see setSpreadMono(); accessed atomically */
     bool nodeLevels_;   /* see setNodeLevels() */

@@ -225,7 +225,7 @@ const spoken = (p) => FLATS[p % 12] + (Math.floor(p / 12) - 1);
 
 export function createSeqView ({ root = document, toMirror, onGesture,
                                  describeChannel = () => '',
-                                 chooserFor = () => null,
+                                 chooserFor = () => null, levelFor = null,
                                  onMeasure = () => {},
                                  onPick = () => {},
                                  onMix = () => {},
@@ -541,6 +541,12 @@ export function createSeqView ({ root = document, toMirror, onGesture,
     const dress = (track, head) =>
     {
         const menu = chooserFor(track.channel);
+        const name = describeChannel(track.channel) || track.name;
+        const level = levelFor?.(`track ${tracks.indexOf(track)}`,
+                                 track.channel, name, menu !== null) ?? null;
+
+        if (level !== null && !head.contains(level))
+            track.pair.el.after(level);
 
         if (menu !== null)
         {
@@ -549,8 +555,7 @@ export function createSeqView ({ root = document, toMirror, onGesture,
             return;
         }
 
-        head.querySelector('.what').textContent =
-            describeChannel(track.channel) || track.name;
+        head.querySelector('.what').textContent = level === null ? name : '';
     };
 
     /* A finger taps and has no other button to erase with. */

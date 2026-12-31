@@ -664,6 +664,23 @@ class ThinkProcessor extends AudioWorkletProcessor
             return;
         }
 
+        if (m.type === 'levels')
+        {
+            this.port.postMessage({
+                type: 'levels', id: m.id,
+                levels: m.channels.map((c) =>
+                {
+                    const value = this.M._tw_level(c);
+
+                    return value < 0 ? null
+                        : { value, home: this.M._tw_level_home(c),
+                            driven: this.M._tw_level_driven(c) !== 0 };
+                }),
+            });
+
+            return;
+        }
+
         if (m.type === 'sessionforget')
         {
             this.M._tw_session_forget();

@@ -1809,13 +1809,15 @@ try
     const menu = await phone.evaluate(() => ({
         has: ['openpiece', 'savepiece', 'share', 'source', 'piece',
               'browsepieces', 'rewind', 'tempo', 'speed', 'redo',
-              'frameshow-roll', 'menureset'].filter((id) =>
+              'frameshow-roll', 'menureset', 'master'].filter((id) =>
                   !document.querySelector(`#menu #${id}`)?.checkVisibility()),
         listed: [...document.querySelectorAll('#menupanes .paneclosed')]
             .map((b) => b.id.replace(/^panereopen-/, '')).join(' '),
         small: [...document.querySelectorAll(
-            '#menu :is(button, select, .framechecks label)')]
-            .filter((e) => e.checkVisibility() &&
+            '#menu :is(button, select, .framechecks label, turn-knob)')]
+            /* A bar's number is pressed through the bar. */
+            .filter((e) => e.parentElement.closest('turn-knob') === null &&
+                           e.checkVisibility() &&
                            e.getBoundingClientRect().height < 43.5)
             .map((e) => e.id || e.textContent),
     }));

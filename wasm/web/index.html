@@ -108,6 +108,12 @@
             title="Tempo, speed and clock">&hellip;</button>
   </span>
 
+  <!-- The whole mix's level, kept by the browser and not in a piece. -->
+  <span id="mastergroup" class="group">
+    <turn-knob id="master" shape="bar" label="Master" min="0" max="127"
+               step="1" decimals="0" default="100"></turn-knob>
+  </span>
+
   <!-- The live input: what the machine is hearing, into whatever graph asked
        for it. See wasm/web/mic.js. Hidden until what is in play reads the
        live input: see showLiveIn in main.js. -->

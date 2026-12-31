@@ -73,6 +73,7 @@ import { createGrow } from './growui.js';
 import { createSeqView } from './seqview.js';
 import { keyOf, keySelects, nearNotes } from './bandkey.js';
 import { nextBar } from './commands.js';
+import { createLevels } from './levels.js';
 import { mixButtons } from './mixbuttons.js';
 import { LEVEL, createSessionView } from './sessionview.js';
 import { createSynth } from './host.js';
@@ -114,6 +115,33 @@ function showLineNumbers (on)
 
     for (const box of document.querySelectorAll('.numbered input'))
         box.checked = on;
+}
+
+/* The level of the whole mix, this browser's and no piece's. 100 is the mix
+   as it is, which is the desktop's scale too. */
+const MASTER = 'thinksynth:master';
+const MASTER_UNITY = 100;
+
+function followMaster ()
+{
+    const master = $('master');
+    let saved = null;
+
+    try { saved = localStorage.getItem(MASTER); }
+    catch { /* not kept */ }
+
+    const v = numberIn(saved ?? '');
+
+    if (v !== null)
+        master.value = Math.min(Math.max(v, master.min), master.max);
+
+    master.addEventListener('input',
+                            () => synth?.masterGain(master.value / MASTER_UNITY));
+    master.addEventListener('change', () =>
+    {
+        try { localStorage.setItem(MASTER, String(master.value)); }
+        catch { /* not kept */ }
+    });
 }
 
 /* Storage can be refused outright (all cookies blocked, a sandboxed
@@ -327,6 +355,7 @@ const FOLDED_AWAY = [
     ['rewind', 'menutransport'], ['tempolabel', 'menutransport'],
     ['speedlabel', 'menutransport'], ['clock', 'menutransport'],
     ['livein', 'menuplay'], ['packneed', 'menuplay'], ['redo', 'menuplay'],
+    ['mastergroup', 'menuplay'],
 ];
 
 /* Where each element moved into the menu came from. */
@@ -2600,6 +2629,9 @@ function paramsEdited ({ piece: text, edits })
 
     $('gen').value = text;
 
+    if (piece !== null)
+        piece.text = text;
+
     /* The switch a new pattern's setup was made for is one step with it. */
     const amend = patternStep !== null && history()?.text === patternStep &&
         (edits ?? []).some((e) => e.knob >= 0 && e.param === 'pattern');
@@ -4439,6 +4471,32 @@ function showKeyChannels (keep = null)
     seq?.setCurrent(was);
 }
 
+/* Whether the piece's text has the level of what is on `channel'. A patch
+   over a sequence's instrument brings its own. */
+const levelInPiece = (channel) => composing() &&
+    (piecesChannel(channel) ||
+     (piece?.voices ?? []).some((v) => v.channel === channel) &&
+     !placed.get(channel)?.patch);
+
+/* A level let go of: into the piece, where it has the instrument. */
+function keepLevel (channel, value)
+{
+    if (!levelInPiece(channel) || loading > 0)
+        showEdited();
+    else if ($('gen').value !== loadedText)
+        status('The text has changes that are not loaded, so the level is ' +
+               'not in it.', true);
+    else
+        synth.levelWrite(channel, value);
+}
+
+const levels = createLevels({
+    ask: (channels) => synth?.levels(channels),
+    move: (channel, text) =>
+        synth?.panelEdit(0 /* thPanel::CHANARG */, channel, 0, 'amp', text),
+    commit: keepLevel,
+});
+
 /* The chains' mix as the mirror last said it, for the Channels rows. */
 let mixNow = [];
 
@@ -4474,6 +4532,42 @@ function showChannelMix (line)
                     soloed: on.every((c) => c.soloed) });
 }
 
+/* What a channel somebody may aim has on its row: the menu, and what the
+   patch it chose needs. */
+function chosen (channel)
+{
+    /* And whether it has been edited since it was read.
+     *
+     * The desktop has said this for twenty years -- it is what its
+     * Save button is lit by -- and the page could not, because the
+     * page had no idea what was on a channel beyond the name it had
+     * asked for. The slots are shared now (src/PatchSet.h), so the
+     * module answers it, and a mark here is the whole of the record
+     * that the file and the channel have parted company: nothing
+     * writes a .patch by itself in either shell. */
+    const mark = document.createElement('span');
+
+    mark.className = 'edited';
+    mark.dataset.channel = String(channel);
+    mark.hidden = true;
+    mark.textContent = 'edited';
+    mark.title = 'This patch has been changed since it was loaded.';
+
+    /* And a way to keep it. The desktop has had a Save button for
+       twenty years and the page had nothing: a patch tweaked here
+       was a patch that lasted until the tab closed. */
+    const save = document.createElement('button');
+
+    save.className = 'save';
+    save.dataset.channel = String(channel);
+    save.hidden = true;
+    save.textContent = 'Save';
+    save.title = 'Download this patch as a .patch file.';
+    save.addEventListener('click', () => savePatch(channel));
+
+    return [chooser(channel), mark, save];
+}
+
 /* One line per channel: its number, and what is on it. A channel the
    piece aimed itself has nothing to choose -- taking its instrument away
    would be the page overriding the piece, which is the wrong way round --
@@ -4481,78 +4575,60 @@ function showChannelMix (line)
 function showChannels ({ tracks = true } = {})
 {
     const box = $('channels');
+    const rows = new Map([...box.children].map(
+        (line) => [Number(line.dataset.channel), line]));
 
     showKeyChannels();
-    box.replaceChildren();
+
+    const channels = piece === null ? [] : touched();
+
+    for (const [channel, line] of rows)
+        if (!channels.includes(channel))
+            line.remove();
 
     if (piece === null)
         return;
 
-    for (const channel of touched())
+    channels.forEach((channel, i) =>
     {
-        const line = document.createElement('div');
+        /* A row there already is filled again around its level and its mix,
+           which a hand may be on. */
+        const line = rows.get(channel) ?? document.createElement('div');
         const num = document.createElement('span');
+        const inst = piece.instruments.find((it) => it.channel === channel);
+        const level = levels.strip(
+            `channel ${channel}`, channel,
+            inst === undefined ? '' : holding[channel] || inst.name,
+            inst === undefined);
+
+        for (const child of [...line.children])
+            if (child !== level && child !== line.mix?.el)
+                child.remove();
 
         line.className = 'row channel';
         line.dataset.channel = String(channel);
         colorBy(line, channel);
 
+        if (level.parentElement !== line)
+            line.append(level);
+
         num.className = 'chan';
         num.textContent = String(channel + 1);
-        line.append(num);
-
-        const inst = piece.instruments.find((i) => i.channel === channel);
+        line.prepend(num);
 
         if (inst !== undefined)
         {
-            const own = document.createElement('span');
-
-            own.className = 'own';
-            own.textContent = holding[channel] || inst.name;
-            line.append(own);
-
             if (inst.midi)
                 line.append(...midiOutUI.picker(inst));
         }
         else
-        {
-            line.append(chooser(channel));
+            level.before(...chosen(channel));
 
-            /* And whether it has been edited since it was read.
-             *
-             * The desktop has said this for twenty years -- it is what its
-             * Save button is lit by -- and the page could not, because the
-             * page had no idea what was on a channel beyond the name it had
-             * asked for. The slots are shared now (src/PatchSet.h), so the
-             * module answers it, and a mark here is the whole of the record
-             * that the file and the channel have parted company: nothing
-             * writes a .patch by itself in either shell. */
-            const mark = document.createElement('span');
+        if (box.children[i] !== line)
+            box.insertBefore(line, box.children[i] ?? null);
 
-            mark.className = 'edited';
-            mark.dataset.channel = String(channel);
-            mark.hidden = true;
-            mark.textContent = 'edited';
-            mark.title = 'This patch has been changed since it was loaded.';
-            line.append(mark);
-
-            /* And a way to keep it. The desktop has had a Save button for
-               twenty years and the page had nothing: a patch tweaked here
-               was a patch that lasted until the tab closed. */
-            const save = document.createElement('button');
-
-            save.className = 'save';
-            save.dataset.channel = String(channel);
-            save.hidden = true;
-            save.textContent = 'Save';
-            save.title = 'Download this patch as a .patch file.';
-            save.addEventListener('click', () => savePatch(channel));
-            line.append(save);
-        }
-
-        box.append(line);
         showChannelMix(line);
-    }
+    });
 
     /* The marks, once the rows they hang off exist. Not awaited: a row that
        has just been drawn is correct until the module says otherwise, and
@@ -5042,7 +5118,11 @@ async function showParams ()
                that happened once and a poll is a thing that runs for ever. */
             await showEdited();
         },
-        undefined, as === 'knobs' ? '' : null);
+        (row, text) =>
+        {
+            if (row === 'amp')
+                keepLevel(channel, Number(text));
+        }, as === 'knobs' ? '' : null);
 
     params = { channel, panel, setValue };
     midiMap.draw();
@@ -5207,6 +5287,7 @@ async function start ()
                                              midiOutUI.state(list),
                                          onMirror: fromMirror });
         made.node.connect(ctx.destination);
+        made.masterGain($('master').value / MASTER_UNITY);
 
         /* Not waited for: a browser may hold the sound, and this with it,
            until somebody presses something (wake). */
@@ -6032,6 +6113,8 @@ function showSeq (on)
             (channel < 0 || !composing() ||
              piece?.instruments?.some((i) => i.channel === channel))
                 ? null : chooser(channel),
+        levelFor: (key, channel, name, named) =>
+            channel < 0 ? null : levels.strip(key, channel, name, named),
 
         /* The pane has just been told how tall its grids say to be, which
            is the moment to say whether that is the height they want. The
@@ -6848,6 +6931,7 @@ async function init ()
                                             () => $('piecebrowser').close());
 
     showLineNumbers(savedLineNumbers());
+    followMaster();
 
     for (const box of document.querySelectorAll('.numbered input'))
         box.addEventListener('change', () =>
@@ -6920,7 +7004,7 @@ async function init ()
     {
         /* Undo and redo of the piece, except where a box has its own. */
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' &&
-            !e.target.closest?.('input, textarea, source-box, [contenteditable]'))
+            !e.target.closest?.('input:not([type="range"]), textarea, source-box, [contenteditable]'))
         {
             e.preventDefault();
             undo(!e.shiftKey);
@@ -6980,6 +7064,8 @@ async function init ()
     let polled = 0;
     const pollEachFrame = (t) =>
     {
+        levels.tick(t);
+
         if (t < pollFastUntil || t - polled >= 250)
         {
             polled = t;

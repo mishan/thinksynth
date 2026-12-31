@@ -241,8 +241,9 @@ the `#`, which no server is sent: a shipped piece by its name and the lines
 you changed, which keeps the link short, and any other piece whole. So are the
 instruments you chose for its channels and the seed of a piece that pins none,
 so it plays the same notes. A link made from a shipped piece that a later
-version of the site changes says so, and does not open. Sliders in Patch params not saved into the piece, tunings, speed, mute
-and solo, MIDI maps, layouts and your own samples stay behind. A piece too
+version of the site changes says so, and does not open. Controls in Patch params, tunings, speed, Master, mute
+and solo, MIDI maps, layouts and your own samples stay behind; a channel's
+level comes along where its instrument is the piece's own. A piece too
 long for a link needs **Save**. Whoever opens one presses Play to hear it,
 and their last session is kept until they change the piece. An edited
 instrument graph that the piece plays turns **Share** off.

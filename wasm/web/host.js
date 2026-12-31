@@ -446,6 +446,7 @@ export async function createSynth (ctx, { windowlen = 128,
             case 'geninstrument':
             case 'genfreeze':
             case 'genknob':
+            case 'levels':
             case 'geneffect':
             case 'patchdefault':
             case 'patchdefaults':
@@ -1039,6 +1040,19 @@ export async function createSynth (ctx, { windowlen = 128,
            drag; it comes back with the param edits. */
         knobWrite: ({ at = -1, knob, value, tag = '', rev }) =>
             post({ type: 'knobwrite', at, knob, value, tag, rev }),
+
+        /* What a channel's level is worked by: `levels' resolves to a
+           { value, home, driven } per channel asked about, null for one
+           with nothing on it, and `levelWrite' puts a level into the
+           piece's instrument there, to come back with the param edits.
+           panelEdit's `amp' is what moves it. */
+        levels: (channels) => ask({ type: 'levels', channels })
+            .then((m) => m.levels),
+        levelWrite: (channel, value) =>
+            post({ type: 'levelwrite', channel, value }),
+
+        /* The whole mix, 1 for as it is. */
+        masterGain: (value) => post({ type: 'mastergain', value }),
 
         /* A knob's value in `text', for a room's document. Resolves to
            { text }, "" when refused. */

@@ -4537,6 +4537,195 @@ await suite(async () =>
         await settled();
     }
 
+    /* ---- a level per channel, and the whole mix's ---- */
+    {
+        const settled = () => page.evaluate(() => window.solo.settled());
+        const text = [
+            'name "Levels";',
+            'instrument low {', '    dsp "amb01.dsp";', '    amp = 20;', '};',
+            'instrument bare {', '    dsp "organ0.dsp";', '};',
+            'instrument moved {', '    dsp "organ0.dsp";', '    amp = 30;',
+            '};',
+            ...['low', 'bare', 'moved'].flatMap((n) => [
+                `chain c_${n} {`,
+                '    stage m gen::markov { period = 1 s; };',
+                `    sink { instrument = ${n}; };`, '};']),
+            'chain rider {',
+            '    stage m gen::walk { period = 0.2 s; min = 5; max = 60; };',
+            '    sink { instrument = moved; chanarg = "amp"; };',
+            '};', ''].join('\n');
+        const yes = (d) => d.accept().catch(() => {});
+        const put = async (t) =>
+        {
+            page.on('dialog', yes);
+            await page.evaluate((v) =>
+            {
+                document.getElementById('gen').value = v;
+            }, t);
+            await page.click('#loadpiece');
+            await settled();
+            page.off('dialog', yes);
+        };
+        const was = await page.evaluate(() => window.solo.genText());
+        const bar = '#channels .chanlevel turn-knob';
+        /* Every bar, by the name on it. */
+        const bars = () => page.$$eval(bar, (all) => Object.fromEntries(
+            all.filter((k) => !k.hidden).map((k) => [k.label,
+                { value: k.value, locked: k.locked }])));
+        const until = (what, ...rest) => page.waitForFunction(what, rest,
+            { timeout: 5000 }).then(() => true, () => false);
+        const reads = (name, value) => until(([b, n, v]) =>
+            [...document.querySelectorAll(b)].some(
+                (k) => !k.hidden && k.label === n && k.value === v),
+            bar, name, value);
+        const written = (line) => until(([l]) =>
+            window.solo.genText().includes(l), line);
+        const press = async (name, key) =>
+        {
+            await page.evaluate(([b, n]) =>
+                [...document.querySelectorAll(b)].find((k) => k.label === n)
+                    .querySelector('input').focus(), [bar, name]);
+            await page.keyboard.press(key);
+        };
+
+        await put(text);
+        await reads('low', 20);
+
+        const first = await bars();
+
+        check(first.low?.value === 20 && first.low.locked === false &&
+              first.bare?.locked === false && first.moved?.locked === true,
+              'each channel has its instrument\'s level, locked where the ' +
+              `piece moves it: ${JSON.stringify(first)}`);
+
+        /* Beside another control turned by hand, which no level's edit
+           puts back, playing or not. */
+        const low = (await page.evaluate(() => window.solo.instruments()))
+            .find((i) => i.name === 'low').channel;
+
+        await page.selectOption('#paramchan', { value: String(low) });
+        await settled();
+        await play(page);
+
+        const amplitude = () => page.evaluate(() =>
+            [...document.querySelectorAll('#params .panelrow')].map((r) =>
+                [r.textContent, r.querySelector('input.value')?.value ??
+                                r.querySelector('turn-knob')?.value])
+                .find(([t]) => t.startsWith('Amplitude'))?.[1]);
+
+        await press('low', 'ArrowRight');
+
+        const up = await written('    amp = 21;') && await reads('low', 21);
+        const inPanel = await until(() =>
+            [...document.querySelectorAll('#params .panelrow')].some((r) =>
+                r.textContent.startsWith('Amplitude') &&
+                Number(r.querySelector('input.value')?.value ??
+                       r.querySelector('turn-knob')?.value) === 21));
+
+        check(up && inPanel,
+              'a level moved is in the piece\'s text and is the panel\'s ' +
+              `Amplitude: ${await amplitude()}`);
+
+        await press('bare', 'End');
+        check(await written('    amp = 127;'),
+              'an instrument with no level written is given the line');
+
+        await page.click('#undo');
+        const once = await until(() =>
+            !window.solo.genText().includes('amp = 127;') &&
+            window.solo.genText().includes('amp = 21;'));
+
+        await page.click('#undo');
+        check(once && await written('    amp = 20;') && await reads('low', 20) &&
+              await page.evaluate(() => window.solo.genText()) === text,
+              'each move is one Undo, which puts the level back as it plays');
+        await stop(page);
+        await settled();
+
+        /* A drag's end goes to the piece once. */
+        const lowBar = page.locator(
+            `#channels .channel[data-channel="${low}"] .chanlevel turn-knob`);
+
+        await lowBar.scrollIntoViewIfNeeded();
+
+        const face = await lowBar.boundingBox();
+
+        await page.mouse.move(face.x + 20, face.y + face.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(face.x + 60, face.y + face.height / 2,
+                              { steps: 8 });
+        /* The list drawn again under the hand, as a swap in the piece does. */
+        const redrawn = await page.evaluate((c) =>
+        {
+            const keys = document.getElementById('keychan');
+            const num = document.querySelector(
+                `#channels .channel[data-channel="${c}"] .chan`);
+
+            keys.value = [...keys.options].map((o) => o.value)
+                .find((v) => v !== keys.value);
+            keys.dispatchEvent(new Event('change'));
+            return !num.isConnected;
+        }, low);
+
+        await page.mouse.move(face.x + 70, face.y + face.height / 2);
+        const during = await page.evaluate(() => window.solo.genText());
+
+        await page.mouse.up();
+
+        const dragged = (await bars()).low.value;
+
+        check(redrawn && during === text && dragged > 21 &&
+              await written(`    amp = ${dragged};`),
+              `a drag is written where it ends: ${dragged}`);
+        await page.keyboard.press('Control+z');
+        await settled();
+        check(await page.evaluate(() => window.solo.genText()) === text &&
+              await reads('low', 20),
+              'and is one Undo, stopped, from the bar itself');
+
+        /* The master is the browser's, and no edit of the piece. */
+        await page.focus('#master input');
+        await page.keyboard.press('Home');
+        check(await page.evaluate(() => window.solo.genText()) === text &&
+              await page.evaluate(
+                  () => localStorage.getItem('thinksynth:master')) === '0',
+              'Master is kept by the browser and leaves the piece alone');
+        await page.keyboard.press('Delete');
+        check(await page.evaluate(
+                  () => document.getElementById('master').value) === 100,
+              'and a reset is the mix as it is');
+
+        const peaks = await page.evaluate(async () =>
+        {
+            const { createSynth } = await import('./host.js');
+            const loudest = async (gain) =>
+            {
+                const ctx = new OfflineAudioContext(2, 4800, 48000);
+                const synth = await createSynth(ctx, {});
+
+                synth.node.connect(ctx.destination);
+                await synth.load('node ionode { channels = 1; play = 1; ' +
+                    'out0 = o->out; }; node o math::add { in0 = 0.5; ' +
+                    'in1 = 0; }; io ionode;');
+                synth.masterGain(gain);
+                synth.noteOn(60, 100);
+                await synth.flush();
+
+                const sound = await ctx.startRendering();
+
+                return Math.max(...sound.getChannelData(0).slice(-480));
+            };
+
+            return [await loudest(1), await loudest(0.5), await loudest(0)];
+        });
+
+        check(peaks[0] > 0 && peaks[2] === 0 &&
+              Math.abs(peaks[1] / peaks[0] - 0.5) < 0.01,
+              `the master scales what is heard: ${peaks}`);
+
+        await put(was);
+    }
+
     /* ---- the instrument as a graph ---- */
 
     /* The node editor on the solo page, which has no shared document: the

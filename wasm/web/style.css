@@ -1031,6 +1031,39 @@ select[data-color] option { background: var(--ctl); color: var(--fg); }
 
 .mix button { min-width: 2.2em; font-weight: 600; }
 
+/* A channel's level, with its instrument's name on it: in one column down
+   the list, whatever is before it. */
+.chanlevel { display: flex; flex: 1 1 6rem; min-width: 0; align-items: center; }
+.chanlevel > .own { color: var(--dim); }
+#channels .channel > select ~ .chanlevel { flex-basis: 10rem; }
+.trackhead .chanlevel { max-width: 16rem; }
+:is(.chanlevel, #mastergroup) turn-knob
+{
+    --knob-cap: var(--ctl);
+    --knob-edge: var(--ctl-edge);
+    --knob-ink: var(--fg);
+    --knob-val: var(--c, var(--accent));
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    min-height: 1.9rem;
+    grid-template: auto / 1fr auto;
+    font-size: 0.9rem;
+}
+:is(.chanlevel, #mastergroup) .knob-name
+{
+    align-self: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+:is(.chanlevel, #mastergroup) .knob-value { width: auto; }
+#mastergroup turn-knob { flex: 0 0 9rem; }
+@media (pointer: coarse)
+{
+    :is(.chanlevel, #mastergroup) turn-knob { min-height: 44px; }
+}
+
 /* In a column down the tracks, whatever their names' lengths. */
 .trackhead .mix { margin-left: auto; }
 
@@ -2273,6 +2306,8 @@ body.folded #menu .framechecks label
                             gap: 0.4em; flex: none; }
 #menuplay .group { flex-wrap: wrap; }
 #menuplay label { display: flex; align-items: center; gap: 0.4em; }
+#menuplay #mastergroup turn-knob { flex: 1; }
+#menu #mastergroup .knob-number { min-height: 0; }
 #menu :is(#rewind, #redo)::before { margin-right: 0.4em; }
 
 body.folded .mix button { min-width: 44px; min-height: 44px; }

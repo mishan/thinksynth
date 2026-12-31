@@ -2313,6 +2313,69 @@ checkLibraryEdit (const std::map<std::string, thcPlugin *> &plugins,
                "library edit");
 }
 
+/* A level moved by an edit is all that moves: the channel keeps its graph
+   and what a person has set its other controls to. One already written by
+   the page is no change at all. */
+static void
+checkLevel (const std::map<std::string, thcPlugin *> &plugins,
+            const std::string &pluginDir, const std::filesystem::path &dir)
+{
+    const std::string chain = "chain c { input midi; sink { instrument = u; }; };\n";
+    const auto text = [&](const std::string &amp, const std::string &rest = "")
+    {
+        return "instrument u { dsp \"amb01.dsp\"; " + amp +
+               " fmax = 0.7; };\n" + chain + rest;
+    };
+    const int before = failures;
+    std::vector<std::string> errors;
+    Peer p(plugins, pluginDir, dir, "level");
+
+    if (!p.load(text("amp = 20;"), errors))
+    {
+        fail("level", "the piece does not load");
+        return;
+    }
+
+    const int channel = p.sched.instrument("u")->channel;
+    const thMidiChan *graph = p.synth.getChannel(channel);
+    const auto level = [&] { return (*p.synth.getChanArg(channel, "amp"))[0]; };
+
+    p.sched.start();
+    p.stepTo(1);
+    p.synth.getChanArg(channel, "fmin")->setValue(0.123f);
+
+    /* As the page leaves a drag: the arg moved, the text and the scheduler
+       told; the arg moved again since is not the text's to put back. */
+    p.sched.setInstrumentLevel("u", 40);
+    p.synth.getChanArg(channel, "amp")->setValue(41);
+
+    const struct { const char *what; std::string text; float level; } rows[] = {
+        { "an edit elsewhere, the level written before it",
+          text("amp = 40;", "chain d { input midi; sink { instrument = u; }; };\n"), 41 },
+        { "the same in dB, as it is rounded", text("amp = -10.04 dB;"), 41 },
+        { "the level undone", text("amp = 20;"), 20 },
+        { "a level in dB", text("amp = 0 dB;"), MIDIVALMAX },
+        { "the level's line taken out", text(""), TH_DEFAULT_CHAN_AMP },
+        { "and put in", text("amp = 7;"), 7 },
+    };
+
+    for (const auto &row : rows)
+        if (!p.edit(row.text, errors) || level() != row.level ||
+            p.synth.getChannel(channel) != graph ||
+            (*p.synth.getChanArg(channel, "fmin"))[0] != 0.123f)
+            fail("level", std::string(row.what) + ": the level is " +
+                 std::to_string(level()) + (p.synth.getChannel(channel) == graph
+                     ? ", on the same graph" : ", on a graph loaded again"));
+
+    /* Another value moved with it is a new instrument. */
+    if (!p.edit(text("amp = 9; fmin = 0.05;"), errors) || level() != 9 ||
+        (*p.synth.getChanArg(channel, "fmin"))[0] != 0.05f)
+        fail("level", "a level and another value moved together did not both go on");
+
+    if (failures == before)
+        printf("ok    %-16s a level moves alone\n", "level");
+}
+
 int
 main (int argc, char *argv[])
 {
@@ -2376,6 +2439,7 @@ main (int argc, char *argv[])
                std::filesystem::path(genDir) / "orrery.gen",
                std::filesystem::path(genDir) / "airports.gen");
     checkCases(plugins, pluginDir, dir);
+    checkLevel(plugins, pluginDir, dir);
     checkLibraryEdit(plugins, pluginDir, dir);
     checkRecompose(plugins, pluginDir, dir);
     checkKnobMoved(plugins, pluginDir, dir);
