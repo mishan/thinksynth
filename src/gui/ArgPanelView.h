@@ -74,7 +74,8 @@ private:
        anyway, but that is a property of the base class rather than something
        this file says, and it does not cover a rebuild() that runs twice.
        Held and dropped explicitly instead. */
-    std::vector<sigc::connection> argConns_;
+    struct Heard { thArg *arg; sigc::connection changed; };
+    std::map<string, Heard> heard_;     /* by row */
 
     ArgPanel model_;
     std::optional<bool> chosen_;
