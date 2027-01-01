@@ -70,6 +70,7 @@
 #include "NodeLayout.h"
 #include "gui/NodeEditor.h"
 #include "gui/ArgPanelView.h"
+#include "gui/EnvelopeView.h"
 #include "gui/PanelView.h"
 #include "gui/NodeParamsView.h"
 #include "gui/NodePalette.h"
@@ -645,6 +646,10 @@ void checkPanelViewKnobs (void)
     win->set_default_size(1100, 700);
     pump(0.4);
 
+    ok(groups.at(0)->get_width() == 5 * one,
+       "a menu over five knobs takes no more room than they do (%d)",
+       groups.at(0)->get_width());
+
     std::vector<Gtk::Widget *> stops;
 
     all[0]->face().grab_focus();
@@ -816,6 +821,332 @@ void checkPanelViewKnobs (void)
     all.clear();
     collectWidgets<TurnKnob>(view, all);
     ok(all.empty(), "and the same view is a list again (%zu)", all.size());
+
+    win->set_visible(false);
+    delete win;
+}
+
+/* A key as `w' hears it, and whether it took it. */
+bool pressKey (Gtk::Widget *w, guint key)
+{
+    GListModel *all = gtk_widget_observe_controllers(GTK_WIDGET(w->gobj()));
+    gboolean taken = FALSE;
+
+    for (guint i = 0; i < g_list_model_get_n_items(all) && !taken; i++)
+    {
+        GObject *c = G_OBJECT(g_list_model_get_item(all, i));
+
+        if (GTK_IS_EVENT_CONTROLLER_KEY(c))
+            g_signal_emit_by_name(c, "key-pressed", key, key, 0, &taken);
+        g_object_unref(c);
+    }
+    g_object_unref(all);
+
+    return taken;
+}
+
+/* Takes hold of `shape' at a point, for the rest of a drag by signals. */
+GtkGesture *holdShape (EnvelopeView *shape, double x, double y)
+{
+    GListModel *all =
+        gtk_widget_observe_controllers(GTK_WIDGET(shape->gobj()));
+    GtkGesture *drag = NULL;
+
+    for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+    {
+        GObject *c = G_OBJECT(g_list_model_get_item(all, i));
+
+        if (GTK_IS_GESTURE_DRAG(c))
+            drag = GTK_GESTURE(c);
+        g_object_unref(c);
+    }
+    g_object_unref(all);
+    if (drag != NULL)
+        g_signal_emit_by_name(drag, "drag-begin", x, y);
+
+    return drag;
+}
+
+/* An envelope's shape over its bars. */
+void checkEnvelope (void)
+{
+    Gtk::Window *win = new Gtk::Window();
+    PanelView *view = Gtk::manage(new PanelView);
+    std::set<string> edited;
+
+    view->signal_edited().connect([&] (const string &row, const string &)
+    {
+        edited.insert(row);
+    });
+    view->setKnobs(true);
+    win->set_child(*view);
+    win->set_default_size(480, 400);
+    win->set_visible(true);
+
+    const auto panelOf = [] (const string &stages)
+    {
+        thPanel panel;
+
+        for (char stage : stages)
+        {
+            thPanelRow row;
+
+            row.id = row.label = row.stage = string(1, stage);
+            row.group = "Envelope";
+            row.decimals = 3;
+            row.hi = 1;
+            row.value = row.home = 0.5;
+            panel.rows.push_back(row);
+        }
+
+        return panel;
+    };
+
+    for (const string stages : { "adsr", "ads", "ar", "ad", "adsfr", "dsr" })
+    {
+        view->setPanel(panelOf(stages));
+        pump(0.3);
+
+        std::vector<EnvelopeView *> shapes;
+        std::vector<TurnKnob *> bars;
+
+        collectWidgets<EnvelopeView>(view, shapes);
+        collectWidgets<TurnKnob>(view, bars);
+        ok(shapes.size() == 1 && bars.size() == stages.size(),
+           "%s: a shape over a bar for each", stages.c_str());
+        if (shapes.size() != 1 || bars.size() != stages.size())
+            continue;
+
+        EnvelopeView *const shape = shapes[0];
+        const auto values = [&]
+        {
+            std::map<string, double> all;
+
+            for (size_t i = 0; i < bars.size(); i++)
+                all[string(1, stages[i])] = bars[i]->value();
+
+            return all;
+        };
+        const auto handles = [&]
+        {
+            return EnvelopeView::outline(values(), shape->get_width(),
+                                         shape->get_height()).handles;
+        };
+        const auto reset = [&]
+        {
+            for (char s : stages)
+                view->setValue(string(1, s), 0.5);
+            edited.clear();
+        };
+        const int cell = bars[0]->get_width() + bars[0]->get_margin_end();
+
+        ok(shape->get_width() == cell * (stages.size() == 5 ? 5 : 4) - 4,
+           "%s: as wide as its columns (%d, a cell is %d)", stages.c_str(),
+           shape->get_width(), cell);
+
+        /* What each handle turns, whichever way it is pulled: that and
+           nothing else, until Escape. */
+        string wrong;
+        const double far = 20;
+
+        for (const auto &h : handles())
+            for (const auto &by : { std::pair<double, double>(far, 0),
+                                    { -far, 0 }, { 0, far }, { 0, -far },
+                                    { far, far }, { 3, 3 } })
+                for (bool escaped : { false, true })
+                {
+                    const double dx = by.first, dy = by.second;
+                    std::map<string, int> want;
+
+                    reset();
+                    if (fabs(dx) == far)
+                        want[h.first] = dx > 0 ? 1 : -1;
+                    if (h.first == "d" && fabs(dy) == far &&
+                        stages.find('s') != string::npos)
+                        want["s"] = dy > 0 ? -1 : 1;
+
+                    GtkGesture *const drag =
+                        holdShape(shape, h.second.x + 2, h.second.y - 2);
+
+                    g_signal_emit_by_name(drag, "drag-update", dx / 2,
+                                          dy / 2);
+                    g_signal_emit_by_name(drag, "drag-update", dx, dy);
+
+                    bool good = true;
+                    std::set<string> turned;
+
+                    for (const auto &v : values())
+                    {
+                        const int way = (v.second > 0.5) - (v.second < 0.5);
+
+                        good = good && way == want[v.first];
+                        if (way != 0)
+                            turned.insert(v.first);
+                    }
+                    good = good && turned == edited;
+                    if (!turned.empty())
+                    {
+                        /* The arrow keys are then for the one it is on. */
+                        const string on = turned.count(h.first) ? h.first
+                                                                : "s";
+
+                        good = good &&
+                               bars[stages.find(on)]->face().is_focus();
+                    }
+
+                    if (escaped)
+                    {
+                        bool taken = false;
+
+                        for (TurnKnob *b : bars)
+                            taken = taken || pressKey(b, GDK_KEY_Escape);
+                        for (const auto &v : values())
+                            good = good && v.second == 0.5;
+                        good = good && taken;
+                    }
+
+                    const std::map<string, double> left = values();
+
+                    g_signal_emit_by_name(drag, "drag-end", dx, dy);
+                    good = good && left == values();
+                    if (!good)
+                        wrong += " " + h.first + "(" + std::to_string((int)dx)
+                                 + "," + std::to_string((int)dy) + ")" +
+                                 (escaped ? "esc" : "");
+                }
+        ok(wrong.empty(), "%s: a handle turns its own stage, and Escape puts "
+           "all of it back:%s", stages.c_str(), wrong.c_str());
+
+        /* Another stage set by the program in mid-drag is where it was set,
+           and the one in the hand is not moved. */
+        reset();
+        {
+            const auto h = *handles().rbegin();
+            const string other = h.first == "r" ? stages.substr(0, 1) : "r";
+            GtkGesture *const drag = holdShape(shape, h.second.x, h.second.y);
+
+            g_signal_emit_by_name(drag, "drag-update", -far, 0.0);
+
+            const double mine = values()[h.first];
+
+            edited.clear();
+            view->setValue(h.first, 0.9);
+            if (stages.find(other) != string::npos)
+                view->setValue(other, 0.25);
+            g_signal_emit_by_name(drag, "drag-end", -far, 0.0);
+
+            std::map<string, double> now = values();
+
+            ok(mine < 0.5 && now[h.first] == mine &&
+                   edited == std::set<string>({ h.first }) &&
+                   (stages.find(other) == string::npos || now[other] == 0.25),
+               "%s: the program sets the others meanwhile, and is told where "
+               "the hand left its own (%g, %g)", stages.c_str(), mine,
+               now[h.first]);
+        }
+
+        /* Nothing near, nothing held. */
+        reset();
+        {
+            GtkGesture *const drag =
+                holdShape(shape, shape->get_width() - 1, 0);
+
+            g_signal_emit_by_name(drag, "drag-update", -far, far);
+            g_signal_emit_by_name(drag, "drag-end", -far, far);
+            ok(edited.empty(), "%s: a press far from a handle turns nothing",
+               stages.c_str());
+        }
+
+        /* The panel is another's in mid-drag. */
+        {
+            const auto h = *handles().begin();
+            GtkGesture *const drag = holdShape(shape, h.second.x, h.second.y);
+
+            g_object_ref(drag);
+            g_signal_emit_by_name(drag, "drag-update", far, 0.0);
+
+            const bool held = !edited.empty();
+
+            edited.clear();
+            view->setPanel(panelOf(stages));
+            g_signal_emit_by_name(drag, "drag-update", 2 * far, 0.0);
+            g_signal_emit_by_name(drag, "drag-end", 2 * far, 0.0);
+            g_object_unref(drag);
+            pump(0.2);
+            bars.clear();
+            collectWidgets<TurnKnob>(view, bars);
+            ok(held && edited.empty() && bars.at(0)->value() == 0.5,
+               "%s: a drag ends with its panel", stages.c_str());
+        }
+    }
+
+    /* A panel that scrolls under the hand, as to show the bar it is on. */
+    {
+        Gtk::ScrolledWindow *scroll = Gtk::manage(new Gtk::ScrolledWindow);
+
+        g_object_ref(view->gobj());
+        win->unset_child();
+        scroll->set_child(*view);
+        g_object_unref(view->gobj());
+        win->set_child(*scroll);
+        win->set_default_size(480, 110);
+        view->setPanel(panelOf("adsr"));
+        pump(0.4);
+
+        std::vector<EnvelopeView *> shapes;
+        std::vector<TurnKnob *> bars;
+
+        collectWidgets<EnvelopeView>(view, shapes);
+        collectWidgets<TurnKnob>(view, bars);
+
+        const Glib::RefPtr<Gtk::Adjustment> up = scroll->get_vadjustment();
+        const auto d = EnvelopeView::outline(
+            { { "a", 0.5 }, { "d", 0.5 }, { "s", 0.5 }, { "r", 0.5 } },
+            shapes.at(0)->get_width(), shapes.at(0)->get_height())
+                .handles["d"];
+        GtkGesture *const drag = holdShape(shapes.at(0), d.x, d.y);
+
+        pump(0.5);
+
+        const double by = up->get_value();
+
+        g_signal_emit_by_name(drag, "drag-update", 20.0, by);
+        ok(by > 10 && bars.at(1)->value() > 0.5 && bars.at(2)->value() == 0.5,
+           "a panel that scrolls under a still hand turns nothing "
+           "(%g px, %g)", by, bars.at(2)->value());
+        g_signal_emit_by_name(drag, "drag-end", 20.0, by);
+    }
+
+    win->set_default_size(160, 600);
+    view->setPanel(panelOf("adsr"));
+    pump(0.4);
+
+    std::vector<EnvelopeView *> shapes;
+    std::vector<TurnKnob *> bars;
+
+    collectWidgets<EnvelopeView>(view, shapes);
+    collectWidgets<TurnKnob>(view, bars);
+    ok(view->get_width() < 200 && shapes.size() == 1 && bars.size() == 4 &&
+           shapes[0]->get_width() <= view->get_width() &&
+           bars[3]->get_allocation().get_y() >
+               bars[0]->get_allocation().get_y(),
+       "narrow, the bars wrap and the shape shrinks (%d in %d)",
+       shapes.empty() ? 0 : shapes[0]->get_width(), view->get_width());
+
+    /* One that is no stage among them, and a list. */
+    thPanel mixed = panelOf("adsr");
+
+    mixed.rows[1].stage = "";
+    for (bool knobs : { true, false })
+    {
+        view->setKnobs(knobs);
+        view->setPanel(knobs ? mixed : panelOf("adsr"));
+        pump(0.1);
+        shapes.clear();
+        collectWidgets<EnvelopeView>(view, shapes);
+        ok(shapes.empty(), knobs ? "a group with more than stages is knobs"
+                                 : "a list has no shape");
+    }
 
     win->set_visible(false);
     delete win;
@@ -5722,6 +6053,7 @@ int run (const string &pluginPath, const char *file)
     checkEffectPanel(synth, pluginPath);
     checkPanelViewRows();
     checkPanelViewKnobs();
+    checkEnvelope();
 
     return failures;
 }

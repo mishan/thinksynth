@@ -234,9 +234,8 @@ these are the rules across panes.
   keeps them.
 - **Patch params is knobs or a list**, as somebody chose for that `.dsp`, which
   each program remembers. With no choice made it is knobs where the author
-  named the parameters' groups. A group of drawbars is faders. The browser
-  page draws an envelope's shape over its stages; the desktop has a knob for
-  each.
+  named the parameters' groups. A group of drawbars is faders, and an
+  envelope is its shape, with handles to drag, over a bar for each stage.
 - **A time or a frequency has a control that is not even** (the browser's
   sliders and knobs, the desktop's knobs): it goes by
   ratio, as both are heard, so the short and low end has room. A narrow range,

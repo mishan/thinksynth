@@ -204,6 +204,7 @@ set(THINKSYNTH_SOURCES
     gui/ArgPanelView.cpp
     gui/ColumnUtil.cpp
     gui/Dialogs.cpp
+    gui/EnvelopeView.cpp
     gui/ItemBrowser.cpp
     gui/Keyboard.cpp
     gui/KeyboardPanel.cpp
