@@ -3221,32 +3221,37 @@ Composer::ringOf (size_t ci)
 }
 
 void
-Composer::pickStage (size_t ci, size_t si, bool show)
+Composer::pick (const ComposerCanvas::Selection &sel, bool show)
 {
-    ComposerCanvas::Selection sel;
+    /* Picked again, it says nothing, and Selection may be behind a tab. */
+    if (show && sel == canvas_->selection())
+        showSelection_.emit();
 
-    sel.kind = ComposerCanvas::Selection::STAGE;
-    sel.chain = ci;
-    sel.index = si;
     quietly_ = !show;
     canvas_->select(sel);
     quietly_ = false;
 }
 
 /* A chain with no stage named: the one already picked if it has it, then
- * its ring, then its first. */
+ * its ring, then its first; itself, if it has none. */
 void
 Composer::pickChain (size_t ci, bool show)
 {
-    if (ci >= doc_.chains.size() || doc_.chains[ci].stages.empty())
+    if (ci >= doc_.chains.size())
         return;
 
-    const ComposerCanvas::Selection &sel = canvas_->selection();
+    ComposerCanvas::Selection sel = canvas_->selection();
 
-    if (sel.kind == ComposerCanvas::Selection::STAGE && sel.chain == ci)
-        return;
+    if (sel.kind != ComposerCanvas::Selection::STAGE || sel.chain != ci)
+    {
+        sel.kind = doc_.chains[ci].stages.empty()
+            ? ComposerCanvas::Selection::CHAIN
+            : ComposerCanvas::Selection::STAGE;
+        sel.chain = ci;
+        sel.index = (size_t)std::max(ringOf(ci), 0);
+    }
 
-    pickStage(ci, (size_t)std::max(ringOf(ci), 0), show);
+    pick(sel, show);
 }
 
 void
@@ -3255,26 +3260,43 @@ Composer::followChannel (int channel)
     if (picking_ || !started_)
         return;
 
-    auto channelOf = [this](size_t ci)
+    auto plays = [&](size_t ci)
     {
         ComposerCanvas::Selection sel;
 
-        sel.kind = ComposerCanvas::Selection::CHAIN;
+        sel.kind = ComposerCanvas::Selection::SINK;
         sel.chain = ci;
 
-        return ComposerCanvas::channelOf(sched_, sel);
+        for (; sel.index < doc_.chains[ci].sinks.size(); sel.index++)
+            if (ComposerCanvas::channelOf(sched_, sel) == channel)
+                return true;
+
+        return false;
     };
 
     /* Two parts on one channel: the one picked stays. */
-    if (ComposerCanvas::channelOf(sched_, canvas_->selection()) == channel)
+    const int now = partPicked();
+
+    if (now >= 0 && plays((size_t)now))
         return;
 
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
-        if (channelOf(ci) == channel)
+        if (plays(ci))
         {
             pickChain(ci, false);
             return;
         }
+}
+
+int
+Composer::partPicked (void) const
+{
+    const ComposerCanvas::Selection &sel = canvas_->selection();
+
+    return (sel.kind == ComposerCanvas::Selection::CHAIN ||
+            sel.kind == ComposerCanvas::Selection::STAGE ||
+            sel.kind == ComposerCanvas::Selection::SINK) &&
+           sel.chain < doc_.chains.size() ? (int)sel.chain : -1;
 }
 
 /* The part picked, in the views other than the canvas. */
@@ -3282,10 +3304,7 @@ void
 Composer::showPart (void)
 {
     const ComposerCanvas::Selection &sel = canvas_->selection();
-    const bool of = (sel.kind == ComposerCanvas::Selection::CHAIN ||
-                     sel.kind == ComposerCanvas::Selection::STAGE ||
-                     sel.kind == ComposerCanvas::Selection::SINK) &&
-                    sel.chain < doc_.chains.size();
+    const bool of = partPicked() >= 0;
     const int at = !of ? -1
         : sel.kind == ComposerCanvas::Selection::STAGE ? (int)sel.index
                                                        : ringOf(sel.chain);
@@ -3307,7 +3326,12 @@ Composer::onRingPicked (int chain, int stage)
     if (si < 0)
         return;
 
-    pickStage((size_t)chain, (size_t)si, true);
+    ComposerCanvas::Selection sel;
+
+    sel.kind = ComposerCanvas::Selection::STAGE;
+    sel.chain = (size_t)chain;
+    sel.index = (size_t)si;
+    pick(sel, true);
     pickChannel(ComposerCanvas::channelOf(sched_, canvas_->selection()));
 }
 

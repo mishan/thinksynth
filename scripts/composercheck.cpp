@@ -2311,6 +2311,9 @@ runRings (const std::string &pluginPath)
         "name \"rings\";\nseed 5;\ntempo 120;\n"
         "instrument a { dsp \"organ0.dsp\"; };\n"
         "instrument b { dsp \"organ0.dsp\"; };\n"
+        "instrument c { dsp \"organ0.dsp\"; };\n"
+        "instrument d { dsp \"organ0.dsp\"; };\n"
+        "instrument e { dsp \"organ0.dsp\"; };\n"
         "section one 2 bars { };\nsection two 2 bars { };\n"
         "chain still {\n"
         "    stage ring gen::euclid { steps = 8; fills = 3; "
@@ -2322,7 +2325,16 @@ runRings (const std::string &pluginPath)
         "    stage ring gen::euclid { steps = 16; fills = 5; "
         "notes = \"C4 E4 G4\"; period = 0.02 s; drift = 1; };\n"
         "    sink { instrument = b; };\n"
-        "};\n");
+        "};\n"
+        "chain twin {\n"
+        "    stage low gen::euclid { steps = 8; fills = 2; "
+        "notes = \"C2\"; };\n"
+        "    stage high gen::euclid { steps = 8; fills = 2; "
+        "notes = \"C5\"; };\n"
+        "    sink { instrument = c; };\n"
+        "    sink { instrument = d; };\n"
+        "};\n"
+        "chain pass { input midi; sink { instrument = e; }; };\n");
 
     if (tmp.empty())
     {
@@ -2373,9 +2385,9 @@ runRings (const std::string &pluginPath)
     };
     double x = 0, y = 0;
 
-    if (win->doc_.chains.size() != 2 || win->rings_->rings().size() != 2)
+    if (win->doc_.chains.size() != 4 || win->rings_->rings().size() != 4)
     {
-        fail("the scratch piece has no two rings");
+        fail("the scratch piece has no four rings");
         delete win;
         return failures;
     }
@@ -2434,6 +2446,45 @@ runRings (const std::string &pluginPath)
     check(picked(0) && win->selectionShown_ == shown,
           "a channel picked elsewhere picks the part on it, and brings "
           "nothing up");
+
+    win->sessionView().press(1, 0, false);
+    check(picked(0) && win->selectionShown_ == shown + 1,
+          "picked again in Session, it brings Selection up");
+
+    at(0, 0, x, y);
+    win->rings_->pressAt(x, y, 1);
+    win->rings_->releaseAt(x, y, 1);
+    check(picked(0) && win->selectionShown_ == shown + 2,
+          "and again in Rings");
+
+    /* A chain on two channels, with two rings in it. */
+    const ComposerCanvas::Selection &now = win->canvas_->selection();
+
+    win->followChannel(win->sched_->instrument("d")->channel);
+    check(now.chain == 2 && now.index == 0,
+          "the second channel a part plays on picks it");
+
+    win->rings_->key(GDK_KEY_Down, Gdk::ModifierType());
+    win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+
+    const std::string high = win->rings_->said();
+
+    win->rings_->key(GDK_KEY_Up, Gdk::ModifierType());
+    win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+    check(high == "twin high: 8 steps, hits on 2, 6" &&
+          win->rings_->said() == "twin low: 8 steps, hits on 2, 6",
+          "two rings of one chain are told apart in words");
+
+    if (high != "twin high: 8 steps, hits on 2, 6")
+        printf("      \"%s\", \"%s\"\n", high.c_str(),
+               win->rings_->said().c_str());
+
+    win->sessionView().press(4, 0, false);
+    check(now.kind == ComposerCanvas::Selection::CHAIN && now.chain == 3 &&
+          win->sessionView().cell(4, 0)->has_css_class("part"),
+          "a chain with no stage is picked itself");
+
+    win->sessionView().press(1, 0, false);
 
     /* Drifted, and kept from its box. */
     check(!win->canvas_->keepAt(1, sel.index, x, y),

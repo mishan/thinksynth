@@ -46,6 +46,7 @@ RingsCanvas::rings (void) const
     for (size_t c = 0; c < sched_->chainCount(); c++)
     {
         const thcChain *chain = sched_->chain(c);
+        const size_t first = out.size();
 
         for (size_t s = 0; s < chain->stages.size(); s++)
         {
@@ -76,6 +77,11 @@ RingsCanvas::rings (void) const
 
             out.push_back(r);
         }
+
+        if (out.size() > first + 1)
+            for (size_t i = first; i < out.size(); i++)
+                out[i].name += " " +
+                    chain->stages[(size_t)out[i].stage]->name;
     }
 
     return out;

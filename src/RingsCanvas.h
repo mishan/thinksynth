@@ -47,7 +47,8 @@ public:
     {
         int         chain, stage;   /* the scheduler's numbering */
         int         channel;        /* -1 for one that plays none */
-        std::string name;           /* the chain's */
+        std::string name;           /* the chain's, and the stage's if the
+                                       chain has other rings */
         bool        heard;          /* not muted, nor out of the section */
         thcRing     ring;
         std::string changes;        /* composer_keep's text; "" as written */

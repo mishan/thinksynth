@@ -460,9 +460,10 @@ protected:
     /* One part is picked at a time, a chain and mostly a stage of it, and
        the canvas's selection is it. Picked elsewhere it goes there, and
        from there to every view. `show' brings Selection up. */
-    void pickStage (size_t ci, size_t si, bool show);
+    void pick (const ComposerCanvas::Selection &sel, bool show);
     void pickChain (size_t ci, bool show);
     void showPart (void);
+    int partPicked (void) const;    /* its chain; -1 for none */
     void pickChannel (int channel);
     void onRingPicked (int chain, int stage);
     void onRingInput (int chain, int stage, const thcInputEvent &ev);
