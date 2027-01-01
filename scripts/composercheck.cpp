@@ -2238,6 +2238,9 @@ runKeepDrift (const std::string &pluginPath)
     for (int i = 0; i < 500; i++)
         win->sched_->stepTransport(0.05);
 
+    /* The window's own clock would drift it on while the window is pumped. */
+    win->sched_->stop();
+
     ComposerCanvas::Selection sel;
 
     sel.kind = ComposerCanvas::Selection::STAGE;
@@ -2275,6 +2278,7 @@ runKeepDrift (const std::string &pluginPath)
         g_usleep(10000);
     }
 
+    win->sched_->start();
     for (int i = 0; i < 10; i++)
         win->sched_->stepTransport(0.05);
 

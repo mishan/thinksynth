@@ -48,6 +48,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -7045,7 +7046,8 @@ checkInlineGraph (const std::map<std::string, thcPlugin *> &plugins,
             { "euclid-ahead", "gen::euclid { steps = V; ahead = 1; "
                               "period = 0.05 s; }" },
             { "euclid-drift", "gen::euclid { drift = V; most = V; fills = 5; "
-                              "changes = \"V>V:V 999999999999999999999>1\"; "
+                              "changes = \"2>V:V 3>V:V 4>V:V 5>V:V V>1 "
+                              "6:-99999999999999999999\"; "
                               "notes = \"C4 . E4\"; period = 0.05 s; }" },
             { "pump-steps", "gen::pump { steps = V; }" },
             { "morph-steps", "gen::morph { from = a; to = b; time = 1 s; "
@@ -7080,10 +7082,9 @@ checkInlineGraph (const std::map<std::string, thcPlugin *> &plugins,
             {
                 std::string stage = c[1];
 
-                size_t at;
+                static const std::regex value("\\bV\\b");
 
-                while ((at = stage.find(" V;")) != std::string::npos)
-                    stage.replace(at + 1, 1, v);
+                stage = std::regex_replace(stage, value, v);
 
                 const bool notes = stage.compare(0, 7, "xform::") == 0 ||
                                    stage.compare(0, 8, "gen::arp") == 0;
@@ -15971,8 +15972,25 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
         for (int round = 0; round < 60; round++)
         {
             const std::vector<thcDrift::Hit> was = d.hits;
+            size_t oldest = was.size();
 
-            d.wander(rng, most, reach, [](size_t) { return true; });
+            /* The one that goes back first, and may then be the one
+               changed: from where it is written. */
+            if (d.changes() >= most)
+                for (size_t i = 0; i < was.size(); i++)
+                    if (was[i].changed() && (oldest == was.size() ||
+                                             was[i].age < was[oldest].age))
+                        oldest = i;
+
+            /* Round as many pitches as the ring would have of its own, or
+               up a scale to the last note there is. */
+            const auto pitch = [reach, seed](size_t, int offset)
+            {
+                return seed % 2 ? 127 + std::min(offset, 0)
+                    : ((offset % (reach + 1)) + reach + 1) % (reach + 1);
+            };
+
+            d.wander(rng, most, reach, pitch);
 
             int put = 0, made = 0;
             bool ok = d.changes() <= most && !d.hits[0].changed();
@@ -15981,11 +15999,17 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
             {
                 const thcDrift::Hit &h = d.hits[i];
 
+                const int at = i == oldest ? was[i].home : was[i].at;
+                const int offset = i == oldest ? 0 : was[i].offset;
+
                 if (h.age != was[i].age)
-                    made++;
+                    made++, ok = ok && (h.at != at || pitch(i, h.offset) !=
+                                                          pitch(i, offset));
                 else if (h.at != was[i].at || h.offset != was[i].offset)
                     put++, ok = ok && !h.changed();
 
+                ok = ok && (h.at != h.home || h.offset == 0 ||
+                            pitch(i, h.offset) != pitch(i, 0));
                 ok = ok && h.home == homes[i] && h.at >= 0 && h.at < steps &&
                      std::abs(h.offset) <= reach &&
                      (i == 0 || h.at > d.hits[i - 1].at);
@@ -16201,7 +16225,16 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
 
         if (!held.captured(text) || !text.empty())
             fail("a hit added to a ring with changes should empty them");
+
+        if (!held.kept(text) || !text.empty())
+            fail("a ring back from the changes written for it does not say "
+                 "that it has none");
     }
+
+    Rig top(synth, plugins);
+
+    if (!top.build("changes = \"1>2:+1\";") || top.cycle() != written)
+        fail("the first hit of a ring changed");
 }
 
 /* The pictures that became controls, and freezing a chain: the euclid
