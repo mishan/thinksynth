@@ -1,0 +1,73 @@
+name "Eddy";
+author "Misha Nasledov";
+description "Five rings round four chords, none of them quite the same twice: each keeps its first hit and lets the others drift.";
+category "Algorithms";
+seed 7;
+tempo 108;
+meter 4;
+
+# The chance each time round that a ring changes.
+@drift = 0.35;
+@drift.widget = 1;
+@drift.min = 0;
+@drift.max = 1;
+@drift.label = "Drift";
+
+scale minor "A2 B2 C3 D3 E3 F3 G3";
+scale five "A2 C3 D3 E3 G3";
+scale changes "A1 F2 G2 A1";
+
+instrument kick { dsp "kick808.dsp"; amp = 14; };
+instrument hat  { dsp "hat808.dsp"; amp = 28; };
+instrument rim  { dsp "rim808.dsp"; amp = 35; };
+instrument bass { dsp "ladder.dsp"; amp = 28; };
+instrument keys { dsp "rhodes.dsp"; amp = 18; };
+instrument pad  { dsp "juno.dsp"; amp = 15; };
+
+section ring 32 bars { };
+section end;
+
+# One change at a time: with more, every hit but the first can leave the beat.
+chain kick {
+    stage ring gen::euclid { steps = 16; fills = 4; notes = "C2";
+        period = 0.25 beats; hold = 0.2 s; vel = 112;
+        drift = @drift; most = 1; };
+    sink { instrument = kick; };
+};
+
+chain hat {
+    stage ring gen::euclid { steps = 16; fills = 11; notes = "C4";
+        period = 0.25 beats; hold = 0.05 s; vel = 78; drift = @drift; };
+    sink { instrument = hat; };
+};
+
+chain rim {
+    stage ring gen::euclid { steps = 16; fills = 5; rotate = 14; notes = "C4";
+        period = 0.25 beats; hold = 0.1 s; vel = 92; drift = @drift; };
+    sink { instrument = rim; };
+};
+
+# Written over A, and carried to each bar's chord after it has drifted.
+chain bass {
+    stage ring gen::euclid { steps = 16; fills = 7;
+        notes = "A1 A1 E2 A1 A2 E2 C2"; scale = minor;
+        period = 0.25 beats; hold = 0.2 beats; vel = 92; drift = @drift; };
+    stage move xform::follow { roots = changes; every = 4 beats;
+        scale = minor; };
+    sink { instrument = bass; };
+};
+
+# Twelve steps against the others' sixteen.
+chain keys {
+    stage ring gen::euclid { steps = 12; fills = 5;
+        notes = "E4 C4 A4 D4 G4"; scale = five;
+        period = 0.25 beats; hold = 0.4 beats; vel = 84; drift = @drift; };
+    sink { instrument = keys; };
+};
+
+chain pad {
+    stage roots gen::euclid { steps = 4; fills = 4; notes = "A3 F3 G3 A3";
+        period = 4 beats; hold = 3.8 beats; vel = 64; };
+    stage chord xform::harmonize { scale = minor; voices = 3; step = 2; };
+    sink { instrument = pad; };
+};
