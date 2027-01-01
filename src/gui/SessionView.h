@@ -31,7 +31,7 @@
  * with Shift for the next bar line, and stopped, it goes there. A chain's
  * cell turns the chain off and back on; Enter types a level, or a knob's
  * value, and Delete takes a knob's value out of the section. A row's name
- * picks its channel.
+ * picks its chain in every view, and its channel.
  *
  * One Tab stop for the grid: the arrows move between cells, Home and End
  * along a row, and only the cell last moved to is focusable. Above it, the
@@ -77,6 +77,9 @@ public:
 
     void setCurrentChannel (int channel);
 
+    /* The chain picked, in whichever view; empty for none. */
+    void setPart (const std::string &chain);
+
     /* `text' under the grid and to a screen reader. */
     void say (const std::string &text);
     std::string said (void) const { return said_.get_text(); }
@@ -96,7 +99,11 @@ public:
         return toggle_;
     }
 
-    sigc::signal<void (int)> &signal_picked (void) { return picked_; }
+    /* A chain's name picked: the chain, and its channel, -1 for none. */
+    sigc::signal<void (size_t, int)> &signal_picked (void)
+    {
+        return picked_;
+    }
 
     /* Row 0 is the headings and column 0 the rows' names. NULL out of the
        grid. */
@@ -133,6 +140,7 @@ protected:
     thSession grid_;
     std::vector<int> channels_;
     int current_ = -1;
+    std::string part_;
     int r_ = 1, c_ = 1;
     bool running_ = false;
     std::string follow_;
@@ -162,7 +170,7 @@ protected:
     sigc::signal<void (size_t, bool)> cue_;
     sigc::signal<void (thSessionEdit, std::string)> edit_;
     sigc::signal<void (std::string, std::string)> toggle_;
-    sigc::signal<void (int)> picked_;
+    sigc::signal<void (size_t, int)> picked_;
 };
 
 #endif /* SESSION_VIEW_H */

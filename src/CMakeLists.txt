@@ -168,7 +168,7 @@ target_include_directories(think_nodecanvas PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(think_nodecanvas PUBLIC think PkgConfig::CAIROMM)
 
-add_library(think_composercanvas OBJECT ComposerCanvas.cpp)
+add_library(think_composercanvas OBJECT ComposerCanvas.cpp RingsCanvas.cpp)
 target_include_directories(think_composercanvas PUBLIC
     "${PROJECT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -224,6 +224,7 @@ set(THINKSYNTH_SOURCES
     gui/SaveButton.cpp
     gui/PatchSelPanel.cpp
     gui/PianoRoll.cpp
+    gui/RingsView.cpp
     gui/SeqView.cpp
     gui/SessionView.cpp
     gui/GrowthView.cpp

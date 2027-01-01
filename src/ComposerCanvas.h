@@ -261,6 +261,19 @@ public:
        click lands on the cell the clicker saw. */
     sigc::signal<void (size_t, size_t, const thcInputEvent &)> sigInput;
 
+    /* What the piece has made of a stage by itself (composer_keep): how
+       many changes are playing, and whether they are what the file says.
+       False for a stage that does not change by itself. */
+    bool changes (size_t chain, size_t stage, int &count, bool &kept) const;
+
+    /* Keep was pressed on a stage's box, which shows it only while this is
+       connected and what plays is not what the file says. */
+    sigc::signal<void (size_t, size_t)> sigKeep;
+
+    /* The middle of that button, in widget pixels; false while there is
+       none. Public for the reason paramsHandle is. */
+    bool keepAt (size_t chain, size_t stage, double &x, double &y) const;
+
     /* A gesture on the enlarged picture ended: which stage, in the
        document's numbering. What a host that writes a picture's edits
        into the file at a gesture's end listens for (THC_INPUT_EDITS). */
@@ -375,6 +388,10 @@ private:
 
     /* Where the params handle is, in box space. */
     static void twistyRect (const Box &b, double &x, double &y, double &s);
+
+    /* Where a stage box's Keep is, in box space; false while it has none. */
+    bool keepRect (const Box &b, double &x, double &y, double &w,
+                   double &h) const;
 
     /* Where a chain box's disclosure triangle is, in box space. */
     static void discloseRect (const Box &b, double &x, double &y,

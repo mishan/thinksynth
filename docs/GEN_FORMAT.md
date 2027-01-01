@@ -118,10 +118,11 @@ stage src gen::euclid { steps = 16; fills = 5; notes = "C3 E3 G3";
 
 `changes` is a drift written down, and what the ring starts from: here the hit
 on step 5 plays on 6, and the one on 9 plays two notes up. With `drift = 0` it
-stays there. In the desktop's composer, *Capture to file* on the stage writes
-it from what is playing. A change to the first hit, or to a step that has no
-hit, is passed over; turning the ring or changing its hits on its picture
-empties `changes`. A `fill` cycle plays as written.
+stays there. *Keep* on the stage, in the desktop's composer and on the browser
+page, writes it from what is playing, and *As written* empties it. A change to
+the first hit, or to a step that has no hit, is passed over; turning the ring
+or changing its hits on its picture empties `changes`. A `fill` cycle plays as
+written.
 
 ## 3. Piece knobs are chanargs
 

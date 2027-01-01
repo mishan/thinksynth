@@ -48,6 +48,7 @@ class thcScheduler;
 class GraftWorker;
 struct thcStage;
 class PianoRoll;
+class RingsView;
 
 /* The composer: a piece, its scheduler, and the widgets that show it --
  * the node canvas, the sequencer, the piano roll, the piece's settings and
@@ -160,6 +161,7 @@ public:
     Gtk::Widget &sequencerView (void) { return seq_; }
     SessionView &sessionView (void) { return session_; }
     Gtk::Widget &rollView (void);
+    Gtk::Widget &ringsView (void) { return ringsBox_; }
     Gtk::Widget &settingsView (void) { return editorScroll_; }
     Gtk::Widget &selectionView (void) { return selScroll_; }
 
@@ -183,6 +185,10 @@ public:
 
     /* The same for the sequencer's tracks. */
     void setSequencerShown (bool on) { seqShown_ = on; }
+
+    /* A person picked a channel other than through the piece: the part
+       picked is then one that plays on it. */
+    void followChannel (int channel);
 
     /* And for the session, whose grid is read again as it comes up. */
     void setSessionShown (bool on);
@@ -450,6 +456,26 @@ protected:
     /* Canvas callbacks. */
     void onCanvasSelection (const ComposerCanvas::Selection &sel);
     void onCanvasPressed (const ComposerCanvas::Selection &sel);
+
+    /* One part is picked at a time, a chain and mostly a stage of it, and
+       the canvas's selection is it. Picked elsewhere it goes there, and
+       from there to every view. `show' brings Selection up. */
+    void pick (const ComposerCanvas::Selection &sel, bool show);
+    void pickChain (size_t ci, bool show);
+    void showPart (void);
+    int partPicked (void) const;    /* its chain; -1 for none */
+    void pickChannel (int channel);
+    void onRingPicked (int chain, int stage);
+    void onRingInput (int chain, int stage, const thcInputEvent &ev);
+
+    /* The stage of a chain that is its ring, in the document's numbering;
+       -1 for none. */
+    int ringOf (size_t ci);
+
+    /* What the piece has made of a stage written into it or, `written',
+       taken back to none. */
+    bool keepStage (size_t ci, size_t si, bool written);
+    void showChanges (void);
     void onCanvasMoveStage (size_t chain, int from, int to);
     void onCanvasParams (size_t chain, size_t stage, CanvasRect at);
     void buildKnobSelection (size_t ki);
@@ -590,6 +616,10 @@ protected:
     PianoRoll *roll_;
     Gtk::Box rollBox_{Gtk::Orientation::VERTICAL};
 
+    /* The piece's loops in one picture, and its box, as the roll's. */
+    RingsView *rings_ = NULL;
+    Gtk::Box ringsBox_{Gtk::Orientation::VERTICAL};
+
     /* A menu command's way in before start(). */
     void wake (void);
 
@@ -606,6 +636,8 @@ protected:
     sigc::signal<void ()> showSelection_;
     sigc::signal<void ()> showSession_;
     sigc::signal<void (int)> channelPicked_;
+    bool picking_ = false;          /* the channel follows the part */
+    bool quietly_ = false;          /* a pick that brings nothing up */
     sigc::signal<void ()> wanted_;
     sigc::signal<void ()> startedSig_;
     sigc::signal<void ()> fileCommand_;
@@ -636,6 +668,11 @@ protected:
     /* The selection's home inside selOuter_, refilled in place when the
        canvas selection changes. */
     Gtk::Box *selBox_;
+
+    /* What the piece has changed in the stage selected, and Keep and As
+       written, while they are in selBox_. */
+    Gtk::Label *changed_ = NULL;
+    Gtk::Button *keep_ = NULL, *back_ = NULL;
 
     /* The selected gen::grow stage's views, one for each instrument its
        chain reaches, while they are in selBox_. */

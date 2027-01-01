@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <sstream>
 
 #include "think.h"
 
@@ -86,6 +87,10 @@ static const int    CHIPS    = 3;
 static const double CHIP_W   = 22;
 static const double CHIP_H   = 16;
 static const double CHIP_GAP = 4;
+
+/* A stage's Keep, on the line under its picture. */
+static const double KEEP_W   = 27;
+static const double KEEP_H   = 12;
 
 /* The canvas background, named because the boxes have to repaint it: a
  * box is opaque, so that a wire running behind it is behind it. */
@@ -1020,9 +1025,44 @@ ComposerCanvas::drawBox (const Cairo::RefPtr<Cairo::Context> &cr,
             pill && box.what.kind == Selection::STAGE && box.live != NULL
                 ? box.w - 30 : box.w - 8);
 
-    gthInk(cr, 0.45, 0.7);
     cr->set_font_size(9);
-    fitText(cr, box.sub, box.x + 4, box.y + box.h - 4, box.w - 8);
+
+    /* What the piece has changed in the stage, from the right, and its name
+       in what is left. */
+    double foot = box.w - 8;
+    int count = 0;
+    bool kept = true;
+
+    if (!pill && box.what.kind == Selection::STAGE &&
+        changes(box.what.chain, box.what.index, count, kept) &&
+        (count > 0 || !kept))
+    {
+        double kx, ky, kw, kh;
+        Cairo::TextExtents ext;
+
+        if (keepRect(box, kx, ky, kw, kh))
+        {
+            roundedRect(cr, kx, ky, kw, kh, 3);
+            gthMark(cr, 0.95, 1.0);
+            cr->fill();
+            setGround(cr);
+            cr->get_text_extents("Keep", ext);
+            cr->move_to(kx + (kw - ext.width) / 2, box.y + box.h - 4);
+            cr->show_text("Keep");
+            foot -= kw + 2;
+        }
+
+        const std::string text = std::to_string(count) + " changed";
+
+        cr->get_text_extents(text, ext);
+        foot -= ext.width + 3;
+        gthMark(cr, 0.95, 1.0);
+        cr->move_to(box.x + 4 + foot + 3, box.y + box.h - 4);
+        cr->show_text(text);
+    }
+
+    gthInk(cr, 0.45, 0.7);
+    fitText(cr, box.sub, box.x + 4, box.y + box.h - 4, foot);
 
     /* The handle that opens the stage's params.
      *
@@ -1602,6 +1642,80 @@ ComposerCanvas::twistyRect (const Box &b, double &x, double &y, double &s)
     s = TWISTY;
     x = b.x + b.w - TWISTY - 3;
     y = b.y + (TITLE_H - TWISTY) / 2;
+}
+
+bool
+ComposerCanvas::changes (size_t chain, size_t stage, int &count,
+                         bool &kept) const
+{
+    const Box *box = boxFor(chain, stage);
+
+    count = 0;
+    kept = true;
+
+    if (box == NULL || box->live == NULL || !box->live->plugin->hasKeep())
+        return false;
+
+    const thcPlugin *plugin = box->live->plugin;
+
+    for (int p = 0; p < plugin->paramCount(); p++)
+    {
+        const thcPlugin::ParamInfo *info = plugin->paramInfo(p);
+        std::string playing, written;
+
+        if (info == NULL || !box->live->plugin->keep(box->live->state, p,
+                                                     playing))
+            continue;
+
+        for (const thcGenEdit::Param &param :
+                 doc_->chains[chain].stages[stage].params)
+            if (param.name == info->name)
+                written = param.valueText;
+
+        kept = kept && "\"" + playing + "\"" ==
+                           (written.empty() ? "\"\"" : written);
+
+        std::istringstream words(playing);
+        std::string word;
+
+        while (words >> word)
+            count++;
+    }
+
+    return true;
+}
+
+bool
+ComposerCanvas::keepRect (const Box &b, double &x, double &y, double &w,
+                          double &h) const
+{
+    int count;
+    bool kept;
+
+    w = KEEP_W;
+    h = KEEP_H;
+    x = b.x + b.w - w - 3;
+    y = b.y + b.h - h - 1;
+
+    return !sigKeep.empty() && b.what.kind == Selection::STAGE &&
+           b.h >= STAGE_H && changes(b.what.chain, b.what.index, count, kept) &&
+           !kept;
+}
+
+bool
+ComposerCanvas::keepAt (size_t chain, size_t stage, double &x,
+                        double &y) const
+{
+    const Box *box = boxFor(chain, stage);
+    double w, h;
+
+    if (box == NULL || !keepRect(*box, x, y, w, h))
+        return false;
+
+    x = (x + w / 2) * zoom();
+    y = (y + h / 2) * zoom();
+
+    return true;
 }
 
 void
@@ -2633,6 +2747,22 @@ ComposerCanvas::onPressed (int nPress, double sx, double sy, int button)
                 sigMute.emit(box->what.chain, on);
             else
                 sigSolo.emit(box->what.chain, on);
+
+            return;
+        }
+    }
+
+    /* A stage's Keep. Once per click, and the stage stays unselected, as a
+       chain does under its buttons. */
+    if (box != NULL && button == 1 && enlarged_.kind == Selection::NONE)
+    {
+        double kx, ky, kw, kh;
+
+        if (keepRect(*box, kx, ky, kw, kh) && x >= kx && x <= kx + kw &&
+            y >= ky && y <= ky + kh)
+        {
+            if (nPress == 1)
+                sigKeep.emit(box->what.chain, box->what.index);
 
             return;
         }

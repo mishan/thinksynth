@@ -434,18 +434,30 @@ under (Gtk::Widget *w)
     return out;
 }
 
-/* Whether `w''s description is `want'. */
 static bool
-described (Gtk::Widget *w, const char *want)
+says (Gtk::Widget *w, GtkAccessibleProperty property, const char *want)
 {
     char *diff = gtk_test_accessible_check_property(
-        GTK_ACCESSIBLE(w->gobj()), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, want);
+        GTK_ACCESSIBLE(w->gobj()), property, want);
 
     const bool same = diff == NULL;
 
     g_free(diff);
 
     return same;
+}
+
+/* Whether `w''s description is `want', and its name. */
+static bool
+described (Gtk::Widget *w, const char *want)
+{
+    return says(w, GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, want);
+}
+
+static bool
+named (Gtk::Widget *w, const char *want)
+{
+    return says(w, GTK_ACCESSIBLE_PROPERTY_LABEL, want);
 }
 
 /* In every parameter panel showing under `root': a number box beside a
@@ -2285,6 +2297,38 @@ run (const std::string &pluginPath, const std::string &dsp)
               "a chain's name in the session makes its channel the current "
               "one, and is marked");
         checkAccessible(win, "the session");
+
+        {
+            ComposerCanvas *canvas = ComposerPeek::canvas(win->composer_);
+
+            const bool was = canvas->selection().kind ==
+                             ComposerCanvas::Selection::STAGE;
+
+            win->selectChannel(0);
+            check(was && canvas->selection().kind ==
+                             ComposerCanvas::Selection::STAGE,
+                  "a channel nothing plays on leaves the part picked");
+
+            canvas->select(ComposerCanvas::Selection());
+            win->selectChannel(4);
+            check(canvas->selection().kind ==
+                      ComposerCanvas::Selection::STAGE,
+                  "a channel picked picks the part that plays on it");
+        }
+
+        activate(win, "pane-ringsview");
+        pump(4);
+        check(win->panes_->isVisible("ringsview") &&
+              ticked(win, "ringsview"), "the rings' tick raises them");
+
+        {
+            Gtk::Widget *rings =
+                win->composer_->ringsView().get_first_child();
+
+            check(rings->get_focusable() &&
+                  named(rings, "Rings: this piece has none"),
+                  "the rings can be reached by Tab, and have a name");
+        }
 
         activate(win, "pane-composerview");
         pump(4);

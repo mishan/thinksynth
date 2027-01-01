@@ -92,7 +92,7 @@ screen and comes back with its mode.
 | `controller` | Controller | - | all |
 | `knobs` | - | The piece's knobs | piece, band |
 | `sessionview` | Session | Session | piece, band |
-| `ringsview` | - | Rings | piece |
+| `ringsview` | Rings | Rings | piece |
 | `partview` | - | Part | piece |
 | `piecesource` | - | Piece source (.gen) | sequence, piece, band |
 | `patchsource` | - | Patch source (.dsp) | patch, growing |
@@ -107,17 +107,17 @@ Panes on only one side:
   the browser page: a desktop user has the files and a terminal. The Patch
   Selector exists only on the desktop, which loads and saves patch files on
   disk.
-- **The same job, done differently.** The desktop's MIDI routing and
-  Controller are panes of their own; on the browser page they are sections of
-  Devices. The desktop edits a stage in Selection; the browser page opens
-  a popover over the canvas. A change to the sections in Session, other than a
+- **The same job, done differently.** The desktop's MIDI routing and Controller
+  are panes of their own; on the browser page they are sections of Devices. The
+  desktop edits a stage in Selection; the browser page does in Part, or a
+  popover over the canvas. A change to the sections in Session, other than a
   level or a knob's value, rewinds the piece on the desktop; the browser page
   plays on from where it was. The desktop's Piece settings (the piece, its
   knobs, scales, presets and MIDI) are the browser page's knobs, with the rest
   in the piece source.
-- **Not built yet.** Rings and Part are on the solo page only. The picture is
-  `src/RingsCanvas.h`, which draws on either side; the room page and the
-  desktop have no pane for it.
+- **Not built yet.** The room page has neither Rings nor Part. The picture is
+  `src/RingsCanvas.h`, which draws on either side. Part's knobs are on the solo
+  page only.
 - **Not decided.** On the desktop, Channels is in every mode; on the browser
   page, patch modes have none because they play one patch on channel 1.
 
@@ -144,6 +144,7 @@ switch restores the mode's own channel without one, as it is not a new pick.
 | A Channels row, the keys' channel control | the one picked |
 | A press on a sequencer track, or a key its grid uses | that track's notes channel, from `ComposerCanvas::channelOf` |
 | A press on a canvas chain, stage or notes sink | its notes channel from the same rule; nothing for an instrument that plays over MIDI out |
+| A press on a ring in Rings, or Up and Down there | its notes channel from the same rule |
 | A press on a chain's name in Session | its notes channel from the same rule; nothing for a knob's row |
 | A sequence loaded | the last track's channel; this pick doesn't count as the person's own choice |
 | A piece loaded that doesn't listen on the keys' channel, in a mode nobody picked a channel in | the first channel it listens on; not the person's choice either |
@@ -166,14 +167,20 @@ piece. Each press carries a counter (`pickSerial`) for this.
 
 ### The current part
 
-On the solo page a piece has a **current part** too: a chain, and the stage of
-it that was pressed, or its ring, or its first. Part shows it: the few of its
-parameters a hand goes to first as knobs, all of them under those, and, for a
-ring that drifts, Keep and As written. `pickPart` in `wasm/web/main.js` is its
-one writer. A ring, a stage or chain on the canvas, and a name in Session pick
-a part, and its channel with it; a channel picked any other way picks the first
-part that plays on it, unless the current one does. It is marked in every view
-and held by name, so an edit that moves chains keeps it.
+On the desktop and the solo page a piece has a **current part** too: a chain,
+and the stage of it that was pressed, or its ring, or its first. A ring, a
+stage or chain on the canvas, and a name in Session pick a part, and its
+channel with it; a channel picked any other way picks the first part that plays
+on it, unless the current one does. It is marked in every view.
+
+- **Solo page**: Part shows it: the few of its parameters a hand goes to first
+  as knobs, all of them under those, and, for a ring that drifts, Keep and As
+  written. `pickPart` in `wasm/web/main.js` is its one writer. It is held by
+  name, so an edit that moves chains keeps it.
+- **Desktop**: it is the canvas's selection, which the other views follow, and
+  Selection shows it, with Keep and As written. The canvas can also select
+  what is no part, such as a knob. A stage the piece has changed says how many
+  changes on its box, and has a Keep there.
 
 ## 4. The keys
 

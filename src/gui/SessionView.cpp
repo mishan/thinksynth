@@ -72,6 +72,8 @@ addStyle (void)
         " outline-offset: -2px; }"
         ".session-cell.playing { background: alpha(currentColor, 0.18);"
         " font-weight: bold; }"
+        ".session-cell.part label { text-decoration: underline;"
+        " font-weight: bold; }"
         ".session-cell.cued { border: 1px dashed currentColor; }"
         ".session-cell.off { background: alpha(currentColor, 0.08); }");
     Gtk::StyleProvider::add_provider_for_display(
@@ -509,7 +511,11 @@ SessionView::fill (void)
         const int channel = channels_[r - 1];
         const bool mine = channel >= 0 && channel == current_;
         Cell *head = cell(r, 0);
-        std::string about = mine ? "the current channel; " : "";
+        const bool part = !row.knob && row.name == part_;
+        std::string about = part ? "the part picked; " : "";
+
+        if (mine)
+            about += "the current channel; ";
 
         if (channel >= 0)
             about += "channel " + std::to_string(channel + 1) + "; ";
@@ -525,6 +531,7 @@ SessionView::fill (void)
 
         head->set_text((mine ? "\xe2\x96\xb8 " : "") + spoken(r, 0));
         setClass(*head, "dim-label", !row.knob && !row.notes);
+        setClass(*head, "part", part);
         nameAs(*head, spoken(r, 0));
         describeAs(*head, about.substr(0, about.size() - 2));
 
@@ -685,6 +692,16 @@ SessionView::setCurrentChannel (int channel)
 }
 
 void
+SessionView::setPart (const std::string &chain)
+{
+    if (chain == part_)
+        return;
+
+    part_ = chain;
+    fill();
+}
+
+void
 SessionView::say (const std::string &text)
 {
     said_.set_text(text);
@@ -715,9 +732,10 @@ SessionView::act (int r, int c, bool shift, bool enter)
 
     if (c == 0)
     {
-        if (channels_[r - 1] >= 0)
-            picked_.emit(channels_[r - 1]);
-        else
+        if (!row.knob)
+            picked_.emit((size_t)(r - 1), channels_[r - 1]);
+
+        if (channels_[r - 1] < 0)
             say(row.knob ? "@" + row.name + " is a knob, not a channel"
                          : row.name + " plays no channel");
     }
