@@ -418,9 +418,12 @@ void TurnKnob::setValue (double v)
 {
     if (!std::isfinite(v))
         return;
-    if (state_.act && state_.act->kind != Act::KEY &&
+    if (!telling_ && state_.act && state_.act->kind != Act::KEY &&
         state_.act->kind != Act::RESET)
+    {
         missed_ = v;
+        behind_ = true;
+    }
     code(state_, v);
     render();
 }
@@ -458,6 +461,17 @@ void TurnKnob::setPaint (const Gdk::RGBA &color)
     face_->queue_draw();
 }
 
+/* To where the program has it by now. */
+void TurnKnob::takeBack (void)
+{
+    if (missed_ && !state_.act->dead && value() != state_.act->from)
+    {
+        state_.act->was = state_.act->from = *missed_;
+        missed_.reset();
+    }
+    tell(undo(state_, control_));
+}
+
 void TurnKnob::tell (const Events &heard)
 {
     /* A hand that changed nothing leaves the value to the program. */
@@ -470,8 +484,24 @@ void TurnKnob::tell (const Events &heard)
     }
 
     render();
+
+    const bool within = telling_;
+
+    telling_ = true;
     for (Event e : heard)
-        (e == Event::INPUT ? input_ : change_).emit();
+    {
+        /* The value they leave is the last word. */
+        if (e == Event::INPUT || behind_)
+        {
+            behind_ = false;
+            input_.emit();
+        }
+        if (e == Event::CHANGE)
+            change_.emit();
+    }
+    telling_ = within;
+    if (!state_.act)
+        behind_ = false;
 }
 
 /* A whole act that makes one value. */
@@ -557,7 +587,7 @@ void TurnKnob::release (double at)
 void TurnKnob::cancel (void)
 {
     if (drag_ && drag_->touch)
-        tell(undo(state_, control_));
+        takeBack();
     endDrag();
 }
 
@@ -641,7 +671,7 @@ bool TurnKnob::keyPressed (guint key, Gdk::ModifierType mods)
     /* Whatever is held to turn it finely. */
     if (key == GDK_KEY_Escape && drag_ && !state_.act->dead)
     {
-        tell(undo(state_, control_));
+        takeBack();
         return true;
     }
 
