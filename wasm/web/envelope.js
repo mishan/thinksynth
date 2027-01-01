@@ -164,10 +164,9 @@ export function makeEnvelope (bars)
         const box = pic.getBoundingClientRect();
         const far = ([x, y]) =>
             Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y);
-        /* Decay where it lies on the attack, as it alone can be pulled away. */
-        const [near] = Object.entries(shape.handles)
-            .sort((a, b) => far(a[1]) - far(b[1]) ||
-                            (b[0] === 'd') - (a[0] === 'd'));
+        /* Of two in one place the later, as it alone can be pulled away. */
+        const [near] = Object.entries(shape.handles).reverse()
+            .sort((a, b) => far(a[1]) - far(b[1]));
 
         if (far(near[1]) > REACH_PX)
             return;

@@ -63,6 +63,7 @@
 #include "gui/NodeCanvasWidget.h"
 #include "gui/NodeEditor.h"
 #include "gui/Panes.h"
+#include "gui/EnvelopeView.h"
 #include "gui/PanelView.h"
 #include "gui/KeyboardPanel.h"
 #include "gui/SeqView.h"
@@ -1189,6 +1190,25 @@ static bool typeKey (Gtk::Widget *w, guint key, bool down)
     return taken;
 }
 
+/* The drag `w' listens for. */
+static GtkGesture *dragOf (Gtk::Widget &w)
+{
+    GListModel *all = gtk_widget_observe_controllers(GTK_WIDGET(w.gobj()));
+    GtkGesture *drag = NULL;
+
+    for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+    {
+        GObject *c = G_OBJECT(g_list_model_get_item(all, i));
+
+        if (GTK_IS_GESTURE_DRAG(c))
+            drag = GTK_GESTURE(c);
+        g_object_unref(c);
+    }
+    g_object_unref(all);
+
+    return drag;
+}
+
 /* A knob and its parameter agree after a controller set it during a drag. */
 static void checkMovedMeanwhile (TestWindow *win)
 {
@@ -1201,23 +1221,8 @@ static void checkMovedMeanwhile (TestWindow *win)
 
     const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 6));
     thArg *arg = thSynth::instance()->getChanArg(6, "bark");
-    GtkGesture *drag = NULL;
+    GtkGesture *const drag = knobs.empty() ? NULL : dragOf(knobs[0]->face());
 
-    if (!knobs.empty())
-    {
-        GListModel *all =
-            gtk_widget_observe_controllers(GTK_WIDGET(knobs[0]->face().gobj()));
-
-        for (guint i = 0; i < g_list_model_get_n_items(all); i++)
-        {
-            GObject *c = G_OBJECT(g_list_model_get_item(all, i));
-
-            if (GTK_IS_GESTURE_DRAG(c))
-                drag = GTK_GESTURE(c);
-            g_object_unref(c);
-        }
-        g_object_unref(all);
-    }
     check(drag != NULL && arg != NULL && knobs[0]->value() > 2,
           "there is a knob to drag");
 
@@ -1245,6 +1250,78 @@ static void checkMovedMeanwhile (TestWindow *win)
                       : "a drag's last value is the parameter's, though a "
                         "controller set it meanwhile");
     }
+
+    patchMgr->unloadPatch(6);
+    win->selectChannel(0);
+    pump(8);
+}
+
+/* An envelope's handle turns the patch's own parameters, and a drag still held
+   as another patch is loaded leaves that one alone. */
+static void checkEnvelopes (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    const auto load = [&] (const char *dsp)
+    {
+        patchMgr->newPatch(thUtil::findDataFile(dsp, "dsp", "THINK_DSP_PATH",
+                                                DSP_PATH), 6);
+        win->selectChannel(6);
+        pump(8);
+    };
+    const auto shapes = [win] { return under<EnvelopeView>(pageFor(win, 6)); };
+    const auto times = []
+    {
+        std::vector<float> all;
+
+        for (const char *name : { "a", "d", "s", "r" })
+            if (thArg *arg = thSynth::instance()->getChanArg(6, name))
+                all.push_back((*arg)[0]);
+
+        return all;
+    };
+
+    load("strings.dsp");
+
+    const std::vector<float> clean = times();
+
+    load("juno.dsp");
+    check(shapes().size() == 2 && times().size() == 4,
+          "an instrument with two envelopes has two shapes");
+    if (shapes().size() != 2 || times().size() != 4)
+        return;
+
+    EnvelopeView *const shape = shapes()[1];
+    GtkGesture *const drag = dragOf(*shape);
+    std::map<std::string, double> at;
+    const std::vector<TurnKnob *> bars =
+        under<TurnKnob>(shape->get_parent());
+
+    for (size_t i = 0; i < 4 && i < bars.size(); i++)
+        at[std::string(1, "adsr"[i])] = bars[i]->position();
+
+    const auto d = EnvelopeView::outline(at, shape->get_width(),
+                                         shape->get_height()).handles["d"];
+    const std::vector<float> was = times();
+
+    g_object_ref(drag);
+    g_signal_emit_by_name(drag, "drag-begin", d.x, d.y);
+    g_signal_emit_by_name(drag, "drag-update", 20.0, 15.0);
+
+    const std::vector<float> now = times();
+
+    check(now[0] == was[0] && now[1] > was[1] && now[2] < was[2] &&
+              now[3] == was[3],
+          "...and the decay handle turns its decay and sustain");
+
+    /* And a controller has the last word till the hand lets go. */
+    thSynth::instance()->getChanArg(6, "d")->setValue(was[1]);
+    load("strings.dsp");
+
+    const std::vector<float> other = times();
+
+    g_object_unref(drag);
+    check(clean.size() == 4 && other == clean,
+          "...and going, it writes nothing into the patch loaded over it");
 
     patchMgr->unloadPatch(6);
     win->selectChannel(0);
@@ -2117,6 +2194,7 @@ run (const std::string &pluginPath, const std::string &dsp)
 
     checkTypedKeys(win);
     checkMovedMeanwhile(win);
+    checkEnvelopes(win);
 
     /* ---- the piece ---- */
 

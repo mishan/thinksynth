@@ -187,6 +187,7 @@ static std::string drawing (void)
         m.ticks.push_back(num());
 
     for (const Op &o : shape == "fader" ? faderOps(m, locked)
+             : shape == "bar" ? barOps(m)
              : knobOps(shape == "l" ? Size::L : shape == "s" ? Size::S
                                               : Size::M, m, locked))
     {

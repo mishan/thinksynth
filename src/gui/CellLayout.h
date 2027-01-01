@@ -30,17 +30,18 @@
  * cells wide, so that what is under one another lines up. FlowBox's columns
  * are all as wide as its widest child.
  *
- * A child's class says how wide it is: a cell, half of one, or a line to
- * itself. A knob must have one, or a longer number would widen it, and move it
- * from under the hand that turns it. A child with none takes the cells it
- * wants. */
+ * A child's class says how wide it is: a cell, half of one, a line to itself,
+ * or a line that asks for four. A knob must have one, or a longer number would
+ * widen it, and move it from under the hand that turns it. A child with none
+ * takes the cells it wants. */
 class CellLayout : public Gtk::LayoutManager
 {
 public:
     static constexpr const char *ONE_CELL = "onecell";
     static constexpr const char *HALF_CELL = "halfcell";
     static constexpr const char *WHOLE_LINE = "wholeline";
-    /* What such a line asks for where nothing holds it narrower. */
+    static constexpr const char *FOUR_CELL_LINE = "fourcellline";
+    /* What a whole line asks for where nothing holds it narrower. */
     static constexpr int LINE_CELLS = 5;
 
     static Glib::RefPtr<CellLayout> create (void)
@@ -94,6 +95,7 @@ protected:
         }
 
         const int one = cell(box);
+        int beside = 0;
 
         for (Gtk::Widget *c = box.get_first_child(); c != NULL;
              c = c->get_next_sibling())
@@ -106,12 +108,12 @@ protected:
                 if (whole(*c))
                     wants = std::max(wants, nat);
                 else
-                    wants += nat;
+                    beside += nat;
             }
 
         /* A line of half cells ends with a whole one. */
-        wants = (wants + one - 1) / one * one;
-        wants = std::max(wants, least);
+        beside = (beside + one - 1) / one * one;
+        wants = std::max({ wants, beside, least });
     }
 
     void allocate_vfunc (const Gtk::Widget &w, int width, int, int) override
@@ -129,7 +131,8 @@ protected:
 private:
     static bool whole (const Gtk::Widget &w)
     {
-        return w.has_css_class(WHOLE_LINE);
+        return w.has_css_class(WHOLE_LINE) ||
+               w.has_css_class(FOUR_CELL_LINE);
     }
 
     /* The width a child has, in whole or half cells. */
@@ -141,6 +144,11 @@ private:
             return min = one;
         if (c.has_css_class(HALF_CELL))
             return min = one / 2;
+        if (c.has_css_class(FOUR_CELL_LINE))
+        {
+            min = one;
+            return 4 * one;
+        }
 
         c.measure(Gtk::Orientation::HORIZONTAL, -1, min, nat, unused, unused);
         if (whole(c))

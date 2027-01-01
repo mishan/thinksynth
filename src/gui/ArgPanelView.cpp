@@ -43,10 +43,10 @@ ArgPanelView::~ArgPanelView (void)
  * widgets the second set replaced. */
 void ArgPanelView::dropArgConns (void)
 {
-    for (size_t i = 0; i < argConns_.size(); i++)
-        argConns_[i].disconnect();
+    for (auto &h : heard_)
+        h.second.changed.disconnect();
 
-    argConns_.clear();
+    heard_.clear();
 }
 
 bool ArgPanelView::rebuild (void)
@@ -70,9 +70,9 @@ bool ArgPanelView::rebuild (void)
         if (arg == NULL)
             continue;
 
-        argConns_.push_back(arg->signal_arg_changed().connect(
+        heard_[built.rows[i].id] = { arg, arg->signal_arg_changed().connect(
             sigc::bind(sigc::mem_fun(*this, &ArgPanelView::onArgChanged),
-                       built.rows[i].id)));
+                       built.rows[i].id)) };
     }
 
     return any;
@@ -89,6 +89,14 @@ bool ArgPanelView::rebuild (void)
  * somewhere to put `why'. */
 void ArgPanelView::onEdited (const string &row, const string &valueText)
 {
+    /* A drag ends as its panel goes, when the channel may have another patch
+       already, with an arg of the same name. */
+    const auto was = heard_.find(row);
+
+    if (was != heard_.end() && (!was->second.changed.connected() ||
+                                was->second.arg != model_.argFor(row)))
+        return;
+
     thPanelEdit edit;
 
     const thPanelResult result = model_.propose(row, valueText, edit);

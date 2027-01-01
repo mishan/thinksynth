@@ -31,6 +31,7 @@
 
 #include "Access.h"
 #include "CellLayout.h"
+#include "EnvelopeView.h"
 #include "PanelView.h"
 
 /* Columns to wrap at, at most. Not a width: how many actually appear is
@@ -372,14 +373,47 @@ Gtk::Expander *PanelView::makeGroup (const string &name, Gtk::Widget &rows)
 }
 
 /* The sliders as knobs, after what else the group has, which keeps the
-   control it has in a list and gets a line to itself. */
+   control it has in a list and gets a line to itself. An envelope's stages are
+   bars under its shape. */
 Gtk::Widget *PanelView::makeKnobs (const std::vector<size_t> &rows)
 {
     Gtk::Box *box = manage(new CellBox);
     bool drawbars = rows.size() > 3 && !panel_.rows[rows[0]].group.empty();
 
+    bool stages = !rows.empty();
+
     for (size_t at : rows)
-        drawbars = drawbars && isDrawbar(panel_.rows[at]);
+    {
+        const thPanelRow &row = panel_.rows[at];
+
+        drawbars = drawbars && isDrawbar(row);
+        stages = stages && !row.stage.empty() &&
+                 row.kind == thPanelRow::SLIDER;
+    }
+
+    if (stages)
+    {
+        std::map<string, TurnKnob *> bars;
+        std::vector<Gtk::Widget *> in;
+
+        for (size_t at : rows)
+        {
+            Gtk::Widget *bar = makeKnob(at, TurnKnob::Shape::BAR);
+
+            bars[panel_.rows[at].stage] = bound_[at].knob;
+            in.push_back(bar);
+        }
+        in.insert(in.begin(), manage(new EnvelopeView(bars)));
+        in[0]->add_css_class(CellLayout::FOUR_CELL_LINE);
+        for (Gtk::Widget *w : in)
+        {
+            w->set_margin_end(4);
+            w->set_margin_bottom(4);
+            box->append(*w);
+        }
+
+        return box;
+    }
 
     for (size_t at : rows)
         if (panel_.rows[at].kind != thPanelRow::SLIDER)

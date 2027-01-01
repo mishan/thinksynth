@@ -133,7 +133,7 @@ static bool spoken (Gtk::Widget &w, const char *what)
     return ok;
 }
 
-static void hands (Gtk::Window &window)
+static void hands (Gtk::Window &window, TurnKnob::Shape shape)
 {
     struct Case
     {
@@ -375,6 +375,58 @@ static void hands (Gtk::Window &window)
               k.motion(147, 20, false);
               k.release(0);
           }, 35, "ic" },
+        { "a hand on a picture of it turns it, in one act",
+          [] (Hand &k)
+          {
+              if (k.take())
+                  k.turnTo(0.5);
+              k.key(GDK_KEY_Up);
+              k.reader(90);
+              k.turnTo(0.7);
+              k.letGo();
+              k.turnTo(0.1);
+              if (k.position() != 0.7)
+                  k.heard += "where";
+          }, 70, "iic" },
+        { "and a second one on the knob takes nothing from it",
+          [] (Hand &k)
+          {
+              k.take();
+              k.turnTo(0.5);
+              k.motion(200, 20, false);
+              k.release(0);
+              k.cancel();
+              k.turnTo(0.7);
+              k.letGo();
+          }, 70, "iic" },
+        { "and can put back what it found",
+          [] (Hand &k) { k.take(); k.turnTo(0.5); k.letGo(false); },
+          25, "ii" },
+        { "the last word is that hand's, and not a program's",
+          [] (Hand &k)
+          {
+              k.take();
+              k.turnTo(0.5);
+              k.setValue(90);
+              k.letGo();
+          }, 50, "iic" },
+        { "and it keeps what was being typed",
+          [] (Hand &k)
+          {
+              k.openBox();
+              k.box().set_text("61");
+              k.take();
+              k.letGo();
+          }, 61, "ic" },
+        { "locked, it has nothing to turn",
+          [] (Hand &k)
+          {
+              k.setLocked(true);
+              if (k.take())
+                  k.heard += "taken";
+              k.turnTo(0.5);
+              k.letGo();
+          }, 25, "" },
         { "taking it away ends a drag, and says so",
           [] (Hand &k)
           {
@@ -386,13 +438,15 @@ static void hands (Gtk::Window &window)
 
     for (const Case &c : cases)
     {
-        Hand k(percent());
+        Hand k(percent(), shape);
 
         window.set_child(k);
         c.does(k);
         if (k.value() != c.value || k.heard != c.heard)
             printf("      %g, heard \"%s\"\n", k.value(), k.heard.c_str());
-        check(k.value() == c.value && k.heard == c.heard, c.what);
+        check(k.value() == c.value && k.heard == c.heard,
+              (shape == TurnKnob::Shape::BAR ? "bar: " : "") +
+                  std::string(c.what));
         window.unset_child();
     }
 }
@@ -410,7 +464,8 @@ int main (void)
 
     window.present();
     until([&] { return window.is_active(); });
-    hands(window);
+    hands(window, TurnKnob::Shape::KNOB);
+    hands(window, TurnKnob::Shape::BAR);
 
     {
         Hand k(percent());
@@ -485,6 +540,108 @@ int main (void)
         k.motion(10, cap - 6 - 43, false);
         k.release(0);
         check(k.value() == 50, "and on its cap drags it by its track");
+        window.unset_child();
+    }
+
+    {
+        Hand k(percent());
+        Gtk::ScrolledWindow scroll;
+        Gtk::Box tall;
+        GListModel *const all =
+            gtk_widget_observe_controllers(k.face().gobj());
+        GtkGesture *drag = NULL;
+
+        for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+        {
+            GObject *const c = G_OBJECT(g_list_model_get_item(all, i));
+
+            if (GTK_IS_GESTURE_DRAG(c))
+                drag = GTK_GESTURE(c);
+            g_object_unref(c);
+        }
+        g_object_unref(all);
+
+        tall.set_size_request(-1, 3000);
+        tall.append(k);
+        scroll.set_child(tall);
+        window.set_child(scroll);
+        until([&] { return k.face().get_width() > 0 &&
+                           scroll.get_vadjustment()->get_upper() >= 3000; });
+
+        const double was = TurnKnob::placeOf(k.face()).y;
+
+        g_signal_emit_by_name(drag, "drag-begin", 20.0, 20.0);
+        scroll.get_vadjustment()->set_value(40);
+
+        const bool moved = until([&]
+        {
+            return TurnKnob::placeOf(k.face()).y == was - 40;
+        });
+
+        g_signal_emit_by_name(drag, "drag-update", 0.0, 40.0);
+        check(moved && k.value() == 25,
+              "a panel that scrolls under a still hand turns nothing");
+        g_signal_emit_by_name(drag, "drag-update", 27.0, 40.0);
+        check(k.value() > 25, "and the hand then does");
+        g_signal_emit_by_name(drag, "drag-end", 27.0, 40.0);
+        window.unset_child();
+    }
+
+    {
+        Hand k(percent(), TurnKnob::Shape::BAR);
+
+        k.set_halign(Gtk::Align::START);
+        k.set_size_request(90, -1);
+        window.set_child(k);
+        until([&] { return k.face().get_width() > 0; });
+
+        Gtk::Button *number = NULL;
+        const std::function<void(Gtk::Widget &)> find = [&] (Gtk::Widget &w)
+        {
+            if (Gtk::Button *b = dynamic_cast<Gtk::Button *>(&w))
+                number = b;
+            for (Gtk::Widget *c = w.get_first_child(); c != NULL;
+                 c = c->get_next_sibling())
+                find(*c);
+        };
+        graphene_rect_t r = GRAPHENE_RECT_INIT(0, 0, 0, 0);
+
+        find(k);
+        if (number != NULL &&
+            !gtk_widget_compute_bounds(GTK_WIDGET(number->gobj()),
+                                       GTK_WIDGET(k.face().gobj()), &r))
+            number = NULL;
+
+        const double x = r.origin.x + r.size.width / 2;
+        const double y = r.origin.y + r.size.height / 2;
+
+        check(number != NULL && r.size.width > 0 &&
+                  k.face().get_width() == 90 && k.face().get_height() >= 44 &&
+                  k.face().get_height() < 50,
+              "a bar is as wide as it is let be, and high enough to touch");
+        k.press(x, y, false);
+        k.motion(x + 27, y, false);
+        k.release(0);
+        check(k.value() == 35 && !k.typing(), "its number drags it");
+        k.press(x, y, false);
+        k.motion(x + 27, y, false);
+        k.motion(x, y, false);
+        k.release(0);
+        check(!k.typing(), "and let go where it began is no click");
+        k.setValue(35);
+        k.press(x, y, false);
+        k.release(5000);
+        check(k.typing() && k.value() == 35 &&
+                  until([&] { return k.box().get_width() > 70; }),
+              "and clicked is a box to type in, as wide as the bar");
+        k.closeBox(false);
+        for (double at : { 9000.0, 9100.0 })
+        {
+            k.press(85, 5, false);
+            k.release(at);
+        }
+        check(!k.typing() && k.value() == 25,
+              "two clicks beside it go back to the start");
         window.unset_child();
     }
 

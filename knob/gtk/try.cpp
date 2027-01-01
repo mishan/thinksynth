@@ -18,8 +18,8 @@
 
 /*
  * A window to try the knob in: every size and travel, one that crosses zero,
- * a stepped one, a locked one, one the program moves, and faders, in a panel
- * that scrolls, with what each says listed beside them.
+ * a stepped one, a locked one, one the program moves, faders and bars, in a
+ * panel that scrolls, with what each says listed beside them.
  */
 
 #include "TurnKnob.h"
@@ -157,6 +157,15 @@ Try::Try (void)
     for (const char *name : { "16'", "8'", "4'", "2'" })
         add(*flow, name, control(0, 8, 4, 0, "", "", Travel::EVEN, 1),
             Size::M, TurnKnob::Shape::FADER);
+
+    flow = row("Bars");
+    add(*flow, "Attack", control(0, 5000, 100, 1, "ms", "milliseconds",
+                                 Travel::CUBED),
+        Size::M, TurnKnob::Shape::BAR);
+    add(*flow, "Balance", control(-100, 100, 0, 0), Size::M,
+        TurnKnob::Shape::BAR);
+    add(*flow, "Locked", control(0, 100, 40, 0), Size::M,
+        TurnKnob::Shape::BAR)->setLocked(true);
 
     flow = row("More, to scroll past");
     for (int i = 1; i <= 24; i++)
