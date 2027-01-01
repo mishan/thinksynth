@@ -59,6 +59,7 @@
 #include "gui/Composer.h"
 #include "gui/Keyboard.h"
 #include "gui/MainSynthWindow.h"
+#include "gui/MidiMap.h"
 #include "gui/NodeCanvasWidget.h"
 #include "gui/NodeEditor.h"
 #include "gui/Panes.h"
@@ -120,6 +121,7 @@ public:
     TestWindow (void) : MainSynthWindow(NULL) { }
 
     using MainSynthWindow::panes_;
+    using MainSynthWindow::midiMap_;
     using MainSynthWindow::chanList_;
     using MainSynthWindow::editors_;
     using MainSynthWindow::chan_;
@@ -1584,6 +1586,61 @@ soundsAt (int chan, int key)
     return mc->tuning() != NULL ? mc->tuning()->pitch(key) : key;
 }
 
+/* MIDI routing's list of parameters is the patch's on its channel, and the one
+   picked stays picked while the patch has it. */
+static void
+checkRoutedArgs (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    std::vector<Gtk::ComboBoxText *> combos;
+    Gtk::ComboBoxText *args = NULL, *chans = NULL;
+    const auto load = [patchMgr] (const char *dsp)
+    {
+        patchMgr->newPatch(thUtil::findDataFile(dsp, "dsp", "THINK_DSP_PATH",
+                                                DSP_PATH), 0);
+        pump(4);
+    };
+
+    for (int c = 0; c < thSynth::instance()->channelCount(); c++)
+        patchMgr->unloadPatch(c);
+    load("rhodes.dsp");
+
+    collectUnder<Gtk::ComboBoxText>(win->midiMap_, combos);
+    for (Gtk::ComboBoxText *c : combos)
+        (c->get_active_id() == "0" ? chans : args) = c;
+    check(combos.size() == 2 && chans != NULL && args != NULL &&
+              args->set_active_id("bark") && args->get_sensitive(),
+          "a loaded patch's parameters can be routed to");
+    if (args == NULL)
+        return;
+
+    /* The channel, the controller, the minimum and the maximum. */
+    std::vector<Gtk::SpinButton *> boxes;
+
+    collectUnder<Gtk::SpinButton>(win->midiMap_, boxes);
+    check(boxes.size() >= 4, "...over a range");
+    if (boxes.size() < 4)
+        return;
+    boxes[2]->set_value(1);
+    boxes[3]->set_value(2);
+
+    load("rhodes.dsp");
+    check(args->get_active_id() == "bark" && boxes[2]->get_value() == 1 &&
+              boxes[3]->get_value() == 2,
+          "...and the one picked is still picked once it is loaded again, "
+          "with its range");
+
+    load("tonewheel.dsp");
+    check(!args->get_active_id().empty() && !args->set_active_id("bark") &&
+              args->set_active_id("percharm"),
+          "...and another patch's are its own");
+
+    patchMgr->unloadPatch(0);
+    pump(4);
+    check(args->get_active_id().empty() && !args->get_sensitive(),
+          "...and with no patch there are none");
+}
+
 /* The tuning menu on a patch's strip: a scale and a keyboard map read
    from files, taken off again, and one that will not build refused. On
    channel 3 (index 2), its knob values kept through every change. */
@@ -2026,6 +2083,7 @@ run (const std::string &pluginPath, const std::string &dsp)
     }
 
     checkPatchPage(win, dsp);
+    checkRoutedArgs(win);
     checkTuning(win, dsp);
 
     checkAccessible(win, "patch mode");

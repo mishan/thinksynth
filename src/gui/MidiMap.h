@@ -153,7 +153,8 @@ private:
     float selectedMin_;
     float selectedMax_;
     int selectedExp_;
-    thArg *selectedArg_;
+    /* By name, as a patch's args go with it. Empty for none. */
+    string selectedArg_;
 };
 
 #endif /* MIDI_MAP_H */

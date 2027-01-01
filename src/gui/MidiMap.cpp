@@ -58,12 +58,9 @@ MidiMap::MidiMap (thSynth *argsynth)
     rebuilding_ = false;
     settingDetails_ = false;
 
-    /* All of these are read before anything necessarily sets them -- with no
-       patch loaded, fillDestArgCombo() finds no args and leaves selectedArg_
-       alone, and onAddButton() would then act on whatever was in the memory.
-       -1 for the channel so it cannot accidentally name channel 0. */
+    /* All of these are read before anything necessarily sets them, and -1
+       for the channel cannot accidentally name channel 0. */
     selectedDestChan_ = -1;
-    selectedArg_ = NULL;
     selectedMin_ = 0;
     selectedMax_ = 0;
     selectedExp_ = 0;
@@ -386,7 +383,8 @@ void MidiMap::fillDestArgCombo (int chan)
     /* Cleared before the rebuild, not after. Leaving it set meant a channel
        with no visible args kept the arg from the channel before it, and every
        control below went on editing something the combo no longer showed. */
-    selectedArg_ = NULL;
+    selectedArg_.clear();
+    thArg *arg = NULL;
 
     rebuilding_ = true;
     destArgCombo_->remove_all();
@@ -408,7 +406,7 @@ void MidiMap::fillDestArgCombo (int chan)
             if (first)
             {
                 first = false;
-                selectedArg_ = i->second;
+                arg = i->second;
             }
         }
     }
@@ -419,25 +417,25 @@ void MidiMap::fillDestArgCombo (int chan)
        take the arg's range too. Setting only selectedMin_ and selectedMax_
        left them at the 0..0 they were built with: the window opened with
        Minimum and Maximum both 0 and neither able to move. */
-    if (selectedArg_)
+    if (arg)
     {
-        onDestArgComboChanged(selectedArg_);
+        onDestArgComboChanged(arg);
         setDestArgCombo(chan);
     }
 
     /* The details and the Add button only mean anything with an arg selected.
        They used to be disabled when the list came up empty and stopped being
-       so during the port, which left them live over a NULL selectedArg_. */
-    set_sensitive(selectedArg_ != NULL);
+       so during the port, which left them live with no arg selected. */
+    set_sensitive(arg != NULL);
 }
 
 void MidiMap::setDestArgCombo (int chan)
 {
-    if (selectedArg_ == NULL)
+    if (selectedArg_.empty())
         return;
 
     rebuilding_ = true;
-    destArgCombo_->set_active_id(selectedArg_->name());
+    destArgCombo_->set_active_id(selectedArg_);
     rebuilding_ = false;
 }
 
@@ -515,7 +513,7 @@ void MidiMap::onDestChanComboChanged (int chan)
 
 void MidiMap::onDestArgComboChanged (thArg *arg)
 {
-    selectedArg_ = arg;
+    selectedArg_ = arg->name();
     setDetails(arg->min(), arg->max(), arg->min(), arg->max());
 }
 
@@ -604,19 +602,20 @@ void MidiMap::onConnectionMoved (void)
                refuses an out-of-range pair rather than indexing past its
                array; and the patch on the channel may since have lost the
                arg it names. Every field below reads through these. */
-            selectedArg_ = selectedConnection
+            thArg *arg = selectedConnection
                 ? synth_->getChanArg(selectedConnection->destChan(),
                                      selectedConnection->argName())
                 : NULL;
-            set_sensitive(selectedArg_ != NULL);
-            if (selectedArg_ == NULL)
+            selectedArg_ = arg ? arg->name() : "";
+            set_sensitive(arg != NULL);
+            if (arg == NULL)
                 return;
 
             selectedDestChan_ = selectedConnection->destChan();
             selectedExp_ = selectedConnection->scale();
             setDestChanCombo();
             setDestArgCombo(selectedDestChan_);
-            setDetails(selectedArg_->min(), selectedArg_->max(),
+            setDetails(arg->min(), arg->max(),
                        selectedConnection->min(), selectedConnection->max());
             expCheckBtn_->set_active(selectedExp_);
         }
@@ -627,7 +626,7 @@ void MidiMap::onAddButton (void)
 {
     thMidiControllerConnection *connection;
 
-    if (selectedArg_ == NULL)
+    if (selectedArg_.empty())
         return;
 
     connection = synth_->getMidiControllerConnection(
@@ -644,7 +643,7 @@ void MidiMap::onAddButton (void)
                                             selectedExp_, selectedChan_, 
                                             selectedController_, 
                                             selectedDestChan_, 
-                                            selectedArg_->name()));
+                                            selectedArg_));
     populateConnections();
 }
 
@@ -667,7 +666,22 @@ void MidiMap::onDelButton (void)
 
 void MidiMap::onPatchChanged (void)
 {
+    const string was = selectedArg_;
+    const float min = selectedMin_, max = selectedMax_;
+
     populateConnections();
     setDestChanCombo();
-    setDestArgCombo(selectedDestChan_);
+    fillDestArgCombo(selectedDestChan_);
+
+    /* What was picked stays, with its range, while the patch has it. */
+    rebuilding_ = true;
+    if (destArgCombo_->set_active_id(was))
+    {
+        thArg *arg = synth_->getChanArg(selectedDestChan_, was);
+
+        selectedArg_ = was;
+        if (arg)
+            setDetails(arg->min(), arg->max(), min, max);
+    }
+    rebuilding_ = false;
 }
