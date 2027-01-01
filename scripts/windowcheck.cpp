@@ -1163,7 +1163,7 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
 
 /* A key as the window hears it once the focus has left it alone, or its
    release, heard ahead of the focus. */
-static bool typeKey (Gtk::Window *w, guint key, bool down)
+static bool typeKey (Gtk::Widget *w, guint key, bool down)
 {
     GListModel *all = gtk_widget_observe_controllers(GTK_WIDGET(w->gobj()));
     bool taken = false;
@@ -1185,6 +1185,68 @@ static bool typeKey (Gtk::Window *w, guint key, bool down)
     g_object_unref(all);
 
     return taken;
+}
+
+/* A knob and its parameter agree after a controller set it during a drag. */
+static void checkMovedMeanwhile (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+
+    patchMgr->newPatch(thUtil::findDataFile("rhodes.dsp", "dsp",
+                                            "THINK_DSP_PATH", DSP_PATH), 6);
+    win->selectChannel(6);
+    pump(8);
+
+    const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 6));
+    thArg *arg = thSynth::instance()->getChanArg(6, "bark");
+    GtkGesture *drag = NULL;
+
+    if (!knobs.empty())
+    {
+        GListModel *all =
+            gtk_widget_observe_controllers(GTK_WIDGET(knobs[0]->face().gobj()));
+
+        for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+        {
+            GObject *c = G_OBJECT(g_list_model_get_item(all, i));
+
+            if (GTK_IS_GESTURE_DRAG(c))
+                drag = GTK_GESTURE(c);
+            g_object_unref(c);
+        }
+        g_object_unref(all);
+    }
+    check(drag != NULL && arg != NULL && knobs[0]->value() > 2,
+          "there is a knob to drag");
+
+    for (const bool escaped : { false, true })
+    {
+        if (drag == NULL || arg == NULL)
+            break;
+        arg->setValue(2);
+        g_signal_emit_by_name(drag, "drag-begin", 20.0, 20.0);
+        g_signal_emit_by_name(drag, "drag-update", 20.0, 0.0);
+
+        const double left = knobs[0]->value();
+        const bool moved = left != 2 && std::fabs((*arg)[0] - left) < 1e-4;
+
+        arg->setValue(0.5);
+        if (escaped)
+            typeKey(&knobs[0]->face(), GDK_KEY_Escape, true);
+        g_signal_emit_by_name(drag, "drag-end", 20.0, 0.0);
+
+        const double want = escaped ? 0.5 : left;
+
+        check(moved && std::fabs((*arg)[0] - want) < 1e-4 &&
+                  std::fabs(knobs[0]->value() - want) < 1e-4,
+              escaped ? "...and Escape leaves both at the controller's value"
+                      : "a drag's last value is the parameter's, though a "
+                        "controller set it meanwhile");
+    }
+
+    patchMgr->unloadPatch(6);
+    win->selectChannel(0);
+    pump(8);
 }
 
 /* The computer keyboard plays whatever was clicked last. */
@@ -1996,6 +2058,7 @@ run (const std::string &pluginPath, const std::string &dsp)
     }
 
     checkTypedKeys(win);
+    checkMovedMeanwhile(win);
 
     /* ---- the piece ---- */
 
