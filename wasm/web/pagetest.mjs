@@ -1573,6 +1573,51 @@ await suite(async () =>
               'a handle taken while a number is typed keeps the number: ' +
               JSON.stringify(typed));
 
+        /* Two handles in one place: the later, which alone can be pulled
+           away. */
+        const taken = await page.evaluate(async () =>
+        {
+            const { makeEnvelope } = await import('./envelope.js');
+            const bars = Object.fromEntries(
+                Object.entries({ a: 0.5, d: 0.5, s: 0, f: 0.5, r: 0 })
+                    .map(([k, value]) =>
+                    {
+                        const bar = document.createElement('turn-knob');
+
+                        Object.assign(bar, { min: 0, max: 1, value });
+                        bar.setAttribute('shape', 'bar');
+                        return [k, bar];
+                    }));
+            const { pic } = makeEnvelope(bars);
+            const box = document.createElement('div');
+
+            box.className = 'asknobs';
+            box.style.cssText = 'position: fixed; inset: 0 auto auto 0; ' +
+                                'width: 320px; z-index: 9';
+            box.append(pic, ...Object.values(bars));
+            document.body.append(box);
+            await new Promise((r) => setTimeout(r, 200));
+
+            const at = [...pic.querySelectorAll('circle')].at(-1)
+                .getBoundingClientRect();
+            const send = (type, x) => pic.dispatchEvent(new PointerEvent(type, {
+                pointerId: 1, buttons: 1, bubbles: true, cancelable: true,
+                clientX: at.x + at.width / 2 + x,
+                clientY: at.y + at.height / 2 }));
+
+            pic.setPointerCapture = () => {};
+            send('pointerdown', 0);
+            send('pointermove', 20);
+            send('pointerup', 20);
+            box.remove();
+
+            return { f: bars.f.value, r: bars.r.value };
+        });
+
+        check(taken.r > 0 && taken.f === 0.5,
+              'of a fade and a release in one place, the release is the one ' +
+              `taken: ${JSON.stringify(taken)}`);
+
         const cdp = await page.context().newCDPSession(page);
         const at = await envelope.locator('circle').nth(1).boundingBox();
         const top = () => page.$eval('#params',

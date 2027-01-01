@@ -93,10 +93,13 @@ node knob/knobtest.mjs    # chromium, firefox, webkit if installed; needs playwr
 ## For GTK4
 
 `gtk/` is the same knob in C++ for gtkmm 4: `Rules` and `Draw` are `rules.js`
-and `draw.js`, and `TurnKnob` is the widget, a knob or a fader. `knobtry` is a
+and `draw.js`, and `TurnKnob` is the widget, a knob, a fader or a bar. `knobtry` is a
 window to try it in. `default` is `home` there, as C++ has the word.
 
-It has no bar, no value above a finger, and no minus and plus beside the box.
+`position` is as on the web. `turnTo` is a person's turn here, and heard as one:
+`take` comes before it and `letGo` after.
+
+It has no value above a finger, and no minus and plus beside the box.
 A double click is as fast as the desktop's settings say. A value set during an
 act that changes nothing is taken when it ends.
 

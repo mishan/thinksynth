@@ -20,7 +20,7 @@
 #define TURN_KNOB_DRAW_H
 
 /*
- * The drawings, of a knob and a fader: draw.js in C++, a list of circles,
+ * The drawings, of a knob, a fader and a bar: draw.js in C++, a list of circles,
  * arcs and lines naming their colors. Angles are radians, clockwise from
  * three o'clock.
  */
@@ -38,6 +38,7 @@ double pixels (Size size);
 struct Box { double w, h, end; };
 /* `end' is how far the middle of the cap stops from the top and the bottom. */
 constexpr Box FADER = { 30, 104, 9 };
+constexpr Box BAR = { 100, 4, 0 };
 
 struct Op
 {
@@ -54,6 +55,8 @@ typedef std::vector<Op> Ops;
 
 Ops knobOps (Size size, const Marks &m, bool locked);
 Ops faderOps (const Marks &m, bool locked);
+/* To be stretched to whatever it lies under. */
+Ops barOps (const Marks &m);
 
 }
 

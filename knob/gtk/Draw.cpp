@@ -75,6 +75,23 @@ Ops faderOps (const Marks &m, bool locked)
     return ops;
 }
 
+/* A strip that fills from the left. */
+Ops barOps (const Marks &m)
+{
+    const double at = std::min(BAR.w * m.pd, BAR.w - 1.5);
+    const auto strip = [] (double x1, double x2, Color stroke)
+    {
+        return line(x1, BAR.h / 2, x2, BAR.h / 2, stroke, BAR.h);
+    };
+    Ops ops;
+
+    if (std::fabs(m.p - m.p0) > 0.002)
+        ops.push_back(strip(BAR.w * m.p0, BAR.w * m.p, Color::VAL));
+    ops.push_back(strip(at, at + 1.5, Color::INK));
+
+    return ops;
+}
+
 Ops knobOps (Size size, const Marks &m, bool locked)
 {
     const bool small = size == Size::S;

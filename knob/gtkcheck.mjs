@@ -26,7 +26,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import * as rules from './rules.js';
-import { faderOps, knobOps } from './draw.js';
+import { barOps, faderOps, knobOps } from './draw.js';
 
 const cases = JSON.parse(fs.readFileSync(new URL('cases.json', import.meta.url)));
 const seed = Number(process.argv[3] ?? Date.now() % 1e9);
@@ -147,7 +147,8 @@ function askActs (d, start, steps)
 function askDrawing (shape, spec)
 {
     const { p, p0 = 0, pd, ticks = [], locked = false } = spec;
-    const ops = shape === 'fader' ? faderOps(spec) : knobOps(shape, spec);
+    const ops = shape === 'fader' ? faderOps(spec) : shape === 'bar' ? barOps(spec)
+        : knobOps(shape, spec);
 
     ask('draw', [shape, locked, p, p0, pd, ...ticks], ops.flatMap((o) =>
         [o.op, o.fill ?? 'none', o.stroke ?? 'none', Number(o.round ?? false),
@@ -185,8 +186,7 @@ for (const [last, now] of cases.taps)
 for (const { control: name, start, steps } of cases.acts)
     askActs(control(name), start, steps);
 for (const { shape, size, spec } of cases.drawings)
-    if (shape !== 'bar')
-        askDrawing(shape ?? size, spec);
+    askDrawing(shape ?? size, spec);
 
 /* ---- random ones ---- */
 
@@ -267,7 +267,7 @@ for (let i = 0; i < RANDOM; i++)
 
     const p0 = pick([0, 0.5]);
 
-    askDrawing(pick(['l', 'm', 's', 'fader']),
+    askDrawing(pick(['l', 'm', 's', 'fader', 'bar']),
                { p: pick([random(), 0, 1, p0]), p0, pd: random(),
                  ticks: pick([[], [0, 0.5, 1]]), locked: random() < 0.3 });
 }

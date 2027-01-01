@@ -89,7 +89,11 @@ static void addStyle (void)
         " outline: 2px solid currentColor; }"
         ".turnknob button, .turnknob entry {"
         " min-width: 0; min-height: 1.9em; padding: 0 3px; }"
-        ".turnknob button { font-weight: normal; }");
+        ".turnknob button { font-weight: normal; }"
+        ".turnknob.bar knobface { border-radius: 3px; }"
+        ".turnknob.bar .words { padding: 2px 5px 6px; }"
+        ".turnknob.bar button, .turnknob.bar entry {"
+        " min-height: 1.5em; padding: 0; }");
     Gtk::StyleProvider::add_provider_for_display(
         display, css, GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
 }
@@ -131,7 +135,7 @@ static void paint (const Cairo::RefPtr<Cairo::Context> &cr, const Op &o,
     }
 }
 
-void TurnKnob::draw (const Cairo::RefPtr<Cairo::Context> &cr, int w, int h)
+Gdk::RGBA TurnKnob::color (Color c) const
 {
     /* The theme says light or dark by the color of its text. */
     const Gdk::RGBA ink = face_->get_color();
@@ -146,15 +150,46 @@ void TurnKnob::draw (const Cairo::RefPtr<Cairo::Context> &cr, int w, int h)
         ink,
         paint_.value_or(Gdk::RGBA(dark ? "#26c4e8" : "#017890")),
     };
+
+    return colors[(int)c];
+}
+
+void TurnKnob::draw (const Cairo::RefPtr<Cairo::Context> &cr, int w, int h)
+{
+    Gdk::RGBA colors[7];
     const Marks m = marks(rangeOf(control_, state_), value());
     const bool fader = shape_ == Shape::FADER;
+    const bool bar = shape_ == Shape::BAR;
     const double size = pixels(size_);
 
-    cr->translate((w - (fader ? FADER.w : size)) / 2,
-                  (h - (fader ? FADER.h : size)) / 2);
+    for (int c = 0; c < 7; c++)
+        colors[c] = color((Color)c);
+
     if (locked())
         cr->push_group();
+    if (bar)
+    {
+        const double r = 3;
+
+        cr->arc(w - r - 0.5, r + 0.5, r, -G_PI / 2, 0);
+        cr->arc(w - r - 0.5, h - r - 0.5, r, 0, G_PI / 2);
+        cr->arc(r + 0.5, h - r - 0.5, r, G_PI / 2, G_PI);
+        cr->arc(r + 0.5, r + 0.5, r, G_PI, 1.5 * G_PI);
+        cr->close_path();
+        Gdk::Cairo::set_source_rgba(cr, colors[(int)Color::CAP]);
+        cr->fill_preserve();
+        Gdk::Cairo::set_source_rgba(cr, colors[(int)Color::EDGE]);
+        cr->set_line_width(1);
+        cr->stroke_preserve();
+        cr->clip();
+        cr->translate(0, h - BAR.h);
+        cr->scale(w / BAR.w, 1);
+    }
+    else
+        cr->translate((w - (fader ? FADER.w : size)) / 2,
+                      (h - (fader ? FADER.h : size)) / 2);
     for (const Op &o : fader ? faderOps(m, locked())
+                     : bar   ? barOps(m)
                              : knobOps(size_, m, locked()))
         paint(cr, o, colors);
     if (locked())
@@ -204,11 +239,14 @@ TurnKnob::TurnKnob (const Control &control, const Glib::ustring &label,
     });
     face_ = Glib::wrap(&face->parent);
     face_->set_focusable(true);
-    face_->set_halign(Gtk::Align::CENTER);
-    face_->set_content_width(shape == Shape::FADER ? (int)FADER.w
-                             : std::max(TOUCH_PX, (int)pixels(size)));
-    face_->set_content_height(shape == Shape::FADER ? (int)FADER.h
-                              : std::max(TOUCH_PX, (int)pixels(size)));
+    if (shape != Shape::BAR)
+        face_->set_halign(Gtk::Align::CENTER);
+
+    const int across = shape == Shape::BAR
+        ? TOUCH_PX : std::max(TOUCH_PX, (int)pixels(size));
+
+    face_->set_content_width(shape == Shape::FADER ? (int)FADER.w : across);
+    face_->set_content_height(shape == Shape::FADER ? (int)FADER.h : across);
     face_->set_draw_func(sigc::mem_fun(*this, &TurnKnob::draw));
     if (shape == Shape::FADER)
         gtk_accessible_update_property(GTK_ACCESSIBLE(face_->gobj()),
@@ -232,13 +270,63 @@ TurnKnob::TurnKnob (const Control &control, const Glib::ustring &label,
     value_.add(number_);
     value_.add(box_);
 
-    append(name_);
-    append(*face_);
-    append(value_);
-
+    layOut();
     watchFace();
     watchBox();
     render();
+}
+
+void TurnKnob::layOut (void)
+{
+    if (shape_ != Shape::BAR)
+    {
+        append(name_);
+        append(*face_);
+        append(value_);
+        return;
+    }
+
+    add_css_class("bar");
+    name_.set_xalign(0);
+    name_.set_justify(Gtk::Justification::LEFT);
+    number_.set_halign(Gtk::Align::START);
+    box_.set_alignment(0);
+    words_.set_orientation(Gtk::Orientation::VERTICAL);
+    words_.set_valign(Gtk::Align::START);
+    words_.add_css_class("words");
+    words_.append(name_);
+    words_.append(value_);
+    bar_.set_child(*face_);
+    bar_.add_overlay(words_);
+    bar_.set_measure_overlay(words_);
+    append(bar_);
+}
+
+/* On a bar's number, which drags it and is opened by a click, or on the box it
+   is then typed in. */
+bool TurnKnob::onNumber (double x, double y) const
+{
+    const Gtk::Widget &it = typing_ ? (const Gtk::Widget &)box_ : number_;
+    graphene_rect_t r;
+    graphene_point_t at = GRAPHENE_POINT_INIT((float)x, (float)y);
+
+    return shape_ == Shape::BAR &&
+           gtk_widget_compute_bounds(
+               const_cast<GtkWidget *>(it.gobj()),
+               GTK_WIDGET(face_->gobj()), &r) &&
+           graphene_rect_contains_point(&r, &at);
+}
+
+TurnKnob::Place TurnKnob::placeOf (Gtk::Widget &w)
+{
+    graphene_point_t at = GRAPHENE_POINT_INIT(0, 0);
+    GtkRoot *const root = gtk_widget_get_root(w.gobj());
+
+    if (root == NULL ||
+        !gtk_widget_compute_point(w.gobj(), GTK_WIDGET(root), &at, &at))
+        return { 0, 0 };
+
+    return { at.x, at.y };
 }
 
 /* The parts outlive it for a moment, and what they say then is to nobody. */
@@ -266,6 +354,15 @@ void TurnKnob::watchFace (void)
         const bool touch = device &&
             device->get_source() == Gdk::InputSource::TOUCHSCREEN;
 
+        /* The box being typed in has its own use for a press, and one hand
+           is enough. */
+        if (drag_ || (typing_ && onNumber(x, y)))
+        {
+            g->set_state(Gtk::EventSequenceState::DENIED);
+            return;
+        }
+
+        start_ = placeOf(*face_);
         press(x, y, touch);
         /* A finger may still be scrolling, but not from a fader's cap. */
         if (!touch || (drag_ && drag_->up != 0))
@@ -274,10 +371,12 @@ void TurnKnob::watchFace (void)
     watch_.push_back(drag->signal_drag_update().connect(
         [this, g] (double dx, double dy)
     {
+        const Place now = placeOf(*face_);
         double x = 0, y = 0;
 
         g->get_start_point(x, y);
-        motion(x + dx, y + dy,
+        motion(x + dx + now.x - start_.x,
+               y + dy + now.y - start_.y,
                (g->get_current_event_state() &
                 (Gdk::ModifierType::SHIFT_MASK |
                  Gdk::ModifierType::CONTROL_MASK |
@@ -289,7 +388,10 @@ void TurnKnob::watchFace (void)
         [this, g] (double, double) { release(g->get_current_event_time()); }));
     watch_.push_back(drag->signal_cancel().connect(
         [this] (Gdk::EventSequence *) { cancel(); }));
-    face_->add_controller(drag);
+    if (shape_ == Shape::BAR)
+        bar_.add_controller(drag);
+    else
+        face_->add_controller(drag);
 
     const Glib::RefPtr<Gtk::EventControllerScroll> scroll =
         Gtk::EventControllerScroll::create();
@@ -428,6 +530,41 @@ void TurnKnob::setValue (double v)
     render();
 }
 
+double TurnKnob::position (void) const
+{
+    return posOf(rangeOf(control_, state_), value());
+}
+
+bool TurnKnob::take (void)
+{
+    closeBox(true);
+    if (locked() || drag_)
+        return false;
+
+    tell(begin(state_, control_, Act::DRAG));
+    /* As for a press. */
+    if (!state_.act)
+        return false;
+    drag_.emplace();
+    elsewhere_ = true;
+
+    return true;
+}
+
+void TurnKnob::turnTo (double p, bool fine)
+{
+    if (drag_)
+        tell(set(state_, control_,
+                 turn(rangeOf(control_, state_), p, fine)));
+}
+
+void TurnKnob::letGo (bool keep)
+{
+    if (drag_ && !keep)
+        takeBack();
+    endDrag();
+}
+
 double TurnKnob::value (void) const
 {
     return shown(control_, state_);
@@ -440,6 +577,7 @@ void TurnKnob::setLocked (bool locked)
     if (locked)
     {
         drag_.reset();
+        elsewhere_ = false;
         if (typing_)
         {
             const bool had =
@@ -549,7 +687,7 @@ void TurnKnob::press (double x, double y, bool touch)
 
 void TurnKnob::motion (double x, double y, bool fine)
 {
-    if (!drag_)
+    if (!drag_ || elsewhere_)
         return;
 
     const std::optional<double> v =
@@ -566,7 +704,7 @@ void TurnKnob::motion (double x, double y, bool fine)
 /* Twice in the same place is back to the start. */
 void TurnKnob::release (double at)
 {
-    if (!drag_)
+    if (!drag_ || elsewhere_)
         return;
 
     const Tap now = { drag_->touch, at, lastX_, lastY_, dragged_ };
@@ -578,6 +716,12 @@ void TurnKnob::release (double at)
               how->property_gtk_double_click_distance());
 
     endDrag();
+    if (!now.moved && onNumber(now.x, now.y))
+    {
+        tap_.reset();
+        openBox();
+        return;
+    }
     tap_ = again ? std::nullopt : std::optional<Tap>(now);
     if (again)
         act(Act::RESET, keyedTo(Key::RESET));
@@ -586,6 +730,8 @@ void TurnKnob::release (double at)
 /* The window took the finger, to scroll with. */
 void TurnKnob::cancel (void)
 {
+    if (elsewhere_)
+        return;
     if (drag_ && drag_->touch)
         takeBack();
     endDrag();
@@ -596,6 +742,7 @@ void TurnKnob::endDrag (void)
     if (!drag_)
         return;
     drag_.reset();
+    elsewhere_ = false;
     tell(end(state_, control_));
 }
 
@@ -776,6 +923,7 @@ void TurnKnob::render (void)
     GtkAccessible *const face = GTK_ACCESSIBLE(face_->gobj());
 
     face_->queue_draw();
+    shown_.emit();
     if (all == said_)
         return;
     said_ = all;
@@ -783,8 +931,10 @@ void TurnKnob::render (void)
     name_.set_text(label_);
     name_.set_visible(!label_.empty());
     number_.set_label(text);
-    number_.set_can_target(!locked());
-    face_->set_cursor(locked() ? "default" : "ns-resize");
+    number_.set_can_target(!locked() && shape_ != Shape::BAR);
+    (shape_ == Shape::BAR ? (Gtk::Widget &)bar_ : *face_).set_cursor(
+        locked() ? "default" : shape_ == Shape::BAR ? "ew-resize"
+                                                    : "ns-resize");
 
     gtk_accessible_update_property(face,
         GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(),
