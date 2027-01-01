@@ -172,6 +172,10 @@ In patch mode the keys always play the instrument. A key the piece takes is
 heard only as the piece answers it: a chain that waits for its next tick,
 an arpeggiator say, is silent while the transport is stopped.
 
+The computer keyboard plays while the Keys pane is showing, whatever was clicked
+last. What has the focus keeps the keys it uses, the arrows on a knob or all of
+them in a text box, and the rest are notes.
+
 ## 5. Tuning
 
 A tuning is a Scala scale plus an optional keyboard map, set on a channel.

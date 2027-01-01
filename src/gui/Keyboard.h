@@ -19,6 +19,7 @@
 #ifndef KEYBOARD_H
 #define KEYBOARD_H
 
+#include <map>
 #include <mutex>
 #include <string>
 
@@ -41,6 +42,10 @@ public:
     void SetNote      (int note, bool state);
     
     void resetKeys (void);
+
+    /* Plays from the computer keyboard while `window' has the focus, by any
+       key that what has it there leaves alone. */
+    void hearKeys (GtkWindow *window);
     
     /* parameter accessor methods */
      int  GetChannel   (void);
@@ -81,6 +86,11 @@ protected:
     void onReleased (int nPress, double x, double y);
     bool onKeyPressed (guint keyval, guint keycode, Gdk::ModifierType state);
     void onKeyReleased (guint keyval, guint keycode, Gdk::ModifierType state);
+    bool onWindowKey (guint keyval, guint keycode, Gdk::ModifierType state,
+                      GtkWindow *window);
+    static void onWindowActive (GtkWindow *window, GParamSpec *spec,
+                                gpointer keyboard);
+    void letGoKeys (void);
     void onMotion (double x, double y);
     void onFocusEnter (void);
     void onFocusLeave (void);
@@ -102,7 +112,6 @@ private:
 
     /* Held because a controller lives only as long as its RefPtr does. */
     Glib::RefPtr<Gtk::GestureClick> click_;
-    Glib::RefPtr<Gtk::EventControllerKey> keys_;
     Glib::RefPtr<Gtk::EventControllerMotion> motion_;
     Glib::RefPtr<Gtk::EventControllerFocus> focus_;
 
@@ -132,6 +141,10 @@ private:
     /* Velocity each held note was started with, so a transpose can re-trigger
        it at the same strength. Indexed like active_keys_. */
     int active_veloc_[128];
+
+    /* The computer's keys held down, by keycode, and what each said as it
+       went down: Shift may have changed since. */
+    std::map<guint, guint> down_;
 
     int mouse_notnum_;
     int veloc0_;

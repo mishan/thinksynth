@@ -168,6 +168,11 @@ void KeyboardPanel::setChannel (int chan)
     setting_ = false;
 }
 
+void KeyboardPanel::hearKeys (GtkWindow *window)
+{
+    keyboard_->hearKeys(window);
+}
+
 int KeyboardPanel::channel (void) const
 {
     return keyboard_->GetChannel();

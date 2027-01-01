@@ -392,6 +392,7 @@ void MainSynthWindow::buildPanes (void)
        them). */
     kbPanel_ = manage(new KeyboardPanel(thSynth::instance()));
 
+    kbPanel_->hearKeys(gobj());
     kbPanel_->route().set(sigc::mem_fun(*this, &MainSynthWindow::keyOn),
                           sigc::mem_fun(*this, &MainSynthWindow::keyOff));
     patchSel_ = manage(new PatchSelPanel(thSynth::instance()));
@@ -2693,6 +2694,7 @@ GtkWindow *MainSynthWindow::makePaneWindow (MlnPanes *panes, gpointer data)
     }
 
     gtk_widget_add_controller(win, keys);
+    self->kbPanel_->hearKeys(GTK_WINDOW(win));
 
     return GTK_WINDOW(win);
 }

@@ -1161,6 +1161,89 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
     std::filesystem::remove_all(dir);
 }
 
+/* A key as the window hears it once the focus has left it alone, or its
+   release, heard ahead of the focus. */
+static bool typeKey (Gtk::Window *w, guint key, bool down)
+{
+    GListModel *all = gtk_widget_observe_controllers(GTK_WIDGET(w->gobj()));
+    bool taken = false;
+
+    for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+    {
+        GtkEventController *c =
+            GTK_EVENT_CONTROLLER(g_list_model_get_item(all, i));
+        gboolean one = FALSE;
+
+        if (GTK_IS_EVENT_CONTROLLER_KEY(c) && down &&
+            gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_BUBBLE)
+            g_signal_emit_by_name(c, "key-pressed", key, key, 0, &one);
+        else if (GTK_IS_EVENT_CONTROLLER_KEY(c) && !down)
+            g_signal_emit_by_name(c, "key-released", key, key, 0);
+        taken = taken || one;
+        g_object_unref(c);
+    }
+    g_object_unref(all);
+
+    return taken;
+}
+
+/* The computer keyboard plays whatever was clicked last. */
+static void checkTypedKeys (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    Keyboard *keys = findUnder<Keyboard>(win->kbPanel_);
+    std::string heard;
+    sigc::connection on = keys->signal_note_on().connect(
+        [&heard] (int, int n, float) { heard += "+" + std::to_string(n); });
+    sigc::connection off = keys->signal_note_off().connect(
+        [&heard] (int, int n) { heard += "-" + std::to_string(n); });
+
+    patchMgr->newPatch(thUtil::findDataFile("rhodes.dsp", "dsp",
+                                            "THINK_DSP_PATH", DSP_PATH), 6);
+    win->selectChannel(6);
+    pump(8);
+
+    const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 6));
+
+    check(!knobs.empty(), "there is a knob to click");
+    if (knobs.empty())
+        return;
+
+    heard.clear();
+    knobs[0]->face().grab_focus();
+    check(knobs[0]->face().is_focus() && typeKey(win, GDK_KEY_z, true) &&
+              heard == "+60" && typeKey(win, GDK_KEY_z, true) &&
+              heard == "+60",
+          "a letter plays while a knob has the focus, once");
+
+    g_signal_emit_by_name(findUnder<Gtk::Button>(knobs[0])->gobj(),
+                          "clicked");
+    typeKey(win, GDK_KEY_z, false);
+    check(heard == "+60-60", "...and stops though a number box took it since");
+
+    check(findUnder<Gtk::Entry>(knobs[0])->get_mapped() &&
+              !typeKey(win, GDK_KEY_x, true) && heard == "+60-60",
+          "...in which a letter plays nothing");
+
+    knobs[0]->face().grab_focus();
+    heard.clear();
+    win->panes_->close("keyboard");
+    pump(8);
+    check(!typeKey(win, GDK_KEY_z, true) && heard.empty(),
+          "...nor while the keys are not showing");
+    win->panes_->present("keyboard", false);
+    pump(8);
+    check(typeKey(win, GDK_KEY_z, true) && heard == "+60",
+          "...and does once they are");
+    typeKey(win, GDK_KEY_z, false);
+
+    on.disconnect();
+    off.disconnect();
+    patchMgr->unloadPatch(6);
+    win->selectChannel(0);
+    pump(8);
+}
+
 /* The patch page's strip, and the three ways it replaces a channel's
    patch. Driven on channel 3 (index 2) while another channel is selected,
    so a control that acted on the selected channel instead fails. */
@@ -1911,6 +1994,8 @@ run (const std::string &pluginPath, const std::string &dsp)
                   "...which says the notes held, and when none are");
         }
     }
+
+    checkTypedKeys(win);
 
     /* ---- the piece ---- */
 

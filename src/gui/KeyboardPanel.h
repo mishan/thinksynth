@@ -48,6 +48,9 @@ public:
         return channelPicked_;
     }
 
+    /* As Keyboard::hearKeys. */
+    void hearKeys (GtkWindow *window);
+
     /* Where a key goes instead of the channel's instrument. */
     gthKeyRoute &route (void) { return route_; }
 
