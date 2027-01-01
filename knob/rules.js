@@ -256,7 +256,9 @@ export function parse (d, text)
     else
         return null;
 
-    return toDecimals(d, Number(m[1].replace(',', '.')) * times);
+    const v = Number(m[1].replace(',', '.')) * times;
+
+    return Number.isFinite(v) ? toDecimals(d, v) : null;
 }
 
 /* What leaving the text box means: undefined if nobody touched `was', null

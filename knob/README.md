@@ -89,3 +89,17 @@ another front end to pass too.
 node knob/check.mjs       # the cases
 node knob/knobtest.mjs    # chromium, firefox, webkit if installed; needs playwright
 ```
+
+## For GTK4
+
+`gtk/` is the same knob in C++ for gtkmm 4: `Rules` and `Draw` are `rules.js`
+and `draw.js`, and `TurnKnob` is the widget, a knob or a fader. `knobtry` is a
+window to try it in. `default` is `home` there, as C++ has the word.
+
+It has no bar, no value above a finger, and no minus and plus beside the box.
+A double click is as fast as the desktop's settings say.
+
+```
+node knob/gtkcheck.mjs build/knob/gtk/knobanswers [seed]   # against rules.js
+build/knob/gtk/knobwidgetcheck                             # needs a display
+```
