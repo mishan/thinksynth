@@ -182,9 +182,13 @@ await suite(async () =>
     await page.mouse.down();
     await page.mouse.move(...await at('still', 1), { steps: 4 });
     await page.selectOption('#keychan', { label: '2' });
-    await until(() => window.solo.part()?.chainName === 'loose');
+
+    const passed = await until(
+        () => window.solo.part()?.chainName === 'loose');
+
     await page.mouse.up();
-    check(await until(() => /rotate = 5;/.test(window.solo.genText())) &&
+    check(passed &&
+          await until(() => /rotate = 5;/.test(window.solo.genText())) &&
           !/rotate/.test(await chainText('loose')),
           'a ring let go after another is picked is still the one turned');
     await settled();
