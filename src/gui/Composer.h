@@ -482,9 +482,11 @@ protected:
     thcStage *liveStage (size_t ci, size_t si);
 
     /* Splice one param and poke the live store to match. False, and the
-       status line says why, where the file would not take it. */
+       status line says why, where the file would not take it. `again':
+       compose the chain's next bars again with it, which a value that is
+       already what plays must not. */
     bool applyParam (size_t ci, size_t si, const std::string &param,
-                     const std::string &valueText);
+                     const std::string &valueText, bool again = true);
 
     /* Default (name, valueText) pairs for a freshly added stage: every
        registered param, spelled per the writer's rules. */

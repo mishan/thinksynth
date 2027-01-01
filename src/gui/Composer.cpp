@@ -3712,7 +3712,7 @@ Composer::defaultParams (const thcPlugin *plugin)
 
 bool
 Composer::applyParam (size_t ci, size_t si, const std::string &param,
-                            const std::string &valueText)
+                            const std::string &valueText, bool again)
 {
     if (ci >= doc_.chains.size())
         return false;
@@ -3772,7 +3772,7 @@ Composer::applyParam (size_t ci, size_t si, const std::string &param,
     /* Now, too, in a chain that has already composed its next bars: as a
        value passing by while the edit may still be a drag, which says
        nothing when it is over, and as written once it has been still. */
-    if (sched_ != NULL)
+    if (sched_ != NULL && again)
     {
         sched_->recompose(ci, true);
         settling_.insert(ci);
@@ -4715,8 +4715,12 @@ Composer::captureStage (size_t ci, size_t si, bool report)
         std::string text;
 
         /* Nothing captured is not the same as an empty capture: an
-           accent pattern cleared of every mark is "", and is written. */
-        if (!s->plugin->capture(s->state, pi, text))
+           accent pattern cleared of every mark is "", and is written.
+           What the piece made of the stage by itself only where it was
+           asked for, never at the end of a gesture. */
+        const bool kept = report && s->plugin->keep(s->state, pi, text);
+
+        if (!kept && !s->plugin->capture(s->state, pi, text))
             continue;
 
         const thcPlugin::ParamInfo *info = s->plugin->paramInfo(pi);
@@ -4787,7 +4791,7 @@ Composer::captureStage (size_t ci, size_t si, bool report)
         }
 
         if (!applyParam(ci, si, info->name,
-                        quoted ? "\"" + text + "\"" : text))
+                        quoted ? "\"" + text + "\"" : text, !kept))
             return false;
 
         baseline_[key] = text;

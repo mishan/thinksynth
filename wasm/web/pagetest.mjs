@@ -3124,7 +3124,7 @@ await suite(async () =>
 
             /* Somewhere that is not the popover: this both blurs the box
                and closes it. */
-            await page.mouse.click(box.x + box.w / 2, box.y + box.h - 4);
+            await page.mouse.click(box.x + 4, box.y + box.h - 4);
 
             await page.waitForFunction(
                 () => document.getElementById('composerparams').hidden,
@@ -3147,7 +3147,7 @@ await suite(async () =>
         }
 
         /* And it goes away with the next press somewhere else. */
-        await page.mouse.click(box.x + box.w / 2, box.y + box.h - 4);
+        await page.mouse.click(box.x + 4, box.y + box.h - 4);
         check(await page.$eval('#composerparams', (e) => e.hidden),
               'and the next press closes it');
     }

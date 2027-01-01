@@ -19,7 +19,7 @@ your own may say whatever it likes, and one that says nothing lands under
 Uncategorized. See [`../docs/GEN_FORMAT.md`](../docs/GEN_FORMAT.md) § 7a.
 
 `airports.gen`, `weather.gen`, `breath.gen`, `reshape.gen`, `colony.gen`,
-`ebb.gen`, `round.gen`, `orrery.gen`, `overworld.gen`, `cavern.gen`, `boss.gen`,
+`ebb.gen`, `eddy.gen`, `round.gen`, `orrery.gen`, `overworld.gen`, `cavern.gen`, `boss.gen`,
 `attract.gen`, `village.gen`, `invention.gen`, `belfry.gen`, `warehouse.gen`,
 `anthem.gen`, `acetate.gen`, `boombox.gen`, `outrun.gen`, `nightdrive.gen`, `transmission.gen`, `pearl.gen`,
 `riviera.gen`, `cumulus.gen`, `kodachrome.gen`, `lighthouse.gen`, `lantern.gen`, `tide.gen`, `scratch.gen`, `seq.gen`, `cloud.gen`, `thaw.gen`, `winds.gen` and `free.gen` need nothing
@@ -144,6 +144,7 @@ typo in it.
 | [`growth.gen`](growth.gen) | **Genetic algorithms over phrases.** `gen::evolve` plays its current champion each cycle and runs a generation while it sounds, so the piece *is* the search. |
 | [`reshape.gen`](reshape.gen) | **The composer changes the instrument.** Two chains emit no pitches: one rebuilds the channel around a different instrument every forty seconds, the other reaches inside whatever is there and moves a constant the patch never declared. The notes never change — everything you hear moving is the instrument underneath them. |
 | [`colony.gen`](colony.gen) | **A chain is a pipeline.** Four stages, each hearing only the one before it: a Euclidean rhythm draws itself onto Conway's board, a markov learns the colony that grows and paraphrases it, and a harmonizer answers every note with a chord counted in scale degrees. The rhythm is never heard — its notes become *cells*, so everything you do hear is a consequence. Silence the line and the board plays three pitches forever. Underneath, `gen::swap` and `gen::reshape` rebuild the instrument while none of that changes. |
+| [`eddy.gen`](eddy.gen) | **Rings that drift.** Five `gen::euclid` rings round four chords, each with `drift`: now and then a hit moves a step or plays a neighboring note, and the oldest change goes back to make room, so the groove wanders and stays itself. The keys' ring is twelve steps against sixteen. The Drift knob at 0 plays it as written. Seeded. |
 | [`breath.gen`](breath.gen) | **DSP modules composing.** An `osc::simple` and an `env::adsr` in the chains, running fifty times a second on the composer's side — the same plugins a patch is built from, wired with the same `->`, modulating the music instead of the audio. One breathes a line's density over twenty seconds; the other shapes another over ten minutes. |
 
 ## Timbre as material
@@ -353,6 +354,8 @@ anthem, riviera). pearl and riviera add `progression` walked by three
 chains on one seed (both), `bassline` as an octave figure and as an
 offbeat comp (riviera), `accent` into an instrument's accent circuit
 (riviera) and `swing` on a sixteenth grid (pearl).
+eddy adds `euclid`'s `drift`, with `follow` carrying the drifted bass to
+each chord.
 sunrise adds `run` as a pickup into a chord, `steps` as a sweep row the
 length of the arrangement, and `arp` fed by a harmonizer. mirrorball and philly
 add `euclid` emitted `ahead`, a chain `start`, and `bassline` as a guitar's

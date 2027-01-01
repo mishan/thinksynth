@@ -169,6 +169,7 @@ function drawsFromSeed (s)
     {
         case 'life': case 'ca': return valueOf(s, 'scatter', 0) > 0;
         case 'arp': return valueOf(s, 'pattern', 0) === 3;
+        case 'euclid': return valueOf(s, 'drift', 0) > 0;
         case 'progression': return valueOf(s, 'seed', 0) === 0;
 
         /* As TOUCH and TAKES write them at rest, they pass every note

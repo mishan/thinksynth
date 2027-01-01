@@ -29,11 +29,13 @@
  * thread; that is the whole tier-two visualizer story.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <random>
+#include <string>
 #include <vector>
 
 #ifndef THC_NO_DRAW
@@ -42,6 +44,7 @@
 
 #include "thcomposer.h"
 #include "thcEuclid.h"
+#include "thcDrift.h"
 
 /* M_PI is not in C++ and UCRT hides it; thMath.h is the one place that
  * knows that. See its header for why there are two answers and not one. */
@@ -76,10 +79,17 @@
  * still through each fill would walk away from them a bar at a time. The
  * fill pool keeps its own place, and moves only on a fill, so a pool of
  * two bars' worth alternates between two fills rather than repeating
- * one. */
+ * one.
+ *
+ * AND THE PATTERN CAN DRIFT. With `drift' above zero each time round has
+ * that chance of one change to the pattern, of which at most `most' stand
+ * at once (thcDrift.h). `changes' is where a drift is written down: the
+ * ring starts from it, and drifts on from there or, with `drift = 0',
+ * stays. A fill cycle is played as written. */
 
 enum { P_STEPS, P_FILLS, P_ROTATE, P_NOTES, P_FILL, P_EVERY, P_VEL,
-       P_HOLD, P_PERIOD, P_AHEAD, P_COUNT };
+       P_HOLD, P_PERIOD, P_AHEAD, P_DRIFT, P_MOST, P_CHANGES, P_SCALE,
+       P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -107,6 +117,15 @@ composer_init (thcComposerInfo *info)
         { "ahead", "emit a cycle at its start; knob and chanarg values are "
           "read once per cycle", THC_PARAM_INT,
           0, 1, 0, NULL, NULL },
+        { "drift", "chance each time round that the pattern changes a little",
+          THC_PARAM_FLOAT, 0, 1, 0, NULL, NULL },
+        { "most", "how many hits may stand changed at once",
+          THC_PARAM_INT, 1, 64, 3, NULL, NULL },
+        { "changes", "changes to start from: 5>6 moves the hit on step 5 to "
+          "6, 9:+2 plays the one on 9 two notes up",
+          THC_PARAM_STRING, 0, 0, 0, "", NULL },
+        { "scale", "pitch set a changed note moves in; the ring's own notes "
+          "if empty", THC_PARAM_NOTESET, 0, 0, 0, "", NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -141,7 +160,32 @@ struct State {
        drag turns the ring by the steps it has crossed. */
     int              fillsSet, rotateSet;
     int              grabStep, grabRotate;
-    char             captured[16];
+    std::string      captured;
+
+    /* The pattern `pattern' is laid out from, and where it has drifted to.
+       `dropped' is a gesture having laid it out afresh, over `changes'. */
+    struct Layout {
+        int  steps, fills, rotate;
+        bool operator== (const Layout &o) const
+        { return steps == o.steps && fills == o.fills && rotate == o.rotate; }
+    };
+
+    thcDrift         pattern;
+    Layout           laid;
+    bool             dropped;
+    int              drifted;   /* the cycle last asked whether to change */
+    std::mt19937     rng;
+    std::vector<int> own;       /* the pool's pitches, each once, rising */
+    bool             inScale[12];
+    bool             hasScale;
+
+    Layout layout (void) const;
+    void layPattern (void);
+    void layAfresh (void) { dropped = true; layPattern(); }
+    void reparseScale (void);
+    void wander (void);
+    int shifted (int note, int offset) const;
+    bool onset (int step, bool onFill, int &offset) const;
 
     int fills (void) const;
     int rotate (void) const;
@@ -179,6 +223,29 @@ State::reparseNotes (void)
 {
     poolLen = parsePool(params->get_string(params->ctx,
                                            paramIndex[P_NOTES]), pool);
+
+    own.clear();
+
+    for (int n : pool)
+        if (n >= 0)
+            own.push_back(n);
+
+    std::sort(own.begin(), own.end());
+    own.erase(std::unique(own.begin(), own.end()), own.end());
+}
+
+void
+State::reparseScale (void)
+{
+    std::vector<int> set;
+
+    parsePool(params->get_string(params->ctx, paramIndex[P_SCALE]), set);
+    std::fill(inScale, inScale + 12, false);
+    hasScale = false;
+
+    for (int n : set)
+        if (n >= 0)
+            hasScale = inScale[n % 12] = true;
 }
 
 void
@@ -212,6 +279,111 @@ State::filling (void) const
     return every > 0 && fillLen > 0 && (cycle + 1) % every == 0;
 }
 
+State::Layout
+State::layout (void) const
+{
+    return { thcParamInt(params, paramIndex[P_STEPS], 1, 64), fills(),
+             rotate() };
+}
+
+/* The pattern as the params have it now, `changes' included. */
+void
+State::layPattern (void)
+{
+    std::vector<int> homes;
+
+    laid = layout();
+
+    for (int i = 0; i < laid.steps; i++)
+        if (thcEuclidOnsetAt(i, laid.steps, laid.fills, laid.rotate))
+            homes.push_back(i);
+
+    pattern.lay(laid.steps, homes);
+
+    if (!dropped)
+        pattern.read(params->get_string(params->ctx, paramIndex[P_CHANGES]));
+}
+
+/* Once at the top of each cycle but the first. */
+void
+State::wander (void)
+{
+    if (pos != 0 || cycle == drifted)
+        return;
+
+    drifted = cycle;
+
+    const double chance = params->get(params->ctx, paramIndex[P_DRIFT]);
+
+    if (!(chance > 0) ||
+        std::uniform_real_distribution<double>(0, 1)(rng) >= chance)
+        return;
+
+    /* Among its own notes a full turn round them is no change at all. */
+    const int reach = hasScale ? (int)thcDrift::REACH
+        : std::max(0, std::min((int)thcDrift::REACH, (int)own.size() - 1));
+
+    pattern.wander(rng, thcParamInt(params, paramIndex[P_MOST], 1, 64), reach,
+                   [this](size_t i, int offset)
+                   {
+                       const int note = poolLen > 0
+                           ? pool[(onsetNum + i) % poolLen] : -1;
+
+                       return note < 0 ? note : shifted(note, offset);
+                   });
+}
+
+/* Whether `step' carries a hit, and how far its note has moved. */
+bool
+State::onset (int step, bool onFill, int &offset) const
+{
+    offset = 0;
+
+    if (onFill)
+        return thcEuclidOnsetAt(step, laid.steps, laid.fills, laid.rotate);
+
+    const thcDrift::Hit *h = pattern.hitAt(step);
+
+    if (h != NULL)
+        offset = h->offset;
+
+    return h != NULL;
+}
+
+/* `note' moved `offset' places: up or down the scale, or round the ring's
+ * own pitches, which wrap. */
+int
+State::shifted (int note, int offset) const
+{
+    if (offset == 0)
+        return note;
+
+    if (!hasScale)
+    {
+        const int n = (int)own.size();
+        const int at = (int)(std::lower_bound(own.begin(), own.end(), note) -
+                             own.begin());
+
+        return own[((at + offset) % n + n) % n];
+    }
+
+    for (int left = std::abs(offset), by = offset > 0 ? 1 : -1; left > 0;
+         left--)
+    {
+        int next = note + by;
+
+        while (next >= 0 && next <= 127 && !inScale[next % 12])
+            next += by;
+
+        if (next < 0 || next > 127)
+            break;
+
+        note = next;
+    }
+
+    return note;
+}
+
 extern "C" THINK_PLUGIN_API void *
 composer_create (const thcParams *params)
 {
@@ -225,9 +397,13 @@ composer_create (const thcParams *params)
     st->fillsSet = st->rotateSet = -1;
     st->grabStep = -1;
     st->grabRotate = 0;
-    st->captured[0] = 0;
+    st->dropped = false;
+    st->drifted = 0;
+    st->rng.seed(params->seed);
     st->reparseNotes();
     st->reparseFill();
+    st->reparseScale();
+    st->layPattern();
 
     return st;
 }
@@ -241,6 +417,13 @@ composer_param_changed (void *state, int index)
         st->reparseNotes();
     else if (index == paramIndex[P_FILL])
         st->reparseFill();
+    else if (index == paramIndex[P_SCALE])
+        st->reparseScale();
+    else if (index == paramIndex[P_CHANGES])
+    {
+        st->dropped = false;
+        st->layPattern();
+    }
 
     /* The param said something new: that is what the ring shows now,
        over whatever a gesture set. */
@@ -262,6 +445,11 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     if (st->pos >= steps)
         st->pos = 0;
 
+    if (!(st->laid == st->layout()))
+        st->layPattern();
+
+    st->wander();
+
     if (thcParamInt(p, paramIndex[P_AHEAD], -1, 1) != 0)
     {
         /* A change to ahead during a stepwise cycle sends only the steps
@@ -270,8 +458,6 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         const double rawPeriod = get(P_PERIOD);
         const double period = std::isfinite(rawPeriod) && rawPeriod > 0
             ? rawPeriod : 0.001;
-        const int fills = st->fills();
-        const int rotate = st->rotate();
         const int velocity = thcParamInt(p, paramIndex[P_VEL], -10000, 10000);
         const double hold = get(P_HOLD);
         const bool onFill = st->filling();
@@ -284,11 +470,13 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         if (t->running && poolLen > 0)
             for (int i = 0; i < remaining; i++)
             {
-                if (!thcEuclidOnsetAt(st->pos + i, steps, fills, rotate))
+                int offset;
+
+                if (!st->onset(st->pos + i, onFill, offset))
                     continue;
 
-                const int note = onFill ? st->fill[st->fillNum % poolLen]
-                                        : st->pool[st->onsetNum % poolLen];
+                int note = onFill ? st->fill[st->fillNum % poolLen]
+                                  : st->pool[st->onsetNum % poolLen];
 
                 st->onsetNum++;
 
@@ -297,6 +485,8 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 
                 if (note < 0)
                     continue;
+
+                note = st->shifted(note, offset);
 
                 thcEvent ev = {};
 
@@ -317,9 +507,10 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     }
 
     const bool onFill = st->filling();
+    int offset;
 
     if (t->running && (onFill ? st->fillLen : st->poolLen) > 0 &&
-        thcEuclidOnsetAt(st->pos, steps, st->fills(), st->rotate()))
+        st->onset(st->pos, onFill, offset))
     {
         const int note = onFill ? st->fill[st->fillNum % st->fillLen]
                                 : st->pool[st->onsetNum % st->poolLen];
@@ -340,7 +531,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
             ev.u.note.level = 1;
             ev.at = t->now;
             ev.channel = 0;                /* the sink routes            */
-            ev.u.note.note = note;
+            ev.u.note.note = st->shifted(note, offset);
             ev.u.note.velocity =
                 thcParamInt(p, paramIndex[P_VEL], -10000, 10000);
             ev.u.note.duration = get(P_HOLD);
@@ -368,7 +559,6 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
 
     const int steps = thcParamInt(p, paramIndex[P_STEPS], 1, 64);
     int fills = st->fills();
-    int rotate = st->rotate();
     const bool ahead = thcParamInt(p, paramIndex[P_AHEAD], -1, 1) != 0;
 
     double cx = w / 2, cy = h / 2;
@@ -376,6 +566,13 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
 
     if (radius < 4)
         return;
+
+    /* The params may have moved since the last tick laid the pattern out.
+       On a copy: what is drawn must never decide what is played. */
+    State now = *st;
+
+    if (!(now.laid == now.layout()))
+        now.layPattern();
 
     thcInk(cr, 0.15);
     cairo_set_line_width(cr, 1);
@@ -393,12 +590,14 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
         double x = cx + radius * cos(a);
         double y = cy + radius * sin(a);
 
-        if (thcEuclidOnsetAt(i, steps, fills, rotate))
+        int offset;
+
+        if (now.onset(i, now.filling(), offset))
         {
             /* A fill cycle is a different ring: the onsets are the same
                onsets and the notes on them are not, and the picture
                should not claim otherwise. */
-            if (st->filling())
+            if (now.filling())
                 thcColor(cr, 0.45, 0.8, 1.0, 0.9, 0.05, 0.38, 0.66);
             else
                 thcMark(cr, 0.9);
@@ -427,6 +626,30 @@ composer_draw (void *state, cairo_t *cr, double w, double h)
             cairo_stroke(cr);
         }
     }
+
+    /* A hit that has drifted wears a ring, and is joined to the step it was
+       written on. */
+    if (!now.filling())
+        for (const thcDrift::Hit &hit : now.pattern.hits)
+        {
+            if (!hit.changed())
+                continue;
+
+            const double a = 2 * M_PI * hit.at / steps - M_PI / 2;
+            const double b = 2 * M_PI * hit.home / steps - M_PI / 2;
+            const double x = cx + radius * cos(a), y = cy + radius * sin(a);
+
+            thcColor(cr, 1.0, 0.76, 0.28, 0.95, 0.69, 0.35, 0.0);
+            cairo_arc(cr, x, y, dot + 1.5, 0, 2 * M_PI);
+            cairo_stroke(cr);
+
+            if (hit.at != hit.home)
+            {
+                cairo_move_to(cr, x, y);
+                cairo_line_to(cr, cx + radius * cos(b), cy + radius * sin(b));
+                cairo_stroke(cr);
+            }
+        }
 
     /* How many of how many, in the middle, which is also where a press
        adds or takes away a hit. */
@@ -490,8 +713,14 @@ composer_input (void *state, const thcInputEvent *ev)
         if (st->grabStep < 0 || (step == st->grabStep && st->rotateSet < 0))
             return;
 
+        const int was = st->rotate();
+
         st->rotateSet = ((st->grabRotate - (step - st->grabStep)) % steps +
                          steps) % steps;
+
+        if (st->rotateSet != was)
+            st->layAfresh();
+
         return;
     }
 
@@ -507,7 +736,10 @@ composer_input (void *state, const thcInputEvent *ev)
 
         /* At either end, a press is no change, and sets nothing. */
         if (next != now)
+        {
             st->fillsSet = next;
+            st->layAfresh();
+        }
 
         return;
     }
@@ -517,12 +749,21 @@ composer_input (void *state, const thcInputEvent *ev)
 }
 
 /* What a gesture set, as the params' text: fills and rotate, each only
- * where the ring has moved it off what the param says. */
+ * where the ring has moved it off what the param says. A gesture that laid
+ * the pattern out afresh empties `changes' too; where the pattern has
+ * drifted to is not a gesture's, and is composer_keep's to say. */
 extern "C" THINK_PLUGIN_API const char *
 composer_capture (void *state, int index)
 {
     State *st = static_cast<State *>(state);
     int value;
+
+    if (index == paramIndex[P_CHANGES])
+    {
+        const char *kept = st->params->get_string(st->params->ctx, index);
+
+        return st->dropped && kept != NULL && *kept ? "" : NULL;
+    }
 
     if (index == paramIndex[P_FILLS] && st->fillsSet >= 0)
         value = st->fillsSet;
@@ -531,9 +772,33 @@ composer_capture (void *state, int index)
     else
         return NULL;
 
-    snprintf(st->captured, sizeof(st->captured), "%d", value);
+    st->captured = std::to_string(value);
 
-    return st->captured;
+    return st->captured.c_str();
+}
+
+/* Where the pattern has drifted to, as `changes'' text: empty for one that
+ * has come back from the changes the piece has written. */
+extern "C" THINK_PLUGIN_API const char *
+composer_keep (void *state, int index)
+{
+    State *st = static_cast<State *>(state);
+
+    if (index != paramIndex[P_CHANGES])
+        return NULL;
+
+    /* Of the ring as it is now: its numbers may have been edited since the
+       last tick or picture. */
+    if (!(st->laid == st->layout()))
+        st->layPattern();
+
+    const char *written = st->params->get_string(st->params->ctx, index);
+
+    st->captured = st->pattern.text();
+    if (st->captured.empty() && (written == NULL || *written == '\0'))
+        return NULL;
+
+    return st->captured.c_str();
 }
 
 extern "C" THINK_PLUGIN_API void

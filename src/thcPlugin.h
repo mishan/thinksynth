@@ -97,6 +97,9 @@ public:
        param value rather than an opaque blob. */
     bool hasCapture (void) const { return capture_ != NULL; }
 
+    /* composer_keep: it can say what the piece has made of it. */
+    bool hasKeep (void) const { return keep_ != NULL; }
+
     int paramCount (void) const { return (int)params_.size(); }
 
     /* NULL for an index out of range. */
@@ -132,6 +135,9 @@ public:
        is the empty string (true, and `out' empty): an accent pattern
        with every mark cleared is the second. */
     bool capture (void *state, int index, string &out);
+
+    /* capture(), for what the piece has made of the state by itself. */
+    bool keep (void *state, int index, string &out);
 
 private:
     /* Copying would give two owners of one dlopen handle. */
@@ -178,6 +184,7 @@ private:
     ComposerLight        light_;
     ComposerInput        input_;
     ComposerCapture      capture_;
+    ComposerCapture      keep_;
     ComposerDestroy      destroy_;
 };
 

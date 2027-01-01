@@ -101,6 +101,28 @@ that left at its start being on no step. The loader warns when a
 transformer that needs future events follows a generator that does not
 supply them; the piece still loads.
 
+`drift` lets a ring change as it plays. Each time round after the first it is
+the chance of one change: a hit moves a step earlier or later, or plays
+another note. At most `most` hits stand changed at once; past that the oldest
+goes back to what was written as a new change comes, so the pattern wanders
+without getting lost. The first hit of the cycle never changes, and two hits
+never trade places. A changed note moves within `scale`, or among the ring's
+own notes where there is none, so a ring of one note only moves its hits. The
+piece's seed decides all of it: the same piece drifts the same way each time.
+
+```
+stage src gen::euclid { steps = 16; fills = 5; notes = "C3 E3 G3";
+    period = 0.25 beats; drift = 0.35; most = 3;
+    changes = "5>6 9:+2"; };
+```
+
+`changes` is a drift written down, and what the ring starts from: here the hit
+on step 5 plays on 6, and the one on 9 plays two notes up. With `drift = 0` it
+stays there. In the desktop's composer, *Capture to file* on the stage writes
+it from what is playing. A change to the first hit, or to a step that has no
+hit, is passed over; turning the ring or changing its hits on its picture
+empties `changes`. A `fill` cycle plays as written.
+
 ## 3. Piece knobs are chanargs
 
 `@density` above is stored, edited and displayed by exactly the machinery

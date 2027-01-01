@@ -28,7 +28,8 @@
 thcPlugin::thcPlugin (const string &path)
     : path_(path), state_(NOTLOADED), handle_(NULL), flags_(0),
       create_(NULL), tick_(NULL), receive_(NULL), paramChanged_(NULL),
-      draw_(NULL), light_(NULL), input_(NULL), capture_(NULL), destroy_(NULL)
+      draw_(NULL), light_(NULL), input_(NULL), capture_(NULL), keep_(NULL),
+      destroy_(NULL)
 {
     /* The name a chain will refer to this by is the filename with the
        suffix off -- "eno_line", not ".../composer/eno_line.so". The ABI
@@ -109,6 +110,8 @@ thcPlugin::moduleLoad (void)
     input_ = (ComposerInput) thDynLib::symbol(handle_, "composer_input");
     capture_ = (ComposerCapture)
         thDynLib::symbol(handle_, "composer_capture");
+    keep_ = (ComposerCapture)
+        thDynLib::symbol(handle_, "composer_keep");
 
     thcComposerInfo info;
     info.host = this;
@@ -210,6 +213,7 @@ thcPlugin::moduleUnload (void)
     light_ = NULL;
     input_ = NULL;
     capture_ = NULL;
+    keep_ = NULL;
     destroy_ = NULL;
 
     /* NOTLOADED means empty, not "whatever a failed init left behind":
@@ -353,15 +357,15 @@ thcPlugin::capture (void *state, int index)
     return text != NULL ? string(text) : string();
 }
 
-bool
-thcPlugin::capture (void *state, int index, string &out)
+static bool
+askText (const char *(*ask) (void *, int), void *state, int index, string &out)
 {
     out.clear();
 
-    if (capture_ == NULL || state == NULL)
+    if (ask == NULL || state == NULL)
         return false;
 
-    const char *text = capture_(state, index);
+    const char *text = ask(state, index);
 
     if (text == NULL)
         return false;
@@ -369,4 +373,16 @@ thcPlugin::capture (void *state, int index, string &out)
     out = text;
 
     return true;
+}
+
+bool
+thcPlugin::capture (void *state, int index, string &out)
+{
+    return askText(capture_, state, index, out);
+}
+
+bool
+thcPlugin::keep (void *state, int index, string &out)
+{
+    return askText(keep_, state, index, out);
 }
