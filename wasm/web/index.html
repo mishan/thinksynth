@@ -334,6 +334,37 @@
   <p id="composerstatus" class="hint"></p>
 </details>
 
+<!-- The piece's loops in one picture (ringsview.js): a press picks one and
+     a drag round it turns its pattern. -->
+<div id="ringsview" class="canvasview" data-pane-off
+     data-pane data-pane-title="Rings">
+  <!-- Not an image: as the graph's canvas, it takes the arrows. -->
+  <canvas id="ringscanvas" tabindex="0" role="application"
+          aria-roledescription="rings" aria-label="Rings"></canvas>
+  <p id="ringsheard" class="unseen" aria-live="polite"></p>
+</div>
+
+<!-- The part picked in any view of the piece (partview.js). -->
+<section id="partview" data-pane-off
+         data-pane data-pane-title="Part">
+  <div class="row">
+    <strong id="partname"></strong>
+    <select id="partstage" aria-label="Stage" hidden></select>
+  </div>
+  <div id="partquick"></div>
+  <div id="partdrift" class="row" role="group" aria-label="Changes" hidden>
+    <button id="partkeep"
+            title="Write what it is playing now into the piece">Keep</button>
+    <button id="partback"
+            title="Put every hit where the ring's own numbers have it">As written</button>
+    <span id="partsaid" class="hint"></span>
+  </div>
+  <details id="partall">
+    <summary>All settings</summary>
+    <div id="partrows"></div>
+  </details>
+</section>
+
 <!-- The piece's form: a column per section, a row per chain and knob,
      and in each cell what the section writes there (sessionview.js). -->
 <section id="sessionview" data-pane-off

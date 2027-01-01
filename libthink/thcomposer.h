@@ -511,6 +511,29 @@ typedef struct {
     int          button;    /* 1 primary, 3 secondary                   */
 } thcInputEvent;
 
+/* ---- a loop, as a picture of many can draw it ------------------------
+ *
+ * composer_draw is one stage's own picture. A host that draws every loop
+ * of a piece in one picture has to lay them out itself, and asks each
+ * stage for what it would draw: how many steps, where it is in them, and
+ * what is on them. */
+#define THC_RING_MAX 64
+
+typedef struct {
+    int step;            /* where it plays, from 0                        */
+    int home;            /* where it was written                          */
+    int note;            /* what it plays this time round; -1 a rest      */
+    int written;         /* what it would have played, as written         */
+} thcRingHit;
+
+typedef struct {
+    int        steps;
+    double     at;       /* the transport time step 0 of this turn fell on */
+    double     period;   /* seconds a step; 0 before it has begun          */
+    int        hitCount;
+    thcRingHit hits[THC_RING_MAX];       /* in order round the ring       */
+} thcRing;
+
 #ifdef __cplusplus
 }
 #endif
@@ -626,6 +649,11 @@ extern "C" {
      * the end of every gesture (THC_INPUT_EDITS), and a click must not
      * write down whatever happened to be playing. */
     THINK_PLUGIN_API const char *composer_keep (void *state, int index);
+
+    /* Optional: the stage as a loop, filled into `out'. Nonzero if it is
+     * one now. Reads the state and changes nothing in it. A ring takes
+     * composer_input's gestures as composer_draw's picture does. */
+    THINK_PLUGIN_API int composer_ring (void *state, thcRing *out);
 
     THINK_PLUGIN_API void composer_destroy (void *state);
 }

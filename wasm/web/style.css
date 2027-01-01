@@ -762,6 +762,17 @@ details { margin: 0.8em 0; }
 
 #knobs { margin: 0.8em 0; }
 
+/* The rings fill their pane, as the roll does. */
+#ringsview
+{
+    height: min(70vh, 34rem);
+    min-height: 0;
+    max-height: none;
+    overflow: hidden;
+}
+
+#partview { margin: 0 0 0.8em; }
+
 /* A panel whose sliders panel.js draws as knobs, on one grid: a knob is a
    cell, a group as many cells as fit, five across a phone, and nothing
    between them adds to that, so the columns run down the whole panel. Every

@@ -97,6 +97,9 @@ public:
        param value rather than an opaque blob. */
     bool hasCapture (void) const { return capture_ != NULL; }
 
+    /* composer_ring: it can be drawn among a piece's loops. */
+    bool hasRing (void) const { return ring_ != NULL; }
+
     /* composer_keep: it can say what the piece has made of it. */
     bool hasKeep (void) const { return keep_ != NULL; }
 
@@ -139,6 +142,9 @@ public:
     /* capture(), for what the piece has made of the state by itself. */
     bool keep (void *state, int index, string &out);
 
+    /* False for a stage that is no loop now. */
+    bool ring (void *state, thcRing &out);
+
 private:
     /* Copying would give two owners of one dlopen handle. */
     thcPlugin (const thcPlugin &);
@@ -164,6 +170,7 @@ private:
     typedef void   (*ComposerLight)   (int);
     typedef void   (*ComposerInput)   (void *, const thcInputEvent *);
     typedef const char *(*ComposerCapture) (void *, int);
+    typedef int (*ComposerRing) (void *, thcRing *);
     typedef void   (*ComposerDestroy) (void *);
 
     string path_;
@@ -185,6 +192,7 @@ private:
     ComposerInput        input_;
     ComposerCapture      capture_;
     ComposerCapture      keep_;
+    ComposerRing         ring_;
     ComposerDestroy      destroy_;
 };
 

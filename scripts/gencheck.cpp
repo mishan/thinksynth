@@ -16130,6 +16130,23 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
         if (heard != two.cycle())
             fail("a ring drifts otherwise with ahead = 1");
 
+        /* What a picture of it is told is what was heard, sent a step at a
+           time or a turn at once. The first asks before its next turn
+           starts, and the second after all of this one has left. */
+        for (Rig *rig : { &one, &two })
+        {
+            thcRing ring;
+            std::vector<std::pair<int, int> > drawn;
+
+            if (rig->ring->plugin->ring(rig->ring->state, ring))
+                for (int h = 0; h < ring.hitCount; h++)
+                    drawn.push_back({ ring.hits[h].step, ring.hits[h].note });
+
+            if (drawn != heard || ring.at != rig->now - 16 ||
+                ring.period != 1)
+                fail("a ring is not drawn as it plays");
+        }
+
         if (plain.cycle() != written)
             fail("a ring without drift changed");
 
@@ -16187,6 +16204,12 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
     one.press(50, 8, THC_IN_PRESS);
     one.press(92, 50, THC_IN_DRAG);
     one.press(92, 50, THC_IN_RELEASE);
+
+    thcRing now;
+
+    if (!two.ring->plugin->ring(two.ring->state, now) || now.steps != 16 ||
+        now.hitCount != 6)
+        fail("a ring does not say what it is");
 
     if (one.captured(text) || one.kept(text))
         fail("turning a drifting ring left its changes standing");

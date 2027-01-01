@@ -28,7 +28,7 @@
 thcPlugin::thcPlugin (const string &path)
     : path_(path), state_(NOTLOADED), handle_(NULL), flags_(0),
       create_(NULL), tick_(NULL), receive_(NULL), paramChanged_(NULL),
-      draw_(NULL), light_(NULL), input_(NULL), capture_(NULL), keep_(NULL),
+      draw_(NULL), light_(NULL), input_(NULL), capture_(NULL), keep_(NULL), ring_(NULL),
       destroy_(NULL)
 {
     /* The name a chain will refer to this by is the filename with the
@@ -112,6 +112,8 @@ thcPlugin::moduleLoad (void)
         thDynLib::symbol(handle_, "composer_capture");
     keep_ = (ComposerCapture)
         thDynLib::symbol(handle_, "composer_keep");
+    ring_ = (ComposerRing)
+        thDynLib::symbol(handle_, "composer_ring");
 
     thcComposerInfo info;
     info.host = this;
@@ -214,6 +216,7 @@ thcPlugin::moduleUnload (void)
     input_ = NULL;
     capture_ = NULL;
     keep_ = NULL;
+    ring_ = NULL;
     destroy_ = NULL;
 
     /* NOTLOADED means empty, not "whatever a failed init left behind":
@@ -385,4 +388,13 @@ bool
 thcPlugin::keep (void *state, int index, string &out)
 {
     return askText(keep_, state, index, out);
+}
+
+bool
+thcPlugin::ring (void *state, thcRing &out)
+{
+    out = {};
+
+    return ring_ != NULL && state != NULL && ring_(state, &out) != 0 &&
+           out.steps > 0;
 }

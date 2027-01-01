@@ -76,6 +76,8 @@ import { nextBar } from './commands.js';
 import { createLevels } from './levels.js';
 import { mixButtons } from './mixbuttons.js';
 import { LEVEL, createSessionView } from './sessionview.js';
+import { createRingsView, hasRings } from './ringsview.js';
+import { createPartView } from './partview.js';
 import { createSynth } from './host.js';
 import { TextHistory } from './history.js';
 import * as share from './share.js';
@@ -214,7 +216,8 @@ const CC_EXPRESSION = 11;
  * not describe the page twice. The room page keeps a list of its own, and
  * catalogcheck.mjs holds each against its markup.
  */
-const PANES = ['roll', 'bandview', 'seqview', 'composerview', 'sessionview',
+const PANES = ['roll', 'bandview', 'seqview', 'composerview', 'ringsview',
+               'partview', 'sessionview',
                'knobs', 'channelbox', 'paramview', 'nodeview', 'keyboard',
                'devices', 'patchsource', 'growview', 'piecesource', 'detail', 'packs',
                'videoview', 'cameraview'];
@@ -227,7 +230,8 @@ const PANES = ['roll', 'bandview', 'seqview', 'composerview', 'sessionview',
    .gen it came out as. What it deliberately has not got is the composer
    canvas -- somebody laying down a pattern does not need to be shown
    that it is a chain of stages, and the mode exists to not tell them. */
-const PIECE_PANES = ['roll', 'seqview', 'composerview', 'sessionview',
+const PIECE_PANES = ['roll', 'seqview', 'composerview', 'ringsview',
+                     'partview', 'sessionview',
                      'knobs', 'channelbox', 'piecesource'];
 const SEQ_PANES = ['roll', 'seqview', 'channelbox', 'piecesource'];
 
@@ -252,7 +256,7 @@ const AREAS = [
     { id: 'rail', name: 'Channels', side: 'left',
       holds: ['knobs', 'channelbox'], size: 260, min: 200 },
     { id: 'side', name: 'Instrument', side: 'right',
-      holds: ['paramview'], size: 340, min: 260 },
+      holds: ['partview', 'paramview'], size: 340, min: 260 },
     { id: 'foot', name: 'Keys', side: 'bottom',
       holds: ['keyboard'], size: 170, min: 150 },
 ];
@@ -264,6 +268,8 @@ const VIEWS = {
            without: ['rail'] },
     band: { name: 'Band', views: [{ id: 'bandview', name: 'Band' }] },
     piece: { name: 'Piece', views: [
+        { id: 'ringsview', name: 'Rings',
+          when: () => hasRings(piece?.chains) },
         { id: 'composerview', name: 'Canvas' },
         { id: 'sessionview', name: 'Session' },
         { id: 'piecesource', name: 'Text' },
@@ -303,6 +309,8 @@ function makeFrame (forced)
     {
         if (id === 'composerview')
             showComposer(on && mode() === 'piece');
+        else if (id === 'ringsview')
+            rings?.show(on && mode() === 'piece');
         else if (id === 'seqview')
             showSeq(on && composing());
         else if (id === 'bandview')
@@ -934,6 +942,8 @@ function pickChannel (c, { chosen = false, canvas = false } = {})
        of it still brings its graph back. */
     if (c === keyChannel() && params?.channel === c && paramsWanted === c)
     {
+        if (!canvas)
+            followPart();
         if (chosen)
             nodesFollow(true);
 
@@ -943,6 +953,9 @@ function pickChannel (c, { chosen = false, canvas = false } = {})
     showKeyChannels(c);
     showChannels({ tracks: false });
     session.draw(sessionGrid, c);
+    /* The canvas has said which part was pressed. */
+    if (!canvas)
+        followPart();
     nodesFollow(chosen);
     paramsWanted = c;
     paramsDrawn = paramsDrawn.catch(() => {}).then(() => showParams());
@@ -3742,8 +3755,111 @@ const session = createSessionView({
             await sessionEdit({ kind: LEVEL, section, row: chain, value });
     }),
 
-    onPick: (c) => pickChannel(c, { chosen: true }),
+    onPick: (c, chain) =>
+    {
+        pickPart(chain);
+        if (c >= 0)
+            pickChannel(c, { chosen: true });
+    },
 });
+
+/* ---- the part picked ----
+ *
+ * One chain of the piece, and one stage of it, whichever view it was picked
+ * in: Rings, the canvas, Session, or its channel. Held by name, as an edit
+ * moves the numbers. Picking a part picks its channel, and picking a channel
+ * the part is not on picks the first part that is.
+ */
+let partName = null, partStage = null;
+let parts = [];                 /* the mirror's chains and their stages */
+let pieceLoads = 0;
+
+const rings = createRingsView({
+    toMirror: (m) => synth?.toMirror(m),
+    onGesture: (g) => synth?.input({ ...g, at: -1 }),
+    onPick: (r) =>
+    {
+        pickPart(r.chainName, r.stageName);
+        pickChannelOf(r.chainName);
+    },
+    onRings: () => showPartChanges(),
+});
+
+const part = createPartView({
+    toMirror: (m) => synth?.toMirror(m),
+    onParam: (chain, stage, row, text, names, passing) =>
+        synth?.param({ at: -1, chain, stage, row, text, ...names, passing }),
+    onKnob: (name, value, commit) =>
+    {
+        const knob = piece?.knobs?.find((k) => k.name === name)?.knob;
+
+        if (knob === undefined || value === null)
+            return;
+
+        synth?.knob(knob, value);
+        setKnobShown(String(knob), value);
+
+        if (commit)
+            synth?.knobWrite({ at: -1, knob, value });
+    },
+    onKeep: (p, written) => synth?.keep({ ...p, written }),
+    onStage: (chain, stage) => pickPart(chain, stage),
+});
+
+function pickChannelOf (chain)
+{
+    const c = parts.find((p) => p.name === chain)?.picks ?? -1;
+
+    if (c >= 0)
+        pickChannel(c, { chosen: true });
+}
+
+/* The part shown in every view. Of a chain with no stage named, the one
+   already picked if it has it, then a ring, then its first. */
+function pickPart (name, stage = null)
+{
+    const chain = parts.find((p) => p.name === name) ?? null;
+    const has = (label) => chain?.stages.find((s) => s.label === label);
+    const ring = rings.rings().find((r) => r.chainName === name);
+    const at = chain === null ? undefined
+        : has(stage) ?? (name === partName ? has(partStage) : undefined) ??
+          has(ring?.stageName) ?? chain.stages[0];
+
+    if (chain === null || at === undefined)
+    {
+        partName = partStage = null;
+        part.show(null);
+        rings.pick(-1, -1);
+        part.changed(null);
+        return;
+    }
+
+    partName = chain.name;
+    partStage = at.label;
+    part.show(chain, at, pieceLoads);
+    rings.pick(chain.chain, at.stage);
+    synth?.toMirror({ type: 'select', chain: chain.chain, stage: at.stage });
+    showPartChanges();
+}
+
+function showPartChanges ()
+{
+    part.changed(rings.rings().find((r) => r.chainName === partName &&
+                                           r.stageName === partStage)
+        ?.changes ?? null);
+}
+
+/* The part after a channel was picked, or, with `chains', the piece's chains
+   changed: a part that plays on no channel then stays. */
+function followPart (chains = false)
+{
+    const now = parts.find((p) => p.name === partName);
+    const c = keyChannel();
+    const here = now !== undefined && (now.picks === c || (chains && now.picks < 0))
+        ? now : parts.find((p) => p.picks === c) ?? now ?? parts[0];
+
+    pickPart(here?.name ?? null);
+}
 
 /* A click's edit, one after another and something settled() waits for. */
 function sessionWork (fn)
@@ -5559,6 +5675,18 @@ function fromMirror (m)
         return;
     }
 
+    if (rings.fromMirror(m) || part.fromMirror(m))
+        return;
+
+    /* Others read these too. */
+    if (m.type === 'piece' || m.type === 'chains')
+    {
+        parts = m.chains;
+        pieceLoads += m.type === 'piece';
+        rings.ask();
+        followPart(true);
+    }
+
     if (band.fromMirror(m))
         return;
 
@@ -5934,6 +6062,14 @@ function showComposer (on)
             if (at === pickSerial)
                 pickChannel(c, { chosen: true, canvas: true });
         },
+        onPickPart: (chain, stage, at) =>
+        {
+            const on = parts[chain];
+
+            if (at === pickSerial && on !== undefined)
+                pickPart(on.name,
+                         on.stages.find((s) => s.stage === stage)?.label);
+        },
         toMirror: (m) => synth?.toMirror(m),
         onGesture: (g) => synth?.input({ ...g, at: -1 }),
 
@@ -6151,6 +6287,9 @@ window.solo = {
                        disagreements: diff.disagreements,
                        recent: [...diff.recent] }),
     handleOf: (chain, stage) => composer?.handleOf(chain, stage),
+    rings: () => rings.rings(),
+    ringStep: (chain, stage, step) => rings.stepAt(chain, stage, step),
+    part: () => part.part(),
     chipOf: (chain, which) => composer?.chipOf(chain, which),
     mix: () => composer?.mix(),
     pieces: () => composer?.pieces() ?? 0,

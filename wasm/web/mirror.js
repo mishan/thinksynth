@@ -57,6 +57,7 @@ import { drain } from './tape.js';
 
 /* thinkweb.cpp's CanvasContent::Key. */
 const KEYS = { Escape: 1 };
+const RING_KEYS = { ArrowLeft: 2, ArrowRight: 3, ArrowUp: 4, ArrowDown: 5 };
 
 let M = null;
 const early = [];
@@ -77,6 +78,7 @@ let epoch = 0;
    how big the other one was. */
 let view = { w: 0, h: 0, dpr: 1 };
 let rollView = { w: 0, h: 0, dpr: 1 };
+let ringsView = { w: 0, h: 0, dpr: 1 };
 
 const post = (m, transfer) => postMessage(m, transfer ?? []);
 const log = (text) => post({ type: 'log', text: `mirror: ${text}` });
@@ -564,6 +566,131 @@ function rollReceive (m)
     }
 }
 
+/* ---- the rings ----
+ *
+ * The piece's loops in one picture (src/RingsCanvas.h), over the same
+ * protocol with `canvas: "rings"' on it. Beside the drawing the page is
+ * told what is in it, for the words around it, and what a gesture on it
+ * asked for.
+ */
+function drawRings ()
+{
+    if (M === null || ringsView.w <= 0 || ringsView.h <= 0)
+        return;
+
+    const { w, h, dpr } = ringsView;
+    const words = M._tw_rings_draw(w, h);
+
+    if (words < 0)
+        return;
+
+    const { ops, strings, surfaces, buffers } = readList(words);
+
+    post({ type: 'draw', canvas: 'rings', ops, strings, surfaces, w, h, dpr,
+           width: w, height: h }, buffers);
+    tellRings();
+}
+
+/* The part panel's stage, and its rows as last said: said again as they
+   change, for an edit gets to this copy after the page has heard of it. */
+let partAsked = null, partSaid = '';
+
+function tellPart ()
+{
+    if (partAsked === null)
+        return;
+
+    const { chain, stage } = partAsked;
+    const m = { type: 'partpanel', ...namesOf(chain, stage),
+                panel: panelOf(chain, stage) };
+    const said = JSON.stringify(m);
+
+    if (said === partSaid)
+        return;
+
+    partSaid = said;
+    post(m);
+}
+
+/* The rings as last said, so that a picture with nothing new in it is not
+   said again sixty times a second; null until the page asks for them. */
+let ringsSaid = null;
+
+function tellRings ()
+{
+    const { rings, inputs, picked } =
+        JSON.parse(M.ccall('tw_rings_json', 'string'));
+    const named = (r) => ({ ...r, ...namesOf(r.chain, r.stage) });
+    const all = rings.map(named);
+    const said = JSON.stringify(all);
+
+    if (said !== ringsSaid)
+    {
+        ringsSaid = said;
+        post({ type: 'rings', canvas: 'rings', rings: all });
+    }
+
+    if (picked[0] >= 0)
+        post({ type: 'picked', canvas: 'rings',
+               ...named({ chain: picked[0], stage: picked[1] }) });
+
+    for (const i of inputs)
+        post({ type: 'input', canvas: 'rings', ...named(i) });
+}
+
+function ringsReceive (m)
+{
+    switch (m.type)
+    {
+        case 'view':
+            ringsView = { w: m.w, h: m.h, dpr: m.dpr ?? 1 };
+            M._tw_rings_viewport(m.x ?? 0, m.y ?? 0, m.w, m.h);
+            break;
+
+        case 'press':
+            M._tw_rings_press(m.x, m.y, m.button ?? 1);
+            tellRings();
+            break;
+
+        case 'motion':
+            M._tw_rings_motion(m.x, m.y);
+            tellRings();
+            break;
+
+        case 'release':
+            M._tw_rings_release(m.x, m.y, m.button ?? 1);
+            tellRings();
+            break;
+
+        case 'key':
+            M._tw_rings_key(RING_KEYS[m.key] ?? 0);
+            tellRings();
+            break;
+
+        /* Not `pick', which is a command (engine.js). */
+        case 'pickring':
+            M._tw_rings_pick(m.chain, m.stage);
+            break;
+
+        case 'draw':
+            drawRings();
+            break;
+
+        /* Said whether or not it is news: a page that asks has nothing. */
+        case 'rings':
+            ringsSaid = '';
+            tellRings();
+            break;
+
+        /* Where a step of a ring is, for a harness. */
+        case 'stepat':
+            post({ type: 'stepat', canvas: 'rings',
+                   x: M._tw_rings_step(m.chain, m.stage, m.step, 0),
+                   y: M._tw_rings_step(m.chain, m.stage, m.step, 1) });
+            break;
+    }
+}
+
 function receive (m)
 {
     if (m.type === 'start')
@@ -604,6 +731,12 @@ function act (m)
     if (m.canvas === 'roll')
     {
         rollReceive(m);
+        return;
+    }
+
+    if (m.canvas === 'rings')
+    {
+        ringsReceive(m);
         return;
     }
 
@@ -654,6 +787,11 @@ function act (m)
                 editsShown = M._tw_edit_count();
                 post({ type: 'chains', chains: chainsNow() });
             }
+
+            /* Whichever view is showing: the part panel is beside them all. */
+            if (ringsSaid !== null)
+                tellRings();
+            tellPart();
 
             /* The worklet's keys and not this instance's own, which it
                applied a step late (tw_roll_key); and none from a run this
@@ -728,6 +866,19 @@ function act (m)
            of the document and the knob's number comes with them. The page
            compares the shape and redraws only when the rows themselves
            have changed. */
+        /* A part picked in another view. */
+        case 'select':
+            M._tw_canvas_select(m.chain, m.stage);
+            break;
+
+        /* The part panel's rows (partview.js), as `panel' has the
+           popover's. */
+        case 'partpanel':
+            partAsked = m.chain < 0 ? null : m;
+            partSaid = '';
+            tellPart();
+            break;
+
         case 'panel':
         {
             const panel = panelOf(m.chain, m.stage);
@@ -894,6 +1045,13 @@ function act (m)
         {
             M._tw_canvas_press(m.x, m.y, m.button ?? 1, m.nPress ?? 1);
             sendGestures();
+
+            const chain = M._tw_canvas_picked_part(0);
+
+            if (chain >= 0)
+                post({ type: 'pickedpart', chain,
+                       stage: M._tw_canvas_picked_part(1),
+                       pick: m.pick });
 
             /* What it landed on plays on a channel: the page's to make
                current, if nothing else has been picked since it pressed

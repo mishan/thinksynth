@@ -45,6 +45,7 @@ export function createComposerView ({ root = document, toMirror,
                                       onFreeze, onSeek, onGrowBack, onKeep,
                                       pickSerial = () => 0,
                                       onPick = () => {},
+                                      onPickPart = () => {},
                                       keepMix = false })
 {
     const $ = (id) => root.getElementById(id);
@@ -374,6 +375,10 @@ export function createComposerView ({ root = document, toMirror,
 
             case 'picked':
                 onPick(m.channel, m.pick);
+                return true;
+
+            case 'pickedpart':
+                onPickPart(m.chain, m.stage, m.pick);
                 return true;
 
             /* A chain's M or S was pressed. What it becomes is the

@@ -310,9 +310,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
         if (c === 0)
         {
-            if (row.channel >= 0)
-                onPick(row.channel);
-            else
+            if (!row.knob)
+                onPick(row.channel, row.name);
+            if (row.channel < 0)
                 say(row.knob ? `@${row.name} is a knob, not a channel`
                              : `${row.name} plays no channel`);
             return;

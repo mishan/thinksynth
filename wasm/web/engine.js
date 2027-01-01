@@ -387,6 +387,14 @@ export function apply (M, m, host = NOWHERE)
             M._tw_level_write(m.at ?? -1, m.channel);
             return true;
 
+        /* A stage's drift, kept in the piece or put back as written. */
+        case 'keep':
+            M.ccall('tw_keep', null, ['number', 'string', 'string', 'number',
+                                      'number', 'number'],
+                    [m.at ?? -1, m.chainName, m.stageName, m.chain, m.stage,
+                     m.written ? 1 : 0]);
+            return true;
+
         case 'mastergain':
             M._tw_master_gain(m.value);
             return true;

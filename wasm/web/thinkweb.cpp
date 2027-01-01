@@ -105,6 +105,7 @@
 #include "ComposerCanvas.h"
 #include "gui-util.h"
 #include "RollCanvas.h"
+#include "RingsCanvas.h"
 #include "thcFreeze.h"
 #include "thcGenEdit.h"
 #include "SessionModel.h"
@@ -212,7 +213,11 @@ enum TransportOp
     TW_CUEEND,
     TW_CUEBAR,
     TW_LEVELWRITE,
+    TW_KEEP,
 };
+
+/* What a TW_KEEP does (Scheduled::kind). */
+enum { TW_KEEP_NOW, TW_KEEP_WRITTEN };
 
 struct Command
 {
@@ -1190,6 +1195,44 @@ captureEdits (const Scheduled &c, thcStage *st)
     }
 }
 
+/* A stage's drift written into the piece as it plays now, or undone: back to
+ * what the piece says without it. What is kept goes through writeParam, so
+ * it is told to the page as any edit is. Undone where the piece has written
+ * no such line, there is nothing to take out of the text. */
+static void
+keepStage (const Scheduled &c, const Scheduled &sent, thcStage *st)
+{
+    for (int pi = 0; pi < st->plugin->paramCount(); pi++)
+    {
+        const thcPlugin::ParamInfo *info = st->plugin->paramInfo(pi);
+        std::string text;
+
+        if (info == NULL || !st->plugin->keep(st->state, pi, text) ||
+            text.find_first_of("\"\n") != std::string::npos)
+            continue;
+
+        if (c.kind == TW_KEEP_NOW)
+        {
+            writeParam(c, sent, info->name, text, false);
+            continue;
+        }
+
+        if (c.chain < 0 || (size_t)c.chain >= canvasDoc_.chains.size())
+            continue;
+
+        const thcGenEdit::Chain &chain = canvasDoc_.chains[(size_t)c.chain];
+        const int at = thcGenEdit::docIndex(chain, c.stage);
+        bool written = false;
+
+        if (at >= 0 && (size_t)at < chain.stages.size())
+            for (const thcGenEdit::Param &p : chain.stages[(size_t)at].params)
+                written |= p.name == info->name;
+
+        if (!written || !writeParam(c, sent, info->name, "", false))
+            st->params.setString(pi, "");
+    }
+}
+
 void applyEdit (const Scheduled &c);
 void applyPick (const Scheduled &c);
 void applyGrowBack (const Scheduled &c);
@@ -1322,7 +1365,7 @@ void applyScheduledAt (const Scheduled &given)
     switch (c.op)
     {
         case TW_INPUT: case TW_EDIT: case TW_PICK: case TW_GROWBACK:
-        case TW_TRYGRAPH:
+        case TW_TRYGRAPH: case TW_KEEP:
             sched_->settleReplays();
             break;
     }
@@ -1344,6 +1387,9 @@ void applyScheduledAt (const Scheduled &given)
             case TW_PARAM: case TW_INPUT:
                 return;
         }
+
+    if (c.op == TW_KEEP && !namedStage(c))
+        return;
 
     if ((c.op == TW_INPUT || c.op == TW_PARAM) && !namedStage(c))
     {
@@ -1651,6 +1697,16 @@ void applyScheduledAt (const Scheduled &given)
 
             if (ev.type == THC_IN_RELEASE && st->plugin->inputEdits())
                 captureEdits(c, st);
+
+            break;
+        }
+
+        case TW_KEEP:
+        {
+            thcStage *st = stageAt(c.chain, c.stage);
+
+            if (st != NULL && st->plugin != NULL && st->state != NULL)
+                keepStage(c, given, st);
 
             break;
         }
@@ -2070,11 +2126,14 @@ Cairo::RefPtr<Cairo::Context> canvasContext_;
  * canvasview.js drives this with no change: the element is as big as the
  * drawing, as it is for the other two, and the arithmetic comes out at 1:1.
  */
-class WebRollCanvas : public RollCanvas
+/* The shell of a canvas whose drawing is always exactly its view: the roll
+ * and the rings. */
+template <class Content>
+class WebViewCanvas : public Content
 {
 public:
-    explicit WebRollCanvas (thcScheduler *sched)
-        : RollCanvas(sched), dirty_(true),
+    explicit WebViewCanvas (thcScheduler *sched)
+        : Content(sched), dirty_(true),
           viewX_(0), viewY_(0), viewW_(0), viewH_(0) {}
 
     bool takeDirty (void)
@@ -2122,6 +2181,9 @@ private:
     bool dirty_;
     double viewX_, viewY_, viewW_, viewH_;
 };
+
+typedef WebViewCanvas<RollCanvas> WebRollCanvas;
+typedef WebViewCanvas<RingsCanvas> WebRingsCanvas;
 
 WebRollCanvas *roll_ = NULL;
 Cairo::RefPtr<Cairo::Context> rollContext_;
@@ -2176,9 +2238,42 @@ struct CanvasInput
 
 std::vector<CanvasInput> canvasInputs_;
 
+/* The piece's loops in one picture, in the mirror as the roll is. What it
+   asks for -- a gesture on a stage, a ring picked -- waits for the worker
+   to take it. */
+WebRingsCanvas *rings_ = NULL;
+Cairo::RefPtr<Cairo::Context> ringsContext_;
+std::vector<CanvasInput> ringInputs_;
+int ringPickedChain_ = -1, ringPickedStage_ = -1;
+
+WebRingsCanvas *ringsCanvas (void)
+{
+    if (rings_ == NULL && sched_ != NULL)
+    {
+        rings_ = new WebRingsCanvas(sched_);
+        rings_->sigInput.connect(
+            [](int chain, int stage, const thcInputEvent &ev)
+            {
+                ringInputs_.push_back({ chain, stage, (int)ev.type, ev.button,
+                                        ev.x, ev.y, ev.w, ev.h });
+            });
+        rings_->sigPick.connect(
+            [](int chain, int stage)
+            {
+                ringPickedChain_ = chain;
+                ringPickedStage_ = stage;
+            });
+    }
+
+    return rings_;
+}
+
 /* The channel the last press on the canvas picked (ComposerCanvas::
    channelOf), for tw_canvas_picked to hand over once; -1 for none. */
 int canvasPicked_ = -1;
+
+/* And the chain and live stage it was on, -1 for none. */
+int canvasPickedChain_ = -1, canvasPickedStage_ = -1;
 
 /* The M and S presses on chain boxes, waiting the same way: which chain,
    solo rather than mute, and what the flag is asked to become. */
@@ -5386,6 +5481,29 @@ EMSCRIPTEN_KEEPALIVE int tw_canvas_picked (void)
     return c;
 }
 
+/* The chain the last press was on, or -1 for none; and with `stage' its
+   stage. */
+EMSCRIPTEN_KEEPALIVE int tw_canvas_picked_part (int stage)
+{
+    return stage ? canvasPickedStage_ : canvasPickedChain_;
+}
+
+/* The chain and stage picked somewhere else, marked on the canvas. */
+EMSCRIPTEN_KEEPALIVE void tw_canvas_select (int chain, int stage)
+{
+    ComposerCanvas::Selection sel;
+    const int at = docOf(chain, stage);
+
+    if (canvas_ == NULL || chain < 0)
+        return;
+
+    sel.kind = at >= 0 ? ComposerCanvas::Selection::STAGE
+                       : ComposerCanvas::Selection::CHAIN;
+    sel.chain = (size_t)chain;
+    sel.index = at >= 0 ? (size_t)at : 0;
+    canvas_->select(sel);
+}
+
 EMSCRIPTEN_KEEPALIVE int tw_stage_count (int chain)
 {
     if (sched_ == NULL || chain < 0 || (size_t)chain >= sched_->chainCount())
@@ -5563,7 +5681,15 @@ EMSCRIPTEN_KEEPALIVE int tw_canvas_show (void)
         canvas_->sigPressed.connect(
             [](const ComposerCanvas::Selection &sel)
             {
+                const bool stage = sel.kind == ComposerCanvas::Selection::STAGE;
+                const bool any = stage ||
+                    sel.kind == ComposerCanvas::Selection::CHAIN ||
+                    sel.kind == ComposerCanvas::Selection::SINK;
+
                 canvasPicked_ = ComposerCanvas::channelOf(sched_, sel);
+                canvasPickedChain_ = any ? (int)sel.chain : -1;
+                canvasPickedStage_ = stage
+                    ? liveOf((int)sel.chain, (int)sel.index) : -1;
             });
 
         canvas_->sigInput.connect(
@@ -5640,6 +5766,7 @@ EMSCRIPTEN_KEEPALIVE void tw_canvas_press (double x, double y, int button,
     if (canvas_ == NULL)
         return;
 
+    canvasPickedChain_ = canvasPickedStage_ = -1;
     canvas_->pressAt(x, y, button, nPress);
 
     /* And a drag begins, as the desktop's drag gesture begins one beside
@@ -6281,6 +6408,143 @@ EMSCRIPTEN_KEEPALIVE void tw_canvas_enlarge (int chain, int stage)
 EMSCRIPTEN_KEEPALIVE int tw_canvas_dirty (void)
 {
     return canvas_ != NULL && canvas_->takeDirty() ? 1 : 0;
+}
+
+/* ---- the rings ----
+ *
+ * The mirror's third canvas, and always exactly its view like the roll. */
+EMSCRIPTEN_KEEPALIVE int tw_rings_draw (int w, int h)
+{
+    WebRingsCanvas *rings = ringsCanvas();
+
+    if (rings == NULL)
+        return -1;
+
+    cairo_t *cr = twDrawingBegin();
+
+    if (!ringsContext_)
+        ringsContext_ = Cairo::Context::create(cr);
+
+    rings->draw(ringsContext_, w, h);
+
+    return cairo2d_op_words(cr);
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_rings_viewport (double x, double y, double w,
+                                             double h)
+{
+    if (WebRingsCanvas *rings = ringsCanvas())
+        rings->setViewport(x, y, w, h);
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_rings_press (double x, double y, int button)
+{
+    if (WebRingsCanvas *rings = ringsCanvas())
+        rings->pressAt(x, y, button);
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_rings_motion (double x, double y)
+{
+    if (WebRingsCanvas *rings = ringsCanvas())
+        rings->motionTo(x, y);
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_rings_release (double x, double y, int button)
+{
+    if (WebRingsCanvas *rings = ringsCanvas())
+        rings->releaseAt(x, y, button);
+}
+
+/* `key' is a CanvasContent::Key. */
+EMSCRIPTEN_KEEPALIVE int tw_rings_key (int key)
+{
+    WebRingsCanvas *rings = ringsCanvas();
+
+    return rings != NULL && rings->keyPressed((CanvasContent::Key)key);
+}
+
+EMSCRIPTEN_KEEPALIVE void tw_rings_pick (int chain, int stage)
+{
+    if (WebRingsCanvas *rings = ringsCanvas())
+        rings->pick(chain, stage);
+}
+
+/* What the picture is of, what a gesture on it asked for since this was
+ * last called, and the ring picked by one, [-1, -1] for none:
+ *
+ *   {"rings":[{"chain","stage","channel","heard","steps",
+ *              "changes","hits":[[step,home,note,written],...]},...],
+ *    "inputs":[{"chain","stage","kind","button","x","y","w","h"},...],
+ *    "picked":[chain,stage]} */
+static std::string ringsJson_;
+
+EMSCRIPTEN_KEEPALIVE const char *tw_rings_json (void)
+{
+    WebRingsCanvas *rings = ringsCanvas();
+    std::string &o = ringsJson_;
+    char buf[256];
+    bool first = true;
+
+    o = "{\"rings\":[";
+
+    if (rings != NULL)
+        for (const RingsCanvas::Ring &r : rings->rings())
+        {
+            snprintf(buf, sizeof(buf), "%s{\"chain\":%d,\"stage\":%d,"
+                     "\"channel\":%d,\"heard\":%s,\"steps\":%d,"
+                     "\"changes\":", first ? "" : ",", r.chain, r.stage,
+                     r.channel, r.heard ? "true" : "false", r.ring.steps);
+            o += buf;
+            jsonString(o, r.changes);
+            o += ",\"hits\":[";
+            first = false;
+
+            for (int h = 0; h < r.ring.hitCount; h++)
+            {
+                const thcRingHit &hit = r.ring.hits[h];
+
+                snprintf(buf, sizeof(buf), "%s[%d,%d,%d,%d]", h ? "," : "",
+                         hit.step, hit.home, hit.note, hit.written);
+                o += buf;
+            }
+
+            o += "]}";
+        }
+
+    o += "],\"inputs\":[";
+    first = true;
+
+    for (const CanvasInput &in : ringInputs_)
+    {
+        snprintf(buf, sizeof(buf), "%s{\"chain\":%d,\"stage\":%d,"
+                 "\"kind\":%d,\"button\":%d,\"x\":%.9g,\"y\":%.9g,"
+                 "\"w\":%.9g,\"h\":%.9g}", first ? "" : ",", in.chain,
+                 in.stage, in.kind, in.button, in.x, in.y, in.w, in.h);
+        o += buf;
+        first = false;
+    }
+
+    snprintf(buf, sizeof(buf), "],\"picked\":[%d,%d]}", ringPickedChain_,
+             ringPickedStage_);
+    o += buf;
+
+    ringInputs_.clear();
+    ringPickedChain_ = ringPickedStage_ = -1;
+
+    return o.c_str();
+}
+
+/* Where a step of a ring is drawn, in the element's pixels; -1 for none. */
+EMSCRIPTEN_KEEPALIVE double tw_rings_step (int chain, int stage, int step,
+                                           int vertical)
+{
+    WebRingsCanvas *rings = ringsCanvas();
+    double x, y;
+
+    if (rings == NULL || !rings->stepAt(chain, stage, step, x, y))
+        return -1;
+
+    return vertical ? y : x;
 }
 
 /* ---- the piano roll ----
@@ -8102,6 +8366,24 @@ EMSCRIPTEN_KEEPALIVE const char *tw_gen_set_inline (const char *text,
 EMSCRIPTEN_KEEPALIVE const char *tw_gen_set_inline_why (void)
 {
     return inlineWhy_.c_str();
+}
+
+/* `kind' is TW_KEEP_NOW or TW_KEEP_WRITTEN. */
+EMSCRIPTEN_KEEPALIVE void tw_keep (double at, const char *chainName,
+                                   const char *stageName, int chain,
+                                   int stage, int kind)
+{
+    Scheduled c = {};
+
+    c.at = at;
+    c.op = TW_KEEP;
+    c.chain = chain;
+    c.stage = stage;
+    c.kind = kind;
+    c.chainName = chainName ? chainName : "";
+    c.stageName = stageName ? stageName : "";
+
+    schedule(c);
 }
 
 static Scheduled inputOf (double at, int chain, int stage, int kind,
