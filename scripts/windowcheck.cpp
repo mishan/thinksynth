@@ -1355,9 +1355,21 @@ checkRoutedArgs (TestWindow *win)
     if (args == NULL)
         return;
 
+    /* The channel, the controller, the minimum and the maximum. */
+    std::vector<Gtk::SpinButton *> boxes;
+
+    collectUnder<Gtk::SpinButton>(win->midiMap_, boxes);
+    check(boxes.size() >= 4, "...over a range");
+    if (boxes.size() < 4)
+        return;
+    boxes[2]->set_value(1);
+    boxes[3]->set_value(2);
+
     load("rhodes.dsp");
-    check(args->get_active_id() == "bark",
-          "...and the one picked is still picked once it is loaded again");
+    check(args->get_active_id() == "bark" && boxes[2]->get_value() == 1 &&
+              boxes[3]->get_value() == 2,
+          "...and the one picked is still picked once it is loaded again, "
+          "with its range");
 
     load("tonewheel.dsp");
     check(!args->get_active_id().empty() && !args->set_active_id("bark") &&
