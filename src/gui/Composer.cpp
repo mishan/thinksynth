@@ -40,6 +40,7 @@
 #include "thcGenEdit.h"
 #include "thcMidiExport.h"
 #include "PianoRoll.h"
+#include "RingsView.h"
 #include "Dialogs.h"
 #include "GenCatalog.h"
 #include "ItemBrowser.h"
@@ -182,6 +183,8 @@ Composer::Composer (thSynth *synth)
             showSession_.emit();
             session_.open(section, chain);
         });
+    canvas_->sigKeep.connect([this](size_t chain, size_t stage)
+        { keepStage(chain, stage, false); });
     canvas_->sigFreeze.connect(
         sigc::mem_fun(*this, &Composer::onCanvasFreeze));
 
@@ -237,7 +240,11 @@ Composer::Composer (thSynth *synth)
         [this](thSessionEdit edit, std::string then)
         { onSessionEdit(edit, then); });
     session_.signal_picked().connect(
-        [this](int channel) { channelPicked_.emit(channel); });
+        [this](size_t chain, int channel)
+        {
+            pickChain(chain, true);
+            pickChannel(channel);
+        });
 
     /* The roll's place: the roll itself reads the scheduler, so it is made
        with it, in start(). */
@@ -345,6 +352,13 @@ Composer::start (void)
     roll_->set_vexpand(true);
     rollBox_.append(*roll_);
 
+    rings_ = manage(new RingsView(sched_));
+    rings_->set_hexpand(true);
+    rings_->set_vexpand(true);
+    rings_->sigPick.connect(sigc::mem_fun(*this, &Composer::onRingPicked));
+    rings_->sigInput.connect(sigc::mem_fun(*this, &Composer::onRingInput));
+    ringsBox_.append(*rings_);
+
     loadComposers();
 
     drawTimer_ = Glib::signal_timeout().connect(
@@ -406,12 +420,16 @@ Composer::~Composer (void)
     for (sigc::connection &c : playedConns_)
         c.disconnect();
 
-    /* The roll reads the scheduler, so it goes first: out of its box,
-       which frees it. */
+    /* The roll and the rings read the scheduler, so they go first: out of
+       their boxes, which frees them. */
     if (roll_ != NULL)
         rollBox_.remove(*roll_);
 
+    if (rings_ != NULL)
+        ringsBox_.remove(*rings_);
+
     roll_ = NULL;
+    rings_ = NULL;
 
     /* The tracks point into the scheduler's stages. */
     seq_.setPiece(NULL, NULL);
@@ -2077,6 +2095,8 @@ Composer::parseWork (void)
     seq_.setPiece(&doc_, sched_);
     refreshSession();
     rebuildEditor();
+    rings_->describe();
+    showPart();
     updateTransportButtons();
     parsed_.emit();
 }
@@ -2844,6 +2864,8 @@ Composer::onDrawTimer (void)
     for (GrowthView *view : growthViews_)
         view->tick();
 
+    showChanges();
+
     /* The transport can stop without anyone pressing Pause: a piece
        whose arrangement ends (`section end;') stops itself when its last
        section is over. The transport has to say so, and this is the only
@@ -3154,12 +3176,13 @@ void
 Composer::onCanvasSelection (const ComposerCanvas::Selection &sel)
 {
     rebuildSelection();
+    showPart();
 
     /* Ask for Selection, whether or not it is in view -- a stage picked
        is a stage to edit, and nothing else says where that is done -- but
        not for a click that deselected: clearing the canvas and being
        thrown into an empty pane reads as the window losing its place. */
-    if (sel.kind != ComposerCanvas::Selection::NONE)
+    if (sel.kind != ComposerCanvas::Selection::NONE && !quietly_)
         showSelection_.emit();
 }
 
@@ -3169,10 +3192,143 @@ Composer::onCanvasSelection (const ComposerCanvas::Selection &sel)
 void
 Composer::onCanvasPressed (const ComposerCanvas::Selection &sel)
 {
-    const int channel = ComposerCanvas::channelOf(sched_, sel);
+    pickChannel(ComposerCanvas::channelOf(sched_, sel));
+}
 
-    if (channel >= 0)
-        channelPicked_.emit(channel);
+void
+Composer::pickChannel (int channel)
+{
+    if (channel < 0)
+        return;
+
+    picking_ = true;
+    channelPicked_.emit(channel);
+    picking_ = false;
+}
+
+int
+Composer::ringOf (size_t ci)
+{
+    for (size_t si = 0; si < doc_.chains[ci].stages.size(); si++)
+    {
+        thcStage *s = liveStage(ci, si);
+
+        if (s != NULL && s->plugin->hasRing())
+            return (int)si;
+    }
+
+    return -1;
+}
+
+void
+Composer::pickStage (size_t ci, size_t si, bool show)
+{
+    ComposerCanvas::Selection sel;
+
+    sel.kind = ComposerCanvas::Selection::STAGE;
+    sel.chain = ci;
+    sel.index = si;
+    quietly_ = !show;
+    canvas_->select(sel);
+    quietly_ = false;
+}
+
+/* A chain with no stage named: the one already picked if it has it, then
+ * its ring, then its first. */
+void
+Composer::pickChain (size_t ci, bool show)
+{
+    if (ci >= doc_.chains.size() || doc_.chains[ci].stages.empty())
+        return;
+
+    const ComposerCanvas::Selection &sel = canvas_->selection();
+
+    if (sel.kind == ComposerCanvas::Selection::STAGE && sel.chain == ci)
+        return;
+
+    pickStage(ci, (size_t)std::max(ringOf(ci), 0), show);
+}
+
+void
+Composer::followChannel (int channel)
+{
+    if (picking_ || !started_)
+        return;
+
+    auto channelOf = [this](size_t ci)
+    {
+        ComposerCanvas::Selection sel;
+
+        sel.kind = ComposerCanvas::Selection::CHAIN;
+        sel.chain = ci;
+
+        return ComposerCanvas::channelOf(sched_, sel);
+    };
+
+    /* Two parts on one channel: the one picked stays. */
+    if (ComposerCanvas::channelOf(sched_, canvas_->selection()) == channel)
+        return;
+
+    for (size_t ci = 0; ci < doc_.chains.size(); ci++)
+        if (channelOf(ci) == channel)
+        {
+            pickChain(ci, false);
+            return;
+        }
+}
+
+/* The part picked, in the views other than the canvas. */
+void
+Composer::showPart (void)
+{
+    const ComposerCanvas::Selection &sel = canvas_->selection();
+    const bool of = (sel.kind == ComposerCanvas::Selection::CHAIN ||
+                     sel.kind == ComposerCanvas::Selection::STAGE ||
+                     sel.kind == ComposerCanvas::Selection::SINK) &&
+                    sel.chain < doc_.chains.size();
+    const int at = !of ? -1
+        : sel.kind == ComposerCanvas::Selection::STAGE ? (int)sel.index
+                                                       : ringOf(sel.chain);
+
+    session_.setPart(of ? doc_.chains[sel.chain].name : "");
+    rings_->showPick(at < 0 ? -1 : (int)sel.chain,
+                 at < 0 ? -1 : thcGenEdit::liveIndex(doc_.chains[sel.chain],
+                                                     (size_t)at));
+}
+
+void
+Composer::onRingPicked (int chain, int stage)
+{
+    if (chain < 0 || (size_t)chain >= doc_.chains.size())
+        return;
+
+    const int si = thcGenEdit::docIndex(doc_.chains[(size_t)chain], stage);
+
+    if (si < 0)
+        return;
+
+    pickStage((size_t)chain, (size_t)si, true);
+    pickChannel(ComposerCanvas::channelOf(sched_, canvas_->selection()));
+}
+
+/* A ring turned in Rings: the gesture its own picture would have taken on
+ * the canvas, and written into the piece as it ends, as there. */
+void
+Composer::onRingInput (int chain, int stage, const thcInputEvent &ev)
+{
+    if (chain < 0 || (size_t)chain >= doc_.chains.size())
+        return;
+
+    const int si = thcGenEdit::docIndex(doc_.chains[(size_t)chain], stage);
+    thcStage *s = si < 0 ? NULL : liveStage((size_t)chain, (size_t)si);
+
+    if (s == NULL || !s->plugin->hasInput())
+        return;
+
+    thcScheduler::input(s, ev);
+
+    if (ev.type == THC_IN_RELEASE && s->plugin->inputEdits())
+        captureStage((size_t)chain, (size_t)si, false);
 }
 
 /* A knob, selected on the canvas: its shape, and what it drives.
@@ -3799,6 +3955,8 @@ Composer::rebuildEditor (void)
        nulling one that lives on elsewhere forgets a widget still on screen
        and still connected. */
     selBox_ = NULL;
+    changed_ = NULL;
+    keep_ = back_ = NULL;
     growthViews_.clear();
 
     while (Gtk::Widget *child = editorBox_.get_first_child())
@@ -3838,6 +3996,8 @@ Composer::rebuildSelection (void)
         return;
 
     growthViews_.clear();
+    changed_ = NULL;
+    keep_ = back_ = NULL;
 
     while (Gtk::Widget *child = selBox_->get_first_child())
         selBox_->remove(*child);
@@ -4715,12 +4875,8 @@ Composer::captureStage (size_t ci, size_t si, bool report)
         std::string text;
 
         /* Nothing captured is not the same as an empty capture: an
-           accent pattern cleared of every mark is "", and is written.
-           What the piece made of the stage by itself only where it was
-           asked for, never at the end of a gesture. */
-        const bool kept = report && s->plugin->keep(s->state, pi, text);
-
-        if (!kept && !s->plugin->capture(s->state, pi, text))
+           accent pattern cleared of every mark is "", and is written. */
+        if (!s->plugin->capture(s->state, pi, text))
             continue;
 
         const thcPlugin::ParamInfo *info = s->plugin->paramInfo(pi);
@@ -4791,7 +4947,7 @@ Composer::captureStage (size_t ci, size_t si, bool report)
         }
 
         if (!applyParam(ci, si, info->name,
-                        quoted ? "\"" + text + "\"" : text, !kept))
+                        quoted ? "\"" + text + "\"" : text))
             return false;
 
         baseline_[key] = text;
@@ -4807,6 +4963,71 @@ Composer::captureStage (size_t ci, size_t si, bool report)
         status_->set_text("this stage had nothing to capture");
 
     return refused.empty();
+}
+
+/* What the piece has made of a stage by itself, which no gesture writes: only
+ * a person asking. What is kept is what plays, so the chain is not composed
+ * again for it. */
+bool
+Composer::keepStage (size_t ci, size_t si, bool written)
+{
+    thcStage *s = liveStage(ci, si);
+
+    if (s == NULL)
+        return false;
+
+    for (int pi = 0; pi < s->plugin->paramCount(); pi++)
+    {
+        const thcPlugin::ParamInfo *info = s->plugin->paramInfo(pi);
+        std::string text;
+
+        if (info == NULL || info->type != THC_PARAM_STRING ||
+            !s->plugin->keep(s->state, pi, text) ||
+            text.find_first_of("\"\n") != std::string::npos)
+            continue;
+
+        bool inFile = false;
+
+        for (const thcGenEdit::Param &p : doc_.chains[ci].stages[si].params)
+            inFile = inFile || p.name == info->name;
+
+        if (written && !inFile)
+            s->params.setString(pi, "");
+        else if (!applyParam(ci, si, info->name,
+                             written ? "\"\"" : "\"" + text + "\"", false))
+            return false;
+    }
+
+    status_->set_text(written ? "back as written"
+                              : "kept into the piece; Save to keep it");
+    showChanges();
+    canvas_->queue_draw();
+
+    return true;
+}
+
+void
+Composer::showChanges (void)
+{
+    const ComposerCanvas::Selection &sel = canvas_->selection();
+    int count = 0;
+    bool kept = true;
+
+    if (changed_ == NULL ||
+        sel.kind != ComposerCanvas::Selection::STAGE ||
+        !canvas_->changes(sel.chain, sel.index, count, kept))
+        return;
+
+    const std::string text = count == 0 ? "As written"
+        : (count == 1 ? "1 hit changed" : std::to_string(count) +
+                                          " hits changed") +
+          (kept ? std::string(", and kept") : std::string());
+
+    if (changed_->get_text() != text)
+        changed_->set_text(text);
+
+    keep_->set_sensitive(!kept);
+    back_->set_sensitive(count > 0 || !kept);
 }
 
 void
@@ -4925,13 +5146,40 @@ Composer::buildStageSelection (size_t ci, size_t si)
     lbl->set_xalign(0);
     selBox_->append(*lbl);
 
+    std::map<std::string, thcPlugin *>::iterator found =
+        composers_.find(stage.plugin);
+
+    if (found != composers_.end() && found->second->hasKeep())
+    {
+        Gtk::Box *row = manage(new Gtk::Box(Gtk::Orientation::HORIZONTAL, 6));
+
+        changed_ = manage(new Gtk::Label());
+        keep_ = manage(new Gtk::Button("_Keep", true));
+        back_ = manage(new Gtk::Button("_As written", true));
+
+        changed_->set_xalign(0);
+        changed_->set_hexpand(true);
+        keep_->set_tooltip_text("Write what this stage is playing now into "
+                                "the piece");
+        back_->set_tooltip_text("Take back every change, and play what was "
+                                "written");
+
+        keep_->signal_clicked().connect(
+            [this, ci, si] { keepStage(ci, si, false); });
+        back_->signal_clicked().connect(
+            [this, ci, si] { keepStage(ci, si, true); });
+
+        row->append(*changed_);
+        row->append(*keep_);
+        row->append(*back_);
+        selBox_->append(*row);
+        showChanges();
+    }
+
     /* Every registered param, whether or not the file writes it --
        editing one that exists only as a default inserts the line.
        Reordering is a drag on the canvas now, so the buttons here are
        down to the one thing a drag cannot say. */
-    std::map<std::string, thcPlugin *>::iterator found =
-        composers_.find(stage.plugin);
-
     if (found != composers_.end())
     {
         selBox_->append(*makeStageParams(ci, si));
@@ -4992,7 +5240,8 @@ Composer::buildStageSelection (size_t ci, size_t si)
        because capturing is deliberately a separate act from clicking: a
        click is a performance and changes what is playing, and writing it
        into the file is a decision about the piece. */
-    if (found != composers_.end() && found->second->hasCapture())
+    if (found != composers_.end() && found->second->hasCapture() &&
+        !found->second->hasKeep())
     {
         Gtk::Button *cap = manage(new Gtk::Button("Capture to file"));
 

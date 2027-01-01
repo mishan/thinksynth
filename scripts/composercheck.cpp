@@ -76,6 +76,7 @@
 #include "thcMidiFile.h"
 #include "gui/ItemBrowser.h"
 #include "gui/PianoRoll.h"
+#include "gui/RingsView.h"
 
 /* The five application-wide signals gthSignal.h declares, defined here
  * because main.cpp defines them there and this harness is not main.cpp.
@@ -171,6 +172,7 @@ public:
     using Composer::acts_;
     using Composer::saveAct_;
     using Composer::roll_;
+    using Composer::rings_;
     using Composer::sched_;
     using Composer::selBox_;
     using Composer::growthViews_;
@@ -2267,7 +2269,7 @@ runKeepDrift (const std::string &pluginPath)
     collect(static_cast<Gtk::Widget *>(win->selBox_), all);
 
     for (Gtk::Button *b : all)
-        if (b->get_label() == "Capture to file")
+        if (b->get_label() == "_Keep")
             g_signal_emit_by_name(b->gobj(), "clicked");
 
     /* Past the 200 ms an edit is left to settle before its chain is
@@ -2287,12 +2289,204 @@ runKeepDrift (const std::string &pluginPath)
 
     check(readAll(win->workPath_).find("changes = \"" + drifted + "\"") !=
               std::string::npos && after == drifted,
-          "Capture to file writes a ring's drift, and it plays on as kept");
+          "Keep writes a ring's drift, and it plays on as kept");
 
     if (after != drifted)
         printf("      \"%s\" kept, \"%s\" playing\n", drifted.c_str(),
                after.c_str());
 
+    delete win;
+    std::filesystem::remove_all(tmp);
+
+    return failures;
+}
+
+/* One part is picked at a time, whichever view it is picked in: Rings, the
+ * canvas, Session or its channel. And a ring that has changed says so on the
+ * canvas, with a Keep there. */
+static int
+runRings (const std::string &pluginPath)
+{
+    const std::string tmp = stagePiece(
+        "name \"rings\";\nseed 5;\ntempo 120;\n"
+        "instrument a { dsp \"organ0.dsp\"; };\n"
+        "instrument b { dsp \"organ0.dsp\"; };\n"
+        "section one 2 bars { };\nsection two 2 bars { };\n"
+        "chain still {\n"
+        "    stage ring gen::euclid { steps = 8; fills = 3; "
+        "notes = \"C3\"; period = 0.25 beats; };\n"
+        "    sink { instrument = a; };\n"
+        "};\n"
+        "chain loose {\n"
+        "    stage wave math::mul { in0 = 0.5; in1 = 0.5; };\n"
+        "    stage ring gen::euclid { steps = 16; fills = 5; "
+        "notes = \"C4 E4 G4\"; period = 0.02 s; drift = 1; };\n"
+        "    sink { instrument = b; };\n"
+        "};\n");
+
+    if (tmp.empty())
+    {
+        fail("could not make a scratch piece");
+        return failures;
+    }
+
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    TestComposer *win = new TestComposer(&synth);
+    Gtk::Window around;
+
+    around.set_default_size(400, 400);
+    around.set_child(win->ringsView());
+    win->setSessionShown(true);
+    win->setEditing(true);
+    pump(10);
+
+    int channel = -1;
+
+    win->signal_channel_picked().connect([&](int c) { channel = c; });
+
+    auto picked = [&](size_t chain)
+    {
+        const ComposerCanvas::Selection &sel = win->canvas_->selection();
+        SessionView &session = win->sessionView();
+
+        return sel.kind == ComposerCanvas::Selection::STAGE &&
+               sel.chain == chain &&
+               win->doc_.chains[chain].stages[sel.index].name == "ring" &&
+               session.cell((int)chain + 1, 0)->has_css_class("part") &&
+               !session.cell(2 - (int)chain, 0)->has_css_class("part");
+    };
+    auto rotate = [&](size_t chain)
+    {
+        for (const thcGenEdit::Stage &s : win->doc_.chains[chain].stages)
+            for (const thcGenEdit::Param &p : s.params)
+                if (p.name == "rotate")
+                    return p.valueText;
+
+        return std::string();
+    };
+    auto at = [&](int chain, int step, double &x, double &y)
+    {
+        win->rings_->draw(Cairo::Context::create(Cairo::ImageSurface::create(
+            Cairo::Surface::Format::ARGB32, 400, 400)), 400, 400);
+
+        return win->rings_->stepAt(chain, 0, step, x, y);
+    };
+    double x = 0, y = 0;
+
+    if (win->doc_.chains.size() != 2 || win->rings_->rings().size() != 2)
+    {
+        fail("the scratch piece has no two rings");
+        delete win;
+        return failures;
+    }
+
+    int shown = win->selectionShown_;
+
+    at(1, 0, x, y);
+    win->rings_->pressAt(x, y, 1);
+    win->rings_->releaseAt(x, y, 1);
+    pump(4);
+    check(picked(1) && win->selectionShown_ > shown &&
+          channel == win->sched_->instrument("b")->channel &&
+          rotate(1).empty(),
+          "a ring pressed is the part picked on the canvas and in Session, "
+          "and its channel, and is written nowhere");
+
+    at(0, 0, x, y);
+    win->rings_->pressAt(x, y, 1);
+    at(0, 1, x, y);
+    win->rings_->motionTo(x, y);
+    at(0, 2, x, y);
+    win->rings_->motionTo(x, y);
+    win->rings_->releaseAt(x, y, 1);
+    pump(4);
+    check(picked(0) && rotate(0) == "6" && rotate(1).empty() &&
+          readAll(win->workPath_).find("rotate = 6") != std::string::npos,
+          "a ring dragged round by two steps is turned by two in the piece");
+
+    ComposerCanvas::Selection sel;
+
+    sel.kind = ComposerCanvas::Selection::STAGE;
+    sel.chain = 1;
+    sel.index = win->doc_.chains[1].stages.size() - 1;
+    win->canvas_->select(sel);
+    win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+    pump(4);
+    check(picked(1) && rotate(1) == "15" && rotate(0) == "6",
+          "a stage picked on the canvas is the ring the arrows turn");
+
+    channel = -1;
+    win->sessionView().press(1, 0, false);
+    win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+    pump(4);
+    check(picked(0) && rotate(0) == "5" && rotate(1) == "15" &&
+          channel == win->sched_->instrument("a")->channel,
+          "a chain's name in Session picks its ring, and its channel");
+
+    win->rings_->key(GDK_KEY_Down, Gdk::ModifierType());
+    pump(4);
+    check(picked(1) && channel == win->sched_->instrument("b")->channel,
+          "Down picks the next ring in");
+
+    shown = win->selectionShown_;
+    win->followChannel(win->sched_->instrument("a")->channel);
+    pump(4);
+    check(picked(0) && win->selectionShown_ == shown,
+          "a channel picked elsewhere picks the part on it, and brings "
+          "nothing up");
+
+    /* Drifted, and kept from its box. */
+    check(!win->canvas_->keepAt(1, sel.index, x, y),
+          "a ring as written has no Keep on the canvas");
+
+    win->sched_->start();
+    for (int i = 0; i < 200; i++)
+        win->sched_->stepTransport(0.05);
+    win->sched_->stop();
+
+    int count = 0;
+    bool kept = true;
+
+    win->canvas_->changes(1, sel.index, count, kept);
+
+    const bool drifted = count > 0 && !kept &&
+                         win->canvas_->keepAt(1, sel.index, x, y);
+
+    if (drifted)
+    {
+        win->canvas_->pressAt(x, y, 1, 1);
+        win->canvas_->releaseAt(x, y, 1);
+    }
+
+    pump(4);
+
+    int after = 0;
+
+    win->canvas_->changes(1, sel.index, after, kept);
+    check(drifted && kept && after == count && picked(0) &&
+          !win->canvas_->keepAt(1, sel.index, x, y) &&
+          readAll(win->workPath_).find("changes = \"") != std::string::npos,
+          "one that has changed has, which writes it down and goes");
+
+    win->canvas_->select(sel);
+    pump(4);
+
+    std::vector<Gtk::Button *> all;
+
+    collect(static_cast<Gtk::Widget *>(win->selBox_), all);
+
+    for (Gtk::Button *b : all)
+        if (b->get_label() == "_As written")
+            g_signal_emit_by_name(b->gobj(), "clicked");
+
+    pump(4);
+    win->canvas_->changes(1, sel.index, after, kept);
+    check(after == 0 && kept &&
+          readAll(win->workPath_).find("changes = \"\"") !=
+              std::string::npos,
+          "As written takes back what was kept");
+
+    around.unset_child();
     delete win;
     std::filesystem::remove_all(tmp);
 
@@ -3980,6 +4174,9 @@ main (int argc, char **argv)
 
             if (rc == 0)
                 rc = runKeepDrift(pluginPath);
+
+            if (rc == 0)
+                rc = runRings(pluginPath);
 
             if (rc == 0)
                 rc = runExportMidi(pluginPath);

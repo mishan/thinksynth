@@ -2286,6 +2286,30 @@ run (const std::string &pluginPath, const std::string &dsp)
               "one, and is marked");
         checkAccessible(win, "the session");
 
+        {
+            ComposerCanvas *canvas = ComposerPeek::canvas(win->composer_);
+
+            canvas->select(ComposerCanvas::Selection());
+            win->selectChannel(0);
+            pump(2);
+
+            const bool none = canvas->selection().kind ==
+                              ComposerCanvas::Selection::NONE;
+
+            win->selectChannel(4);
+            pump(2);
+            check(none && canvas->selection().kind ==
+                              ComposerCanvas::Selection::STAGE,
+                  "a channel picked is the part that plays on it, and one "
+                  "nothing plays on picks none");
+        }
+
+        activate(win, "pane-ringsview");
+        pump(4);
+        check(win->panes_->isVisible("ringsview") &&
+              ticked(win, "ringsview"), "the rings' tick raises them");
+        checkAccessible(win, "the rings");
+
         activate(win, "pane-composerview");
         pump(4);
 

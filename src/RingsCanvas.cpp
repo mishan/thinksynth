@@ -64,6 +64,7 @@ RingsCanvas::rings (void) const
 
             r.chain = (int)c;
             r.stage = (int)s;
+            r.name = chain->name;
             r.channel = ComposerCanvas::channelOf(sched_, sel);
             r.heard = sched_->audible(*chain) &&
                 (section < 0 ||
