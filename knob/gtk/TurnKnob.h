@@ -20,11 +20,12 @@
 #define TURN_KNOB_H
 
 /*
- * A knob, or an upright fader, for GTK4: the web's <turn-knob> (../README.md)
+ * A knob, an upright fader or a flat bar, for GTK4: the web's <turn-knob> (../README.md)
  * with the same properties, signals and rules.
  *
  * One stop for the Tab key: the face, a slider to a screen reader. The name is
- * above it, and the value below is a button that opens a box to type in.
+ * above it, and the value below is a button that opens a box to type in; a bar
+ * has both on it.
  */
 
 #include <gtkmm.h>
@@ -34,7 +35,7 @@
 class TurnKnob : public Gtk::Box
 {
 public:
-    enum class Shape { KNOB, FADER };
+    enum class Shape { KNOB, FADER, BAR };
 
     explicit TurnKnob (const turnknob::Control &control = {},
                        const Glib::ustring &label = "",
@@ -63,6 +64,24 @@ public:
 
     /* The color of the value's arc. */
     void setPaint (const Gdk::RGBA &color);
+    /* What it draws with, for a picture beside it. */
+    Gdk::RGBA color (turnknob::Color c) const;
+
+    /* How far along its travel it is, 0 to 1. */
+    double position (void) const;
+    /* A drag by a hand on something else, a picture of this knob's value: to
+       where a turn that far along would land, from `take', which says whether
+       there is anything to turn, till `letGo', which can put back the value
+       from before. */
+    bool take (void);
+    void turnTo (double p, bool fine = false);
+    void letGo (bool keep = true);
+
+    /* Where a widget is in its window. A drag is told in the widget's own
+       pixels, which move with a panel that scrolls to show what has just had
+       the focus. */
+    struct Place { double x, y; };
+    static Place placeOf (Gtk::Widget &w);
 
     /* The slider, for whatever names or describes this from outside. */
     Gtk::Widget &face (void) { return *face_; }
@@ -71,6 +90,8 @@ public:
        value differs from before it. A handler must not delete the knob. */
     sigc::signal<void(void)> &signalInput (void) { return input_; }
     sigc::signal<void(void)> &signalChange (void) { return change_; }
+    /* For whatever draws the value too: it may be another, whoever set it. */
+    sigc::signal<void(void)> &signalShown (void) { return shown_; }
 
 protected:
     /* What the event controllers say, in the face's pixels. */
@@ -98,6 +119,8 @@ private:
     void endDrag (void);
     void settle (void);
     void sayWrong (bool wrong);
+    void layOut (void);
+    bool onNumber (double x, double y) const;
     void watchFace (void);
     void watchBox (void);
     void render (void);
@@ -115,11 +138,15 @@ private:
 
     std::optional<turnknob::Drag> drag_;
     bool dragged_ = false;
+    bool elsewhere_ = false;    /* the drag is by `take' */
+    Place start_ = { 0, 0 };    /* of the face, at a press */
     double lastX_ = 0, lastY_ = 0;
     std::optional<turnknob::Tap> tap_;
     sigc::connection settling_;
     std::vector<sigc::connection> watch_;   /* to the parts' signals */
 
+    Gtk::Overlay bar_;          /* the face under the words, for a bar */
+    Gtk::Box words_;
     Gtk::Label name_;
     Gtk::DrawingArea *face_;
     Gtk::Stack value_;
@@ -130,7 +157,7 @@ private:
     Glib::ustring was_;         /* the box's text as it opened */
     Glib::ustring said_;        /* the last value given a screen reader */
 
-    sigc::signal<void(void)> input_, change_;
+    sigc::signal<void(void)> input_, change_, shown_;
 };
 
 #endif /* TURN_KNOB_H */
