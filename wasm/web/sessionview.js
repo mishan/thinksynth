@@ -66,6 +66,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
     let grid = null;
     let current = -1;
+    let part = null;            /* the name of the one picked */
     let running = false;
     let at = { r: 1, c: 1 };
     let cued = -1;
@@ -310,9 +311,9 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
         if (c === 0)
         {
-            if (row.channel >= 0)
-                onPick(row.channel);
-            else
+            if (!row.knob)
+                onPick(row.channel, row.name);
+            if (row.channel < 0)
                 say(row.knob ? `@${row.name} is a knob, not a channel`
                              : `${row.name} plays no channel`);
             return;
@@ -387,6 +388,22 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             (col.playing ? running ? 'playing; ' : 'starts here; ' : '') +
             (col.cued ? 'cued; ' : '') +
             'Enter cues it, Shift+Enter for the next bar');
+    }
+
+    /* The part picked, which its channel's mark does not say: two may be on
+       one, and one on none. */
+    function markPart ()
+    {
+        for (const th of root.querySelectorAll('[data-part]'))
+        {
+            const on = th.dataset.part === part;
+
+            th.classList.toggle('part', on);
+            if (on)
+                th.setAttribute('aria-current', 'true');
+            else
+                th.removeAttribute('aria-current');
+        }
     }
 
     function draw (g, channel, focus = null)
@@ -464,6 +481,8 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             th.dataset.r = String(i + 1);
             th.dataset.c = '0';
             th.setAttribute('role', 'rowheader');
+            if (!row.knob)
+                th.dataset.part = row.name;
             th.className = (row.knob ? 'knob ' : '') +
                            (row.knob || row.notes ? '' : 'quiet ') +
                            (mine ? 'current' : '');
@@ -506,6 +525,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             el.setAttribute('tabindex', '-1');
 
         root.replaceChildren(table);
+        markPart();
 
         const followed = fresh
             ? g.columns.findIndex((col) => col.name === follow) : -1;
@@ -520,6 +540,11 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
     return {
         draw,
+        pick: (name) =>
+        {
+            part = name;
+            markPart();
+        },
 
         /* The keyboard to a chain's cell in a section, both by number, from
            a press elsewhere. The pane may have come up under the pointer,

@@ -1048,6 +1048,13 @@ export async function createSynth (ctx, { windowlen = 128,
            panelEdit's `amp' is what moves it. */
         levels: (channels) => ask({ type: 'levels', channels })
             .then((m) => m.levels),
+        /* What a stage has drifted to, written into the piece -- to come back
+           with the param edits -- or, `written', put back as the piece
+           has it without it. */
+        keep: ({ at = -1, chain, stage, chainName, stageName,
+                 written = false }) =>
+            post({ type: 'keep', at, chain, stage, chainName, stageName,
+                   written }),
         levelWrite: (channel) => post({ type: 'levelwrite', channel }),
 
         /* The whole mix, 1 for as it is. */

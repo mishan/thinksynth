@@ -32,9 +32,10 @@ moved, split and tabbed (mullion). The solo browser page is a fixed frame
 ### The solo page
 
 The stage is in the middle. Channels (and the piece's knobs) is a column on its
-left, Instrument (Patch params) a column on its right, and Keys runs under them.
-The piano roll is a strip on the stage, folded to its name until opened. A
-sequence has no left column, as each track heads its own channel.
+left, Instrument (Patch params) a column on its right, under the part picked in
+a piece, and Keys runs under them. The piano roll is a strip on the stage,
+folded to its name until opened. A sequence has no left column, as each track
+heads its own channel.
 
 The stage shows one of the mode's views, chosen on tabs above it:
 
@@ -42,7 +43,7 @@ The stage shows one of the mode's views, chosen on tabs above it:
 |---|---|
 | Sequence | Steps |
 | Band | Band |
-| Piece | Canvas, Session, Text, Video, and Steps when the piece has grids |
+| Piece | Rings when the piece has rhythm rings, Canvas, Session, Text, Video, and Steps when it has grids |
 | Patch | Graph, Text, Grow (with the graph under it) |
 
 Anything the mode has that is no view of it and in no column is a **guest**:
@@ -91,6 +92,8 @@ screen and comes back with its mode.
 | `controller` | Controller | - | all |
 | `knobs` | - | The piece's knobs | piece, band |
 | `sessionview` | Session | Session | piece, band |
+| `ringsview` | - | Rings | piece |
+| `partview` | - | Part | piece |
 | `piecesource` | - | Piece source (.gen) | sequence, piece, band |
 | `patchsource` | - | Patch source (.dsp) | patch, growing |
 | `growview` | - | Grow | growing |
@@ -112,6 +115,9 @@ Panes on only one side:
   plays on from where it was. The desktop's Piece settings (the piece, its
   knobs, scales, presets and MIDI) are the browser page's knobs, with the rest
   in the piece source.
+- **Not built yet.** Rings and Part are on the solo page only. The picture is
+  `src/RingsCanvas.h`, which draws on either side; the room page and the
+  desktop have no pane for it.
 - **Not decided.** On the desktop, Channels is in every mode; on the browser
   page, patch modes have none because they play one patch on channel 1.
 
@@ -157,6 +163,17 @@ channel of the mode it was entered from.
 A canvas pick that arrives late (the browser page asks the engine in a worker)
 is dropped if the person picked again since, changed mode or loaded another
 piece. Each press carries a counter (`pickSerial`) for this.
+
+### The current part
+
+On the solo page a piece has a **current part** too: a chain, and the stage of
+it that was pressed, or its ring, or its first. Part shows it: the few of its
+parameters a hand goes to first as knobs, all of them under those, and, for a
+ring that drifts, Keep and As written. `pickPart` in `wasm/web/main.js` is its
+one writer. A ring, a stage or chain on the canvas, and a name in Session pick
+a part, and its channel with it; a channel picked any other way picks the first
+part that plays on it, unless the current one does. It is marked in every view
+and held by name, so an edit that moves chains keeps it.
 
 ## 4. The keys
 

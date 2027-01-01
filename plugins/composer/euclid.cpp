@@ -174,6 +174,11 @@ struct State {
     Layout           laid;
     bool             dropped;
     int              drifted;   /* the cycle last asked whether to change */
+
+    /* For composer_ring: when this cycle began, how long a step is, and
+       where in each pool it began. */
+    double           cycleAt, stepLen;
+    int              cycleOnset, cycleFill;
     std::mt19937     rng;
     std::vector<int> own;       /* the pool's pitches, each once, rising */
     bool             inScale[12];
@@ -399,6 +404,8 @@ composer_create (const thcParams *params)
     st->grabRotate = 0;
     st->dropped = false;
     st->drifted = 0;
+    st->cycleAt = st->stepLen = 0;
+    st->cycleOnset = st->cycleFill = 0;
     st->rng.seed(params->seed);
     st->reparseNotes();
     st->reparseFill();
@@ -449,6 +456,15 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         st->layPattern();
 
     st->wander();
+
+    if (st->pos == 0)
+    {
+        st->cycleOnset = st->onsetNum;
+        st->cycleFill = st->fillNum;
+    }
+
+    st->stepLen = get(P_PERIOD);
+    st->cycleAt = t->now - st->pos * st->stepLen;
 
     if (thcParamInt(p, paramIndex[P_AHEAD], -1, 1) != 0)
     {
@@ -546,6 +562,43 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
         st->cycle++;
 
     return t->now + get(P_PERIOD);
+}
+
+extern "C" THINK_PLUGIN_API int
+composer_ring (void *state, thcRing *out)
+{
+    /* As composer_draw: on a copy, laid out from the params as they are. */
+    State now = *static_cast<State *>(state);
+
+    if (!(now.laid == now.layout()))
+        now.layPattern();
+
+    /* A cycle sent whole, or whose last step has gone, has been counted
+       already, and is the one heard until the next wake. */
+    if (now.pos == 0 && now.cycle > 0)
+        now.cycle--;
+
+    const bool onFill = now.filling();
+    const std::vector<int> &notes = onFill ? now.fill : now.pool;
+    const int first = onFill ? now.cycleFill : now.cycleOnset;
+
+    out->steps = now.laid.steps;
+    out->at = now.cycleAt;
+    out->period = now.stepLen > 0 ? now.stepLen : 0;
+    out->hitCount = 0;
+
+    for (const thcDrift::Hit &h : now.pattern.hits)
+    {
+        const int n = out->hitCount++;
+        const int note = notes.empty() ? -1
+                                       : notes[(first + n) % notes.size()];
+        const bool moved = !onFill && note >= 0;
+
+        out->hits[n] = { onFill ? h.home : h.at, h.home,
+                         moved ? now.shifted(note, h.offset) : note, note };
+    }
+
+    return 1;
 }
 
 /* The ring: one dot per step, filled where an onset falls, the current
@@ -788,13 +841,15 @@ composer_keep (void *state, int index)
         return NULL;
 
     /* Of the ring as it is now: its numbers may have been edited since the
-       last tick or picture. */
-    if (!(st->laid == st->layout()))
-        st->layPattern();
+       last tick. On a copy, as composer_draw: a picture asks this too. */
+    State now = *st;
+
+    if (!(now.laid == now.layout()))
+        now.layPattern();
 
     const char *written = st->params->get_string(st->params->ctx, index);
 
-    st->captured = st->pattern.text();
+    st->captured = now.pattern.text();
     if (st->captured.empty() && (written == NULL || *written == '\0'))
         return NULL;
 

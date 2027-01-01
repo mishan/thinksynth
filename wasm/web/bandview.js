@@ -80,7 +80,8 @@ function calmerRule (base, t)
    written, `base', with the stage's other numbers in `p'. */
 export const RECIPES = {
     'gen::euclid': {
-        busy: { fills: whole((b, t, p) => toward(1, b, p.steps ?? b, t)) } },
+        busy: { fills: whole((b, t, p) => toward(1, b, p.steps ?? b, t)) },
+        wander: { drift: (b, t) => toward(0, b, 1, t) } },
     'gen::lsystem': {
         busy: { step: faster },
         wander: { depth: whole((b, t) => Math.max(Math.min(b, 1),

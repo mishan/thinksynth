@@ -463,13 +463,30 @@ try
                       .className === 'paneoverlay'),
           'a popover lives over the layout, not in the pane it points at');
 
-    const canvas = await page.$eval('#composer', (c) =>
-    {
-        const r = c.getBoundingClientRect();
+    /* Once the piece is in and the handle stays put: a canvas just opened is
+       fitted to its pane with its first frame. */
+    await page.evaluate(() => window.solo.settled());
 
-        return { x: r.x, y: r.y };
+    const places = async () => ({
+        canvas: await page.$eval('#composer', (c) =>
+        {
+            const r = c.getBoundingClientRect();
+
+            return { x: r.x, y: r.y };
+        }),
+        handle: await page.evaluate(() => window.solo.handleOf(0, 0)),
     });
-    const handle = await page.evaluate(() => window.solo.handleOf(0, 0));
+    let now = await places(), was;
+
+    do
+    {
+        was = now;
+        await page.waitForTimeout(300);
+        now = await places();
+    }
+    while (JSON.stringify(now) !== JSON.stringify(was));
+
+    const { canvas, handle } = now;
 
     if (handle.x < 0)
         check(false, 'the first stage has no params handle');

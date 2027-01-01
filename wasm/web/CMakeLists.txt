@@ -66,7 +66,7 @@ list(PREPEND CMAKE_MODULE_PATH
 # display list the page replays. The composers draw through that,
 # unchanged.
 set(THINK_COMPOSER_EXPORTS init create tick receive param_changed input
-                           capture destroy draw light)
+                           capture keep ring destroy draw light)
 
 set(THINK_COMPOSER_PROTO_init          "int @ (thcComposerInfo *)")
 set(THINK_COMPOSER_PROTO_create        "void *@ (const thcParams *)")
@@ -77,6 +77,8 @@ set(THINK_COMPOSER_PROTO_receive
 set(THINK_COMPOSER_PROTO_param_changed "void @ (void *, int)")
 set(THINK_COMPOSER_PROTO_input         "void @ (void *, const thcInputEvent *)")
 set(THINK_COMPOSER_PROTO_capture       "const char *@ (void *, int)")
+set(THINK_COMPOSER_PROTO_keep          "const char *@ (void *, int)")
+set(THINK_COMPOSER_PROTO_ring          "int @ (void *, thcRing *)")
 set(THINK_COMPOSER_PROTO_draw
     "void @ (void *, cairo_t *, double, double)")
 set(THINK_COMPOSER_PROTO_light         "void @ (int)")
@@ -242,6 +244,7 @@ add_library(thinkweb_parts OBJECT
     "${THINK_TOP}/src/CanvasContent.cpp"
     "${THINK_TOP}/src/ComposerCanvas.cpp"
     "${THINK_TOP}/src/RollCanvas.cpp"
+    "${THINK_TOP}/src/RingsCanvas.cpp"
     "${THINK_TOP}/src/NodeCanvas.cpp"
     "${THINK_TOP}/src/NodeGraph.cpp"
     "${THINK_TOP}/src/NodeEdit.cpp"
@@ -413,7 +416,7 @@ set(SITE_SOURCES index.html jam.html phone.html phonebench.html style.css main.j
                 actions.js phone.js phonepad.js phonepane.js phonebench.js profileform.js pair.js mesh.js
                 ear.js evolve.js evolveui.js
                 growui.js bandchords.js bandideas.js bandkey.js bandview.js canvasview.js composerview.js
-                seqview.js sessionview.js nodeview.js rollview.js tapediff.js offline.js
+                seqview.js sessionview.js ringsview.js partview.js nodeview.js rollview.js tapediff.js offline.js
                 mixbuttons.js levels.js layouts.js packs.js takes.js history.js share.js manifest.json
                 frame.js frame.css silent.js horizon.js lookahead.js thinksynth.js uses.js
                 commands.js)

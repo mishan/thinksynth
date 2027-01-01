@@ -1200,11 +1200,12 @@ jobs:
       # drag on it leaves as a command and comes back as a board that
       # has changed, and a number typed into a stage's params popover
       # leaves the same way and comes back in the description. Beside it,
-      # Share and the links it makes.
+      # Share and the links it makes, and the rings with the part picked in
+      # every view.
       - name: The page's keys, knobs, parameters, composer view and links
         if: matrix.browser == 'chromium'
         working-directory: wasm/web
-        run: node suites.mjs ../../build-web pagetest linkpagetest
+        run: node suites.mjs ../../build-web pagetest linkpagetest ringstest
 
       - name: The page's picture
         if: matrix.browser == 'firefox'
