@@ -176,9 +176,9 @@ void EnvelopeView::begin (double x, double y)
     {
         const double far = std::hypot(x - h.second.x, y - h.second.y);
 
-        /* Decay where it lies on the attack, as it alone can be pulled
-           away. */
-        if (far < least || (far == least && h.first == "d"))
+        /* Of two in one place the later, as it alone can be pulled away;
+           their names are in that order. */
+        if (far <= least)
         {
             least = far;
             near = h.first;

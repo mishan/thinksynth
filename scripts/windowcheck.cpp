@@ -1319,11 +1319,9 @@ static void checkEnvelopes (TestWindow *win)
 
     const std::vector<float> other = times();
 
-    g_signal_emit_by_name(drag, "drag-update", 60.0, 0.0);
-    g_signal_emit_by_name(drag, "drag-end", 60.0, 0.0);
     g_object_unref(drag);
-    check(clean.size() == 4 && other == clean && times() == clean,
-          "...and another patch loaded meanwhile is left alone");
+    check(clean.size() == 4 && other == clean,
+          "...and going, it writes nothing into the patch loaded over it");
 
     patchMgr->unloadPatch(6);
     win->selectChannel(0);

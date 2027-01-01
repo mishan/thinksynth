@@ -1017,6 +1017,27 @@ void checkEnvelope (void)
         ok(wrong.empty(), "%s: a handle turns its own stage, and Escape puts "
            "all of it back:%s", stages.c_str(), wrong.c_str());
 
+        /* Two in one place: the later, which alone can be pulled away. */
+        for (const string two : { "ad", "fr" })
+        {
+            if (stages.find(two) == string::npos)
+                continue;
+
+            reset();
+            view->setValue(two.substr(1), 0);
+            view->setValue("s", two == "ad" ? 1 : 0);
+
+            const auto h = handles()[two.substr(1)];
+            GtkGesture *const drag = holdShape(shape, h.x, h.y);
+
+            g_signal_emit_by_name(drag, "drag-update", far, 0.0);
+            g_signal_emit_by_name(drag, "drag-end", far, 0.0);
+            ok(values()[two.substr(1)] > 0 &&
+                   values()[two.substr(0, 1)] == 0.5,
+               "%s: of %s in one place, %c is the one taken",
+               stages.c_str(), two.c_str(), two[1]);
+        }
+
         /* Another stage set by the program in mid-drag is where it was set,
            and the one in the hand is not moved. */
         reset();
