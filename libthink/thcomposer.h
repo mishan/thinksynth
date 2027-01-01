@@ -619,6 +619,14 @@ extern "C" {
      * capture. */
     THINK_PLUGIN_API const char *composer_capture (void *state, int index);
 
+    /* Optional. composer_capture for what the piece has made of the state
+     * by itself, rather than what a gesture set: where a pattern has
+     * drifted to. Same arguments, same answer, and asked only when a
+     * person asks to keep it -- a host writes composer_capture's answer at
+     * the end of every gesture (THC_INPUT_EDITS), and a click must not
+     * write down whatever happened to be playing. */
+    THINK_PLUGIN_API const char *composer_keep (void *state, int index);
+
     THINK_PLUGIN_API void composer_destroy (void *state);
 }
 #endif /* COMPOSER_PLUGIN_BUILD */

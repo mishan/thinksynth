@@ -64,6 +64,7 @@
 #include "thcGenDiff.h"
 #include "thcScheduler.h"
 #include "thcGenFile.h"
+#include "thcDrift.h"
 #include "thcFreeze.h"
 #include "thcGenEdit.h"
 #include "SessionModel.h"
@@ -7043,6 +7044,9 @@ checkInlineGraph (const std::map<std::string, thcPlugin *> &plugins,
                               "period = 0.05 s; }" },
             { "euclid-ahead", "gen::euclid { steps = V; ahead = 1; "
                               "period = 0.05 s; }" },
+            { "euclid-drift", "gen::euclid { drift = V; most = V; fills = 5; "
+                              "changes = \"V>V:V 999999999999999999999>1\"; "
+                              "notes = \"C4 . E4\"; period = 0.05 s; }" },
             { "pump-steps", "gen::pump { steps = V; }" },
             { "morph-steps", "gen::morph { from = a; to = b; time = 1 s; "
                              "steps = V; mode = V; }" },
@@ -15935,6 +15939,271 @@ checkSectionEdits (const std::map<std::string, thcPlugin *> &plugins,
              "level");
 }
 
+/* A ring that drifts. The rules of a change, over many seeds and shapes;
+ * then the stage: starts as written, drifts the same way from the same
+ * seed whichever way it sends its notes, can be kept as text that plays
+ * what was heard, and is laid out afresh by a gesture, which writes down
+ * nothing it did not do. */
+static void
+checkDrift (const std::map<std::string, thcPlugin *> &plugins,
+            thSynth *synth)
+{
+    for (unsigned seed = 0; seed < 300; seed++)
+    {
+        std::mt19937 rng(seed);
+        const int steps = (int)thcUniformIndex(rng, 2, 24);
+        const int most = (int)thcUniformIndex(rng, 1, 6);
+        const int reach = (int)thcUniformIndex(rng, 0, 4);
+        std::vector<int> homes;
+
+        for (int i = 0; i < steps; i++)
+            if (thcUniformIndex(rng, 0, 2) == 0)
+                homes.push_back(i);
+
+        if (homes.size() < 2)
+            continue;
+
+        thcDrift d;
+        int seen = 0;
+
+        d.lay(steps, homes);
+
+        for (int round = 0; round < 60; round++)
+        {
+            const std::vector<thcDrift::Hit> was = d.hits;
+
+            d.wander(rng, most, reach, [](size_t) { return true; });
+
+            int put = 0, made = 0;
+            bool ok = d.changes() <= most && !d.hits[0].changed();
+
+            for (size_t i = 0; i < d.hits.size(); i++)
+            {
+                const thcDrift::Hit &h = d.hits[i];
+
+                if (h.age != was[i].age)
+                    made++;
+                else if (h.at != was[i].at || h.offset != was[i].offset)
+                    put++, ok = ok && !h.changed();
+
+                ok = ok && h.home == homes[i] && h.at >= 0 && h.at < steps &&
+                     std::abs(h.offset) <= reach &&
+                     (i == 0 || h.at > d.hits[i - 1].at);
+            }
+
+            seen += made;
+
+            thcDrift back;
+
+            back.lay(steps, homes);
+            back.read(d.text().c_str());
+
+            for (size_t i = 0; i < d.hits.size(); i++)
+                ok = ok && back.hits[i].at == d.hits[i].at &&
+                     back.hits[i].offset == d.hits[i].offset;
+
+            if (!ok || made > 1 || put > 1 || back.text() != d.text())
+            {
+                fail("drift broke its rules at seed " + std::to_string(seed) +
+                     ", round " + std::to_string(round) + ": \"" + d.text() +
+                     "\" reads back as \"" + back.text() + "\"");
+                return;
+            }
+        }
+
+        if (seen == 0 && reach > 0)
+            fail("a drifting pattern never changed, at seed " +
+                 std::to_string(seed));
+    }
+
+    struct Heard {
+        std::vector<std::pair<int, int> > notes;    /* step, note */
+        int from = 0;
+
+        static void emit (void *ctx, const thcEvent *ev)
+        {
+            Heard *h = static_cast<Heard *>(ctx);
+
+            if (ev->type == THC_EV_NOTE)
+                h->notes.push_back({ (int)lround(ev->at) - h->from,
+                                     ev->u.note.note });
+        }
+    };
+
+    struct Rig {
+        thcScheduler sched;
+        thcGenLoader loader;
+        thcStage    *ring = NULL;
+        double       now = 0;
+
+        Rig (thSynth *s, const std::map<std::string, thcPlugin *> &p)
+            : sched(s), loader(p) {}
+
+        bool build (const std::string &params, int seed = 11)
+        {
+            const std::string path = thUtil::tempFile("gencheck-drift-");
+            {
+                std::ofstream out(path.c_str(), std::ios::trunc);
+
+                out << "seed " << seed
+                    << ";\nchain c { stage s gen::euclid { steps = 16; "
+                       "fills = 6; period = 1 s; notes = \"C3 D3 E3 G3 A3 C4\"; "
+                    << params << " }; sink { channel = 1; }; };\n";
+            }
+
+            const bool ok = loader.load(path, &sched);
+
+            std::filesystem::remove(path);
+
+            if (ok)
+                ring = sched.chain(0)->stages[0].get();
+
+            return ok;
+        }
+
+        /* One time round. */
+        std::vector<std::pair<int, int> > cycle (void)
+        {
+            Heard h;
+            const double end = now + 16;
+
+            h.from = (int)lround(now);
+
+            while (now < end - 0.5)
+            {
+                thcTransport t = { now, 60.0, now, 1 };
+                thcEventSink sink = { &h, Heard::emit };
+
+                now = ring->plugin->tick(ring->state, &t, &sink);
+            }
+
+            std::sort(h.notes.begin(), h.notes.end());
+            return h.notes;
+        }
+        bool kept (std::string &text)
+        {
+            return ring->plugin->keep(ring->state,
+                                      ring->plugin->paramIndex("changes"),
+                                      text);
+        }
+        bool captured (std::string &text)
+        {
+            return ring->plugin->capture(ring->state,
+                                         ring->plugin->paramIndex("changes"),
+                                         text);
+        }
+        void press (double x, double y, thcInputType type)
+        {
+            thcInputEvent ev = {};
+
+            ev.type = type;
+            ev.x = x;
+            ev.y = y;
+            ev.w = ev.h = 100;
+            ev.button = 1;
+            ring->plugin->input(ring->state, &ev);
+        }
+    };
+
+    Rig plain(synth, plugins), one(synth, plugins), two(synth, plugins),
+        flat(synth, plugins);
+
+    if (!plain.build("") || !one.build("drift = 1;") ||
+        !two.build("drift = 1; ahead = 1;") ||
+        !flat.build("drift = 1; scale = \"C3 D3 E3 G3 A3\"; most = 6;"))
+    {
+        fail("the drifting rings did not load");
+        return;
+    }
+
+    const auto written = plain.cycle();
+    std::string text;
+    int moved = 0;
+
+    if (one.cycle() != written || two.cycle() != written || one.kept(text))
+        fail("a drifting ring does not begin as it is written");
+
+    for (int i = 0; i < 12; i++)
+    {
+        const auto heard = one.cycle();
+
+        if (heard != two.cycle())
+            fail("a ring drifts otherwise with ahead = 1");
+
+        if (plain.cycle() != written)
+            fail("a ring without drift changed");
+
+        if (!one.kept(text))
+            continue;
+
+        moved += heard != written;
+
+        Rig again(synth, plugins);
+
+        if (!again.build("changes = \"" + text + "\";"))
+            fail("kept changes do not load: " + text);
+        else if (again.cycle() != heard || again.cycle() != heard)
+            fail("kept changes do not play what was heard: " + text);
+    }
+
+    Rig other(synth, plugins);
+
+    if (!other.build("drift = 1;", 12))
+        fail("a drifting ring of another seed did not load");
+    else
+    {
+        std::string theirs;
+
+        for (int i = 0; i < 13; i++)
+            other.cycle();
+
+        if (one.kept(text) && other.kept(theirs) && text == theirs)
+            fail("a ring drifts the same way whatever the seed: " + text);
+    }
+
+    if (moved < 8)
+        fail("a ring with drift = 1 changed in only " +
+             std::to_string(moved) + " of 12 times round");
+
+    for (int i = 0; i < 40; i++)
+        for (const auto &n : flat.cycle())
+        {
+            const int pc = n.second % 12;
+
+            if (pc != 0 && pc != 2 && pc != 4 && pc != 7 && pc != 9)
+                fail("a drifting ring left its scale for " +
+                     std::to_string(n.second));
+        }
+
+    /* A press that changes nothing writes nothing; a turn lays the ring
+       out afresh, and empties `changes' only where the piece has some. */
+    one.press(50, 8, THC_IN_PRESS);
+    one.press(50, 8, THC_IN_RELEASE);
+
+    if (one.captured(text) || !one.kept(text))
+        fail("a press on a drifting ring's edge wrote down its drift, or "
+             "lost it");
+
+    one.press(50, 8, THC_IN_PRESS);
+    one.press(92, 50, THC_IN_DRAG);
+    one.press(92, 50, THC_IN_RELEASE);
+
+    if (one.captured(text) || one.kept(text))
+        fail("turning a drifting ring left its changes standing");
+
+    Rig held(synth, plugins);
+
+    if (!held.build("changes = \"4>5\";"))
+        fail("a ring with changes did not load");
+    else
+    {
+        held.press(50, 50, THC_IN_PRESS);
+
+        if (!held.captured(text) || !text.empty())
+            fail("a hit added to a ring with changes should empty them");
+    }
+}
+
 /* The pictures that became controls, and freezing a chain: the euclid
  * ring takes a hit from a press in its middle and turns under a drag
  * round it; accent's steps are marked by a press and painted by a drag;
@@ -20695,6 +20964,7 @@ main (int argc, char *argv[])
         checkSectionsLive(plugins, &synth);
         checkSessionModel();
         checkDrawnControls(plugins, &synth);
+        checkDrift(plugins, &synth);
         checkSeek(plugins, &synth);
         checkProbes(plugins, &synth);
         checkChainStart(plugins, &synth);

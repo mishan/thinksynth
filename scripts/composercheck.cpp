@@ -2207,6 +2207,94 @@ readBytes (const std::string &path)
                        std::istreambuf_iterator<char>());
 }
 
+/* A ring that has drifted, kept: by the Selection's button and by nothing
+ * else, and what plays on is what was kept -- of a ring whose next bar has
+ * already left, too. */
+static int
+runKeepDrift (const std::string &pluginPath)
+{
+    const std::string tmp = stagePiece(
+        "name \"eddy\";\nseed 5;\ntempo 120;\n"
+        "instrument org { dsp \"organ0.dsp\"; };\n"
+        "chain c {\n"
+        "    stage ring gen::euclid { steps = 16; fills = 6; "
+        "notes = \"C3 E3 G3 A3\"; period = 0.5 beats; drift = 1; "
+        "ahead = 1; };\n"
+        "    sink { instrument = org; };\n"
+        "};\n");
+
+    if (tmp.empty())
+    {
+        fail("could not make a scratch piece");
+        return failures;
+    }
+
+    thSynth synth(pluginPath, TH_DEFAULT_WINDOW_LENGTH, TH_DEFAULT_SAMPLES);
+    TestComposer *win = new TestComposer(&synth);
+
+    pump(10);
+    win->sched_->start();
+
+    for (int i = 0; i < 500; i++)
+        win->sched_->stepTransport(0.05);
+
+    ComposerCanvas::Selection sel;
+
+    sel.kind = ComposerCanvas::Selection::STAGE;
+    sel.chain = 0;
+    sel.index = 0;
+    win->setEditing(true);
+    win->canvas_->select(sel);
+    pump(4);
+
+    thcStage *ring = win->sched_->chain(0)->stages[0].get();
+    const int changes = ring->plugin->paramIndex("changes");
+    std::string drifted, after;
+
+    const bool any = ring->plugin->keep(ring->state, changes, drifted);
+
+    win->canvas_->sigGestureEnd.emit(0, 0);
+    pump(4);
+
+    check(any && readAll(win->workPath_).find("changes") == std::string::npos,
+          "a gesture's end does not write down where a ring has drifted");
+
+    std::vector<Gtk::Button *> all;
+
+    collect(static_cast<Gtk::Widget *>(win->selBox_), all);
+
+    for (Gtk::Button *b : all)
+        if (b->get_label() == "Capture to file")
+            g_signal_emit_by_name(b->gobj(), "clicked");
+
+    /* Past the 200 ms an edit is left to settle before its chain is
+       composed again. */
+    for (int i = 0; i < 30; i++)
+    {
+        pump(1);
+        g_usleep(10000);
+    }
+
+    for (int i = 0; i < 10; i++)
+        win->sched_->stepTransport(0.05);
+
+    ring = win->sched_->chain(0)->stages[0].get();
+    ring->plugin->keep(ring->state, changes, after);
+
+    check(readAll(win->workPath_).find("changes = \"" + drifted + "\"") !=
+              std::string::npos && after == drifted,
+          "Capture to file writes a ring's drift, and it plays on as kept");
+
+    if (after != drifted)
+        printf("      \"%s\" kept, \"%s\" playing\n", drifted.c_str(),
+               after.c_str());
+
+    delete win;
+    std::filesystem::remove_all(tmp);
+
+    return failures;
+}
+
 static int
 runExportMidi (const std::string &pluginPath)
 {
@@ -3885,6 +3973,9 @@ main (int argc, char **argv)
 
             if (rc == 0)
                 rc = runSession(pluginPath);
+
+            if (rc == 0)
+                rc = runKeepDrift(pluginPath);
 
             if (rc == 0)
                 rc = runExportMidi(pluginPath);
