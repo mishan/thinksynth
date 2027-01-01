@@ -1,0 +1,696 @@
+# midnight.gen -- a countdown. Press Play at 11:57:00 and it strikes twelve
+# at midnight.
+#
+# A hundred and twenty to the minute, so a second is two beats and the
+# clock that opens the piece is a real one. Midnight is the top of bar
+# ninety-one, three minutes in to the sample.
+#
+# ONE TUNE IN TWO YEARS. Everything melodic is written once, in degrees,
+# and phrased twice: in D minor before midnight and in D major after it.
+# The bass, the chords and the theme keep their shape, and three notes of
+# the scale change under them.
+#
+# THE TUNE HAS WORDS, and the old year plays it without them. Its first
+# five notes are `happy new year', and the voice sings them only once it is
+# true.
+#
+# THE COUNTDOWN is the scale, falling a degree a second from ten, over an A
+# that will not resolve, while the noise and the filter climb. Zero is the
+# tonic, and the tonic is major. Everything but the clock and the voice is
+# gone for the last second.
+#
+# THE CLOCK stops at midnight and starts again in the last ten seconds,
+# which are as long as the first ten.
+
+name "Midnight";
+author "Misha Nasledov";
+description "For New Year's Eve: press Play at 11:57:00 and it reaches midnight on time. One tune in D minor, a sung countdown, and the same tune in D major.";
+category "Pieces";
+
+tempo 120;
+seed 2027;
+meter 4;
+
+# How far the chords and the bass duck under the kick.
+@pump = 0.1;
+@pump.widget = 1;
+@pump.min = 0;
+@pump.max = 1;
+@pump.label = "Pump";
+
+@fireworks = 0.5;
+@fireworks.widget = 1;
+@fireworks.min = 0;
+@fireworks.max = 1;
+@fireworks.label = "Fireworks";
+
+# ---- the arrangement: ninety bars, midnight, sixty-one bars -----------
+
+section clock   5 bars { kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         old_lead = 0;  old_keys = 0;  @pump = 0.1; };
+section dusk   16 bars { kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         old_bass = 0;  old_lead = 0;  old_keys = 0;
+                         old_arp = 0.7; };
+section street 16 bars { kick = 0.7;  clap = 0;  hats_open = 0;
+                         old_lead = 0;  old_keys = 0;  @pump = 0.45; };
+section theme  16 bars { kick = 0.75;  hats_open = 0.6;  old_keys = 0; };
+section hush    8 bars { kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         old_bass = 0;  old_arp = 0.5;  old_lead = 0;
+                         @pump = 0.1; };
+section climb  16 bars { kick = 0.7;  clap = 0.7;  hats_open = 0.6;
+                         old_lead = 0;  old_keys = 0;  @pump = 0.5; };
+section rush    8 bars { kick = 0.8;  old_keys = 0;  @pump = 0.6; };
+section count  18 beats { suspended = 0.5;  dominant = 0.6;  pedal = 0.6;
+                         heart = 0.7;  count_high = 0.5;  riser = 0.7;
+                         kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  @pump = 0; };
+section one     2 beats { kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  heart = 0; };
+
+section midnight   16 bars { old_crash = 0;  tick = 0;  tock = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  heart = 0;
+                         new_keys = 0;  @pump = 0.6; };
+section sky         8 bars { old_crash = 0;  tick = 0;  tock = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  heart = 0;
+                         kick = 0;  clap = 0;  hats = 0;  hats_open = 0;
+                         new_bass = 0;  new_lead = 0;  new_arp = 0.6;
+                         voice = 0;  @pump = 0.1; };
+section rise        8 bars { old_crash = 0;  kick = 0.75;  tick = 0;
+                         tock = 0;  old_bass = 0;  old_pad = 0;
+                         old_arp = 0;  old_lead = 0;  old_keys = 0;
+                         heart = 0;  clap = 0;  hats_open = 0;
+                         new_lead = 0.8;  new_keys = 0;  voice = 0;
+                         @pump = 0.5; };
+section everything 16 bars { old_crash = 0;  tick = 0;  tock = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  heart = 0;
+                         new_keys = 0;  new_lead = 1.1;  @pump = 0.6; };
+section home        8 bars { old_crash = 0;  tick = 0;  tock = 0;
+                         old_bass = 0;  old_pad = 0;  old_arp = 0;
+                         old_lead = 0;  old_keys = 0;  heart = 0;
+                         clap = 0;  hats_open = 0;  hats = 0.6;
+                         kick = 0.8;  new_lead = 0;  new_arp = 0.7;
+                         voice = 0.7;  fireworks = 0.5;  @pump = 0.35; };
+section first       5 bars { old_crash = 0;  old_bass = 0;  old_pad = 0;
+                         old_arp = 0;  old_lead = 0;  old_keys = 0;
+                         heart = 0;  kick = 0;  clap = 0;  hats = 0;
+                         hats_open = 0;  new_bass = 0;  new_pad = 0;
+                         new_lead = 0;  new_arp = 0;  new_keys = 0;
+                         voice = 0;  fireworks = 0;  sparks = 0;
+                         crash = 0;  @pump = 0; };
+section end;
+
+# ---- the tune, in degrees ---------------------------------------------
+
+scale dmin "D3 E3 F3 G3 A3 Bb3 C4";
+scale dmaj "D3 E3 F#3 G3 A3 B3 C#4";
+
+# A bar on each of i iii iv v, then VI iii iv v, and the same degrees in the
+# major.
+figure changes (motif bar) =
+    bar then shift 2 bar then shift 3 bar then shift 4 bar
+    then shift -2 bar then shift 2 bar then shift 3 bar then shift 4 bar;
+
+motif call (
+    "4 _ _ 4 _ _ 5 4" then "6 _ _ 4 _ _ 2 _" then
+    "3 _ _ 5 _ _ 7 _" then "6 _ _ _ 4 _ _ ." then
+    "7 _ _ 7 _ _ 8 7" then "9 _ _ 8 _ _ 6 _" then
+    "5 _ _ 7 _ _ 8 _" then "8 _ _ _ _ _ . .");
+motif answer (
+    "9 _ _ 9 _ _ 8 7" then "6 _ _ 8 _ _ 9 _" then
+    "10 _ _ 9 _ _ 7 _" then "8 _ _ _ 6 _ _ ." then
+    "7 _ _ 9 _ _ 11 _" then "9 _ _ 8 _ _ 6 _" then
+    "7 _ _ 8 _ _ 9 _" then "8 _ _ _ _ _ _ .");
+motif words (
+    "4 _ _ 4 _ _ 5 4" then "6 _ _ _ _ _ . ." then ". . . . . . . ." repeat 2
+    then "7 _ _ 7 _ _ 8 7" then "9 _ _ _ _ _ . ." then ". . . . . . . ." repeat 2);
+
+motif steady "0 . 0 0 . 0 0 .";
+motif octaves "0 7 0 7 0 7 0 7";
+motif slow  "0 4 7 9 7 4 2 4";
+motif quick "0 4 7 9 7 4 2 4 7 9 11 9 7 4 7 9";
+
+phrase old_roots in dmin from D3 changes("0");
+phrase new_roots in dmaj from D3 changes("0");
+phrase old_low   in dmin from D2 changes(steady);
+phrase new_low   in dmaj from D2 changes(octaves);
+phrase old_high  in dmin from D4 changes(slow);
+phrase new_high  in dmaj from D4 changes(quick);
+phrase old_tune  in dmin from D4 call then answer;
+phrase new_tune  in dmaj from D4 call then answer;
+phrase new_words in dmaj from D3 words;
+
+# Ten to one, and then nothing for the rest of the piece. `Seven' has two
+# syllables.
+phrase falling in dmin from D3
+    "10 _ _ . 9 _ _ . 8 _ _ . 7 7 _ . 6 _ _ . 5 _ _ . 4 _ _ . 3 _ _ . 2 _ _ . 1 _ _ ." then "." repeat 512;
+
+# Quarters, eighths, sixteenths, once.
+phrase rolling in dmin from D3
+    "0 . . ." repeat 16 then "0 ." repeat 16 then "0" repeat 32
+    then "." repeat 1280;
+
+# ---- the mix ----------------------------------------------------------
+
+effect "fx/glue.dsp" {
+    ceiling = 0.88;
+    makeup  = 3;
+};
+
+# ---- instruments ------------------------------------------------------
+
+instrument tick {
+    dsp  "clave.dsp";
+    amp  = 20;
+    tone = 2600;
+    ring = 0.97;
+};
+
+instrument tock {
+    dsp  "clave.dsp";
+    amp  = 20;
+    tone = 1950;
+    ring = 0.97;
+};
+
+instrument kick {
+    dsp  "kick909.dsp";
+    amp  = 27;
+    pitch = 190;
+    floor = 46;
+    sweep = 60 ms;
+    decay = 340 ms;
+    click = 0.5;
+    drive = 2.2;
+};
+
+instrument clap {
+    dsp  "clap.dsp";
+    amp  = 36;
+    color = 1;
+    tone = 1350;
+    tail = 190 ms;
+    effect "fx/plate.dsp" { mix = 0.2; };
+};
+
+instrument hat {
+    dsp  "hat.dsp";
+    amp  = 12;
+    tone = 8500;
+    res = 0.2;
+    clen = 45 ms;
+    olen = 280 ms;
+};
+
+instrument crash {
+    dsp  "crash909.dsp";
+    amp  = 20;
+};
+
+instrument bass {
+    dsp  "bass.dsp";
+    amp  = 23;
+    glide = 0 ms;
+    sub = 0.4;
+    cutoff = 300;
+    depth = 1500;
+    res = 0.4;
+    drive = 2;
+    fd = 140 ms;
+    d = 260 ms;
+    s = 0.55;
+    r = 120 ms;
+    effect "fx/comp.dsp" {
+        side = kick;
+        threshold = -26;
+        ratio = 5;
+        attack = 3 ms;
+        release = 160 ms;
+        makeup = 2;
+    };
+};
+
+instrument pad {
+    dsp  "supersaw.dsp";
+    amp  = 14;
+    detune = 11;
+    cutoff = 600;
+    depth = 900;
+    res = 0.15;
+    fa = 200 ms;
+    a = 120 ms;
+    s = 0.85;
+    r = 700 ms;
+    effect "fx/hall.dsp" {
+        decay = 0.86;
+        size = 1.4;
+        damping = 4200;
+        mix = 0.3;
+    };
+};
+
+instrument arp {
+    dsp  "pluck.dsp";
+    amp  = 13;
+    r = 300 ms;
+    effect "fx/echo.dsp" {
+        delay = 375 ms;
+        feedback = 0.42;
+        mix = 0.3;
+    };
+};
+
+instrument lead {
+    dsp  "supersaw.dsp";
+    amp  = 26;
+    detune = 9;
+    cutoff = 2400;
+    depth = 1800;
+    res = 0.15;
+    vibrato = 16;
+    vibdelay = 350 ms;
+    fa = 5 ms;
+    a = 12 ms;
+    s = 0.8;
+    r = 250 ms;
+    effect "fx/echo.dsp" {
+        delay = 375 ms;
+        feedback = 0.3;
+        mix = 0.18;
+    };
+};
+
+instrument keys {
+    dsp  "epiano.dsp";
+    amp  = 13;
+    effect "fx/hall.dsp" {
+        decay = 0.84;
+        size = 1.3;
+        mix = 0.3;
+    };
+};
+
+instrument voice {
+    dsp  "speak.dsp";
+    amp  = 100;
+    robot = 0.5;
+    vibrato = 10;
+    effect "fx/plate.dsp" { mix = 0.15; };
+};
+
+instrument riser {
+    dsp  "riser.dsp";
+    amp  = 34;
+    rise = 15000 ms;
+    from = 250;
+    to = 9000;
+    tone = 0.2;
+    r = 50 ms;
+};
+
+# A shell: a thud whose filter closes as it dies, and the crackle that
+# arrives after it. The key is where in the sky it goes off, C3 on the left
+# to C5 on the right.
+instrument shell {
+    dsp {
+        @crackle = 0.5;
+        node ionode {
+            channels = 2;
+            out0 = sum->out * (1 - place->out);
+            out1 = sum->out * place->out;
+            play = tail->play;
+        };
+        io ionode;
+
+        node place math::add {
+            in0 = clamp((ionode->note - 48) / 24, 0.1, 0.9);
+            in1 = 0;
+        };
+
+        node powder osc::noise { color = 1; };
+        node thud env::ad { a = 2 ms; d = 1300 ms; p = ionode->velocity; };
+        node boom filt::svf {
+            in = powder->out;
+            cutoff = 90 + 1500 * thud->out * thud->out * thud->out;
+            res = 0.1;
+        };
+
+        node hiss osc::noise { color = 0; };
+        node grain osc::static { sample = 260; };
+        node tail env::ad { a = 350 ms; d = 2200 ms; p = ionode->velocity; };
+        node bright filt::svf { in = hiss->out; cutoff = 3500; res = 0.1; };
+
+        node sum math::add {
+            in0 = boom->out_low * thud->out * 2;
+            in1 = bright->out_high * tail->out * @crackle
+                  * clamp((abs(grain->out) - 0.9) * 12, 0, 1);
+        };
+    };
+    amp = 38;
+    crackle = @fireworks;
+    effect "fx/hall.dsp" {
+        decay = 0.88;
+        size = 1.8;
+        damping = 3000;
+        mix = 0.35;
+    };
+};
+
+# ---- the clock --------------------------------------------------------
+
+chain tick {
+    stage src gen::euclid {
+        steps = 1;  fills = 1;  notes = "C6";
+        period = 4 beats;  hold = 0.1 beats;  vel = 90;
+    };
+    sink { instrument = tick; };
+};
+
+chain tock {
+    start = 2 beats;
+    stage src gen::euclid {
+        steps = 1;  fills = 1;  notes = "C6";
+        period = 4 beats;  hold = 0.1 beats;  vel = 76;
+    };
+    sink { instrument = tock; };
+};
+
+# A low D under the first ten seconds, before the chords arrive.
+chain before {
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "D2";
+        period = 60 beats;  hold = 21 beats;  vel = 62;
+    };
+    sink { instrument = pad; };
+};
+
+# ---- the drums --------------------------------------------------------
+
+chain kick {
+    start = 5 bars;
+    stage src gen::euclid {
+        steps = 4;  fills = 4;  notes = "C2";
+        period = 1 beats;  hold = 0.3 beats;  vel = 116;
+    };
+    sink { instrument = kick; };
+};
+
+chain clap {
+    start = 5 bars;
+    stage src gen::euclid {
+        steps = 4;  fills = 2;  rotate = 1;  notes = "D2";
+        period = 1 beats;  hold = 0.3 beats;  vel = 104;
+    };
+    sink { instrument = clap; };
+};
+
+chain hats {
+    start = 5 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 16;  notes = "F#3";
+        period = 0.25 beats;  hold = 0.1 beats;  vel = 46;
+    };
+    stage c xform::chance { prob = 0.92; };
+    stage a xform::accent {
+        pattern = "x..x..x.";  grid = 0.25 beats;
+        strong = 1.3;  weak = 0.8;
+        bar = 4 beats;  from = 0.9;  to = 1.1;
+    };
+    sink { instrument = hat; };
+};
+
+chain hats_open {
+    start = 5 bars;
+    stage src gen::euclid {
+        steps = 2;  fills = 1;  rotate = 1;  notes = "F#3";
+        period = 0.5 beats;  hold = 0.3 beats;  vel = 118;
+    };
+    sink { instrument = hat; };
+};
+
+chain roll {
+    start = 77 bars;
+    stage src gen::phrase {
+        phrase = rolling;  step = 0.25 beats;  gate = 0.8;  vel = 78;
+    };
+    sink { instrument = clap; };
+};
+
+chain old_crash {
+    start = 37 bars;
+    stage src gen::euclid {
+        steps = 1;  fills = 1;  notes = "C4";
+        period = 64 beats;  hold = 1 beats;  vel = 84;
+    };
+    sink { instrument = crash; };
+};
+
+chain crash {
+    start = 90 bars;
+    stage src gen::euclid {
+        steps = 1;  fills = 1;  notes = "C4";
+        period = 32 beats;  hold = 1 beats;  vel = 100;
+    };
+    sink { instrument = crash; };
+};
+
+# ---- the old year -----------------------------------------------------
+
+chain old_bass {
+    start = 5 bars;
+    stage src gen::phrase {
+        phrase = old_low;  step = 0.5 beats;  gate = 0.75;  vel = 98;
+    };
+    sink { instrument = bass; };
+};
+
+chain old_pad {
+    start = 5 bars;
+    stage src gen::phrase {
+        phrase = old_roots;  step = 4 beats;  gate = 0.97;  vel = 70;
+    };
+    stage h xform::harmonize {
+        scale = dmin;  voices = 4;  step = 2;
+        taper = 0.92;  lead = 1;  span = 12;
+    };
+    sink { instrument = pad; };
+};
+
+chain old_arp {
+    start = 5 bars;
+    stage src gen::phrase {
+        phrase = old_high;  step = 0.5 beats;  gate = 0.6;  vel = 74;
+    };
+    sink { instrument = arp; };
+};
+
+chain old_lead {
+    start = 5 bars;
+    stage src gen::phrase {
+        phrase = old_tune;  step = 0.5 beats;  gate = 0.92;  vel = 78;
+    };
+    sink { instrument = lead; };
+};
+
+chain old_keys {
+    start = 5 bars;
+    stage src gen::phrase {
+        phrase = old_tune;  step = 0.5 beats;  gate = 0.95;  vel = 70;
+    };
+    sink { instrument = keys; };
+};
+
+# ---- the countdown ----------------------------------------------------
+
+chain count {
+    start = 85 bars;
+    stage src gen::phrase {
+        phrase = falling;  step = 0.5 beats;  vel = 104;
+    };
+    stage words xform::say {
+        words = "ten nine eight seven six five four three two one";
+        legato = 0 s;
+    };
+    sink { instrument = voice; };
+};
+
+# The same ten notes an octave up.
+chain count_high {
+    start = 85 bars;
+    stage src gen::phrase {
+        phrase = falling;  step = 0.5 beats;  gate = 0.5;  vel = 84;
+    };
+    stage up xform::transpose { semitones = 12; };
+    sink { instrument = arp; };
+};
+
+chain heart {
+    start = 85 bars;
+    stage src gen::euclid {
+        steps = 1;  fills = 1;  notes = "C2";
+        period = 2 beats;  hold = 0.3 beats;  vel = 110;
+    };
+    sink { instrument = kick; };
+};
+
+# A, suspended for six seconds and then not.
+chain suspended {
+    start = 85 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "A3";
+        period = 60 beats;  hold = 11.9 beats;  vel = 76;
+    };
+    stage h xform::harmonize {
+        scale = "A3 D4 E4";  voices = 4;  step = 1;  taper = 1;
+    };
+    sink { instrument = pad; };
+};
+
+chain dominant {
+    start = 88 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "A3";
+        period = 60 beats;  hold = 5.9 beats;  vel = 84;
+    };
+    stage h xform::harmonize {
+        scale = "A3 C#4 E4";  voices = 4;  step = 1;  taper = 1;
+    };
+    sink { instrument = pad; };
+};
+
+chain pedal {
+    start = 85 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "A1";
+        period = 60 beats;  hold = 17.9 beats;  vel = 90;
+    };
+    sink { instrument = bass; };
+};
+
+chain riser {
+    start = 328 beats;
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "A3";
+        period = 60 beats;  hold = 30 beats;  vel = 100;
+    };
+    sink { instrument = riser; };
+};
+
+# ---- the new year -----------------------------------------------------
+
+chain new_bass {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_low;  step = 0.5 beats;  gate = 0.75;  vel = 104;
+    };
+    sink { instrument = bass; };
+};
+
+chain new_pad {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_roots;  step = 4 beats;  gate = 0.97;  vel = 78;
+    };
+    stage h xform::harmonize {
+        scale = dmaj;  voices = 4;  step = 2;
+        taper = 0.95;  lead = 1;  span = 12;
+    };
+    sink { instrument = pad; };
+};
+
+chain new_arp {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_high;  step = 0.25 beats;  gate = 0.7;  vel = 76;
+    };
+    sink { instrument = arp; };
+};
+
+chain new_lead {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_tune;  step = 0.5 beats;  gate = 0.92;  vel = 96;
+    };
+    sink { instrument = lead; };
+};
+
+chain new_keys {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_tune;  step = 0.5 beats;  gate = 0.95;  vel = 78;
+    };
+    sink { instrument = keys; };
+};
+
+chain voice {
+    start = 90 bars;
+    stage src gen::phrase {
+        phrase = new_words;  step = 0.5 beats;  gate = 0.95;  vel = 104;
+    };
+    stage words xform::say { words = "happy new ~ year"; };
+    sink { instrument = voice; };
+};
+
+# One at midnight, and then wherever they fall.
+chain fireworks {
+    start = 90 bars;
+    stage src gen::euclid {
+        steps = 11;  fills = 5;
+        notes = "C4 E3 A4 F3 C5 D#4 C3";
+        period = 1.5 beats;  hold = 1 beats;  vel = 100;
+    };
+    stage a xform::accent {
+        pattern = "x.";  grid = 4 beats;
+        strong = 1.1;  weak = 0.7;
+    };
+    sink { instrument = shell; };
+};
+
+chain sparks {
+    start = 90 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 16;
+        notes = "D6 A5 F#6 . E6 B5 . A6 F#5";
+        period = 0.25 beats;  hold = 0.15 beats;  vel = 58;
+    };
+    stage c xform::chance { prob = 0.3; };
+    sink { instrument = arp; };
+};
+
+# ---- and the first ten seconds of it ----------------------------------
+
+chain after {
+    start = 146 bars;
+    stage src gen::euclid {
+        steps = 16;  fills = 1;  notes = "D3";
+        period = 60 beats;  hold = 16 beats;  vel = 66;
+    };
+    stage h xform::harmonize {
+        scale = "D3 F#3 A3 E4";  voices = 4;  step = 1;  taper = 0.95;
+    };
+    sink { instrument = pad; };
+};
+
+# ---- the hands on the knobs -------------------------------------------
+
+# The chords' filter, a value to a bar.
+chain sweep {
+    stage src gen::steps {
+        values = "0.02 0.03 0.04 _ 0.05 0.06 0.07 _ 0.08 0.09 _ 0.1 0.11 _ 0.12 0.13 _ 0.14 0.15 _ 0.16 _ _ 0.17 _ 0.18 _ _ 0.19 _ 0.2 _ _ 0.21 _ 0.22 _ 0.24 0.25 _ 0.26 0.27 _ 0.28 0.29 _ 0.3 0.31 _ 0.32 0.33 _ 0.34 0.12 0.13 _ 0.14 _ 0.15 _ 0.16 _ 0.18 0.19 0.21 0.22 0.24 0.26 0.27 0.29 0.3 0.32 0.34 0.35 0.37 0.38 0.4 0.42 0.45 0.47 0.5 0.52 0.55 0.57 0.6 0.3 0.45 0.6 0.75 0.9 1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0.35 0.36 0.38 0.39 0.41 0.42 0.44 0.45 0.5 0.56 0.63 0.69 0.76 0.82 0.89 0.95 1 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 0.7 0.64 0.59 0.53 0.47 0.41 0.36 0.3 0.25 0.21 0.17 0.12 0.08";
+        period = 4 beats;  min = 300;  max = 3600;
+    };
+    sink { instrument = pad; chanarg = "cutoff"; };
+};
+
+chain pump {
+    stage src gen::pump {
+        period = 1 beats;  depth = @pump;
+        hold = 0.04 beats;  rise = 0.6 beats;
+        level = 14;  steps = 12;  curve = 1.6;
+    };
+    sink { instrument = pad; chanarg = "amp"; };
+};
