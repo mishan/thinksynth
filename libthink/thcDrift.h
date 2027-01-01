@@ -96,9 +96,11 @@ struct thcDrift
      * first hit is left alone: it is what tells a listener where the top is.
      *
      * `reach' is how far a note may go, 0 for a pattern whose notes cannot
-     * change; `sounds' says whether the i-th hit is heard this time round. */
-    template <class Sounds>
-    void wander (std::mt19937 &rng, int most, int reach, Sounds sounds)
+     * change; `pitch' says what the i-th hit sounds this time round with its
+     * note moved so far, or less than 0 for a rest: two distances may be one
+     * note, and a change is one that is heard. */
+    template <class Pitch>
+    void wander (std::mt19937 &rng, int most, int reach, Pitch pitch)
     {
         if (changes() >= most)
         {
@@ -122,7 +124,9 @@ struct thcDrift
 
         for (size_t i = 1; i < hits.size(); i++)
         {
-            if (!sounds(i))
+            const int now = pitch(i, hits[i].offset);
+
+            if (now < 0)
                 continue;
 
             for (int by : { -1, 1 })
@@ -130,8 +134,13 @@ struct thcDrift
                     moves.push_back({ i, by });
 
             for (int by : { -2, -1, 1, 2 })
-                if (std::abs(hits[i].offset + by) <= reach)
+            {
+                const int to = hits[i].offset + by;
+
+                if (std::abs(to) <= reach && pitch(i, to) != now &&
+                    (to == 0 || pitch(i, to) != pitch(i, 0)))
                     notes.push_back({ i, by });
+            }
         }
 
         if (moves.empty() && notes.empty())
@@ -177,9 +186,10 @@ struct thcDrift
         return out;
     }
 
-    /* `text' read back onto the pattern as written. A change to a step with
-     * no hit, or to a place the hit may not go, is passed over: the numbers
-     * the pattern is made from may have been edited since it was kept. */
+    /* `text' read back onto the pattern as written. A change to the first
+     * hit, to a step with no hit, or to a place the hit may not go, is passed
+     * over: the numbers the pattern is made from may have been edited since
+     * it was kept. */
     void read (const char *s)
     {
         while (s != NULL && *s)
@@ -203,7 +213,7 @@ struct thcDrift
 
             s = end;
 
-            for (size_t i = 0; i < hits.size(); i++)
+            for (size_t i = 1; i < hits.size(); i++)
             {
                 Hit &h = hits[i];
 
@@ -213,7 +223,7 @@ struct thcDrift
                 if (at >= 1 && at <= steps && mayMove(i, (int)at - 1))
                     h.at = (int)at - 1;
 
-                if (std::labs(offset) <= 127)
+                if (offset >= -127 && offset <= 127)
                     h.offset = (int)offset;
 
                 h.age = ++clock;

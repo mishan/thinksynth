@@ -329,9 +329,13 @@ State::wander (void)
         : std::max(0, std::min((int)thcDrift::REACH, (int)own.size() - 1));
 
     pattern.wander(rng, thcParamInt(params, paramIndex[P_MOST], 1, 64), reach,
-                   [this](size_t i)
-                   { return poolLen > 0 &&
-                            pool[(onsetNum + i) % poolLen] >= 0; });
+                   [this](size_t i, int offset)
+                   {
+                       const int note = poolLen > 0
+                           ? pool[(onsetNum + i) % poolLen] : -1;
+
+                       return note < 0 ? note : shifted(note, offset);
+                   });
 }
 
 /* Whether `step' carries a hit, and how far its note has moved. */
@@ -827,16 +831,21 @@ composer_capture (void *state, int index)
     return st->captured.c_str();
 }
 
-/* Where the pattern has drifted to, as `changes'' text. */
+/* Where the pattern has drifted to, as `changes'' text: empty for one that
+ * has come back from the changes the piece has written. */
 extern "C" THINK_PLUGIN_API const char *
 composer_keep (void *state, int index)
 {
     State *st = static_cast<State *>(state);
 
-    if (index != paramIndex[P_CHANGES] || st->pattern.changes() == 0)
+    if (index != paramIndex[P_CHANGES])
         return NULL;
 
+    const char *written = st->params->get_string(st->params->ctx, index);
+
     st->captured = st->pattern.text();
+    if (st->captured.empty() && (written == NULL || *written == '\0'))
+        return NULL;
 
     return st->captured.c_str();
 }
