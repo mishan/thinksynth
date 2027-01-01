@@ -5023,7 +5023,7 @@ Composer::showChanges (void)
                                           " hits changed") +
           (kept ? std::string(", and kept") : std::string());
 
-    if (changed_->get_text() != text)
+    if (std::string(changed_->get_text()) != text)
         changed_->set_text(text);
 
     keep_->set_sensitive(!kept);
