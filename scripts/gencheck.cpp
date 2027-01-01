@@ -16216,6 +16216,26 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
                      std::to_string(n.second));
         }
 
+    /* Its steps edited while the piece is stopped: no change is kept by the
+       numbers of the ring that was. */
+    Rig edited(synth, plugins);
+
+    if (!edited.build("drift = 1;"))
+        fail("a drifting ring to edit did not load");
+    else
+    {
+        for (int i = 0; i < 12 && !edited.kept(text); i++)
+            edited.cycle();
+
+        const bool had = edited.kept(text);
+
+        edited.ring->params.set("steps", 12);
+
+        if (!had || edited.kept(text))
+            fail("a ring of other steps keeps the changes of the one before: " +
+                 text);
+    }
+
     /* A press that changes nothing writes nothing; a turn lays the ring
        out afresh, and empties `changes' only where the piece has some. */
     one.press(50, 8, THC_IN_PRESS);
