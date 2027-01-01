@@ -787,6 +787,11 @@ composer_keep (void *state, int index)
     if (index != paramIndex[P_CHANGES])
         return NULL;
 
+    /* Of the ring as it is now: its numbers may have been edited since the
+       last tick or picture. */
+    if (!(st->laid == st->layout()))
+        st->layPattern();
+
     const char *written = st->params->get_string(st->params->ctx, index);
 
     st->captured = st->pattern.text();
