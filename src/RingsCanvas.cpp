@@ -314,6 +314,8 @@ RingsCanvas::pressAt (double x, double y, int button)
 
     pick(all[best].chain, all[best].stage);
     held_ = true;
+    heldChain_ = chain_;
+    heldStage_ = stage_;
     sigPick.emit(chain_, stage_);
     send(chain_, stage_, THC_IN_PRESS, turnOf(dx, dy), button);
 }
@@ -322,7 +324,7 @@ void
 RingsCanvas::motionTo (double x, double y)
 {
     if (held_)
-        send(chain_, stage_, THC_IN_DRAG,
+        send(heldChain_, heldStage_, THC_IN_DRAG,
              turnOf(x - width_ / 2.0, y - height_ / 2.0), 1);
 }
 
@@ -334,7 +336,7 @@ RingsCanvas::releaseAt (double x, double y, int)
         return;
 
     held_ = false;
-    send(chain_, stage_, THC_IN_RELEASE,
+    send(heldChain_, heldStage_, THC_IN_RELEASE,
          turnOf(x - width_ / 2.0, y - height_ / 2.0), 1);
 }
 

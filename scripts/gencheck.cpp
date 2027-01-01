@@ -16234,6 +16234,45 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
         if (!had || edited.kept(text))
             fail("a ring of other steps keeps the changes of the one before: " +
                  text);
+
+        edited.ring->params.set("steps", 16);
+
+        if (!edited.kept(text))
+            fail("asking what a ring would keep took its changes away");
+    }
+
+    /* A fill, and the cycles round it: each drawn till the next begins. */
+    for (const char *ahead : { "0", "1" })
+    {
+        Rig fills(synth, plugins);
+
+        if (!fills.build("fill = \"C5 D5 E5\"; every = 2; ahead = " +
+                         std::string(ahead) + ";"))
+        {
+            fail("a ring with a fill did not load");
+            continue;
+        }
+
+        std::set<std::vector<std::pair<int, int> > > kinds;
+
+        for (int i = 0; i < 4; i++)
+        {
+            const auto heard = fills.cycle();
+            std::vector<std::pair<int, int> > drawn;
+            thcRing ring;
+
+            if (fills.ring->plugin->ring(fills.ring->state, ring))
+                for (int h = 0; h < ring.hitCount; h++)
+                    drawn.push_back({ ring.hits[h].step, ring.hits[h].note });
+
+            kinds.insert(heard);
+            if (drawn != heard)
+                fail("time round " + std::to_string(i) + " of a ring with a "
+                     "fill, ahead = " + ahead + ", is not drawn as it played");
+        }
+
+        if (kinds.size() < 2)
+            fail("a ring with a fill never played it");
     }
 
     /* A press that changes nothing writes nothing; a turn lays the ring

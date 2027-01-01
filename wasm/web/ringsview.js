@@ -70,6 +70,8 @@ export function createRingsView ({ root = document, toMirror, onGesture,
             heard.textContent = text;
     };
 
+    canvas.addEventListener('focus', say);
+
     const fromMirror = (m) =>
     {
         if (m.canvas !== 'rings')

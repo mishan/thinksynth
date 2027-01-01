@@ -89,6 +89,7 @@ private:
     thcScheduler *sched_;
     int  chain_ = -1, stage_ = -1;      /* picked */
     bool held_ = false;
+    int  heldChain_ = -1, heldStage_ = -1;  /* whose drag it is */
     int  width_ = 0, height_ = 0;
 };
 

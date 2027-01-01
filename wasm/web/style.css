@@ -2660,6 +2660,7 @@ body.tiled .panebody .keystrip + #keys
 .sessiongrid th.playing .length { color: inherit; }
 .sessiongrid th.cued { outline: 2px dashed var(--held); outline-offset: -2px; }
 .sessiongrid tbody th { text-align: start; cursor: pointer; }
+.sessiongrid th.part { text-decoration: underline; text-underline-offset: 3px; }
 .sessiongrid th.quiet, .sessiongrid td.unset, .sessiongrid td.off
     { color: var(--dim); }
 .sessiongrid td { cursor: pointer; font-variant-numeric: tabular-nums; }

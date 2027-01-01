@@ -3829,6 +3829,7 @@ function pickPart (name, stage = null)
     {
         partName = partStage = null;
         part.show(null);
+        session.pick(null);
         rings.pick(-1, -1);
         part.changed(null);
         return;
@@ -3837,6 +3838,7 @@ function pickPart (name, stage = null)
     partName = chain.name;
     partStage = at.label;
     part.show(chain, at, pieceLoads);
+    session.pick(partName);
     rings.pick(chain.chain, at.stage);
     synth?.toMirror({ type: 'select', chain: chain.chain, stage: at.stage });
     showPartChanges();

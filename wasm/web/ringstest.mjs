@@ -132,6 +132,13 @@ await suite(async () =>
           'a name pressed in Session picks that part, which has no changes ' +
           'to keep');
 
+    const marked = () => page.$$eval('#sessiongrid [aria-current]',
+                                     (all) => all.map((th) => th.textContent)
+                                         .join());
+
+    check(/^\W*tape$/.test(await marked()),
+          `and is the one marked there: ${await marked()}`);
+
     await view('composerview');
 
     const [x, y, w] = await page.evaluate(() => window.solo.stageAt(0, 0));
@@ -170,9 +177,37 @@ await suite(async () =>
               '#partquick turn-knob')[1]?.value === 6),
           'and its Turn knob is where that left it');
 
+    /* Another part picked with the ring still in the hand. */
+    await page.mouse.move(...await at('still', 0));
+    await page.mouse.down();
+    await page.mouse.move(...await at('still', 1), { steps: 4 });
+    await page.selectOption('#keychan', { label: '2' });
+    await until(() => window.solo.part()?.chainName === 'loose');
+    await page.mouse.up();
+    check(await until(() => /rotate = 5;/.test(window.solo.genText())) &&
+          !/rotate/.test(await chainText('loose')),
+          'a ring let go after another is picked is still the one turned');
+    await settled();
+
+    const said = (name) => until(([n]) => document.getElementById('ringsheard')
+        .textContent.startsWith(`${n}: `), name);
+
     await page.focus('#ringscanvas');
+    await page.keyboard.press('ArrowUp');
+
+    const first = await said('still');
+
+    await page.focus('#keychan');
+    await page.selectOption('#keychan', { label: '1' });
+    await page.selectOption('#keychan', { label: '2' });
+    await until(() => window.solo.part()?.chainName === 'loose');
+    await page.focus('#ringscanvas');
+    check(first && await said('loose'),
+          'the ring picked is said as the keyboard comes to it');
+    await page.keyboard.press('ArrowUp');
+    await until(() => window.solo.part()?.chainName === 'still');
     await page.keyboard.press('ArrowRight');
-    check(await until(() => /rotate = 5;/.test(window.solo.genText())),
+    check(await until(() => /rotate = 4;/.test(window.solo.genText())),
           'and the right arrow turns it one more');
 
     const spoken = () => page.textContent('#ringsheard');
@@ -249,7 +284,8 @@ await suite(async () =>
     await page.click('#sessiongrid [data-c="0"]:has-text("tape")');
 
     const silent = await until(
-        () => window.solo.part()?.chainName === 'tape');
+        () => window.solo.part()?.chainName === 'tape') &&
+        /^tape$/.test(await marked());
 
     await page.selectOption('#keychan', { label: '1' });
     check(silent && await until(

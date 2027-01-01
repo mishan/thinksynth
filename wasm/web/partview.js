@@ -162,13 +162,24 @@ export function createPartView ({ root = document, toMirror, onParam, onKnob,
            null, for a piece with nothing in it. */
         show: (chain, stage, of = load) =>
         {
+            const was = `${load}/${part?.chainName}/${part?.stageName}`;
+
             load = of;
             part = chain === null ? null
                 : { chain: chain.chain, chainName: chain.name,
                     stage: stage.stage, stageName: stage.label,
                     plugin: stage.name };
-            shape = '';
-            kept = '';
+
+            /* Another stage's controls would write into this one. */
+            if (part === null ||
+                was !== `${load}/${part.chainName}/${part.stageName}`)
+            {
+                shape = kept = '';
+                put = [];
+                $('partquick').replaceChildren();
+                $('partrows').replaceChildren();
+            }
+
             $('partname').textContent = chain?.name ?? 'No part';
             $('partstage').hidden = (chain?.stages.length ?? 0) < 2;
             $('partstage').replaceChildren(...(chain?.stages ?? []).map(

@@ -573,10 +573,9 @@ composer_ring (void *state, thcRing *out)
     if (!(now.laid == now.layout()))
         now.layPattern();
 
-    /* A cycle sent ahead has been counted already, and is the one heard
-       until the next wake. */
-    if (thcParamInt(now.params, paramIndex[P_AHEAD], -1, 1) != 0 &&
-        now.cycle > 0)
+    /* A cycle sent whole, or whose last step has gone, has been counted
+       already, and is the one heard until the next wake. */
+    if (now.pos == 0 && now.cycle > 0)
         now.cycle--;
 
     const bool onFill = now.filling();
@@ -842,13 +841,15 @@ composer_keep (void *state, int index)
         return NULL;
 
     /* Of the ring as it is now: its numbers may have been edited since the
-       last tick or picture. */
-    if (!(st->laid == st->layout()))
-        st->layPattern();
+       last tick. On a copy, as composer_draw: a picture asks this too. */
+    State now = *st;
+
+    if (!(now.laid == now.layout()))
+        now.layPattern();
 
     const char *written = st->params->get_string(st->params->ctx, index);
 
-    st->captured = st->pattern.text();
+    st->captured = now.pattern.text();
     if (st->captured.empty() && (written == NULL || *written == '\0'))
         return NULL;
 
