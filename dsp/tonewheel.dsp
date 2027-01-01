@@ -119,7 +119,7 @@ category "Keys";
     @percharm.widget = 1;
     @percharm.min = 2;
     @percharm.max = 3;
-    @percharm.step = 1;
+    @percharm.values = ",,2nd,3rd";
     @percharm.label = "Harmonic";
     @percharm.group = "Percussion";
 
