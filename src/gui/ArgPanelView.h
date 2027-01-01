@@ -19,6 +19,8 @@
 #ifndef ARG_PANEL_VIEW_H
 #define ARG_PANEL_VIEW_H
 
+#include <optional>
+
 #include "ArgPanel.h"
 #include "PanelView.h"
 
@@ -58,6 +60,10 @@ public:
        effect block decides whether to make room for one. */
     bool rebuild (void);
 
+    /* Knobs or a list, as somebody chose; with no choice made, knobs where
+       the graph's author named its groups. For the next rebuild. */
+    void chooseKnobs (std::optional<bool> knobs) { chosen_ = knobs; }
+
 private:
     void onEdited (const string &row, const string &valueText);
     void onArgChanged (thArg *arg, string row);
@@ -71,6 +77,7 @@ private:
     std::vector<sigc::connection> argConns_;
 
     ArgPanel model_;
+    std::optional<bool> chosen_;
 };
 
 #endif /* ARG_PANEL_VIEW_H */

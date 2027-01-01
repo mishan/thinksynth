@@ -18,6 +18,7 @@
 
 #include "TurnKnob.h"
 
+#include <algorithm>
 #include <cmath>
 
 using namespace turnknob;
@@ -80,7 +81,7 @@ static void addStyle (void)
 
     css->load_from_data(
         ".turnknob { font-size: 0.85em; }"
-        ".turnknob > .name { min-height: 2.6em; }"
+        ".turnknob > .name { min-height: 3em; }"
         ".turnknob knobface { border-radius: 6px; }"
         ".turnknob knobface:focus {"
         " outline: 1px solid alpha(currentColor, 0.4); }"
@@ -216,6 +217,10 @@ TurnKnob::TurnKnob (const Control &control, const Glib::ustring &label,
     /* The keyboard's way to it is Enter on the face. */
     number_.set_focusable(false);
     number_.set_has_frame(false);
+    /* Whatever the number, the knob is no wider than it is let be. */
+    number_.set_label("0");
+    if (Gtk::Label *text = dynamic_cast<Gtk::Label *>(number_.get_child()))
+        text->set_ellipsize(Pango::EllipsizeMode::END);
     number_.signal_clicked().connect(
         sigc::mem_fun(*this, &TurnKnob::openBox));
 
@@ -403,10 +408,22 @@ void TurnKnob::setLabel (const Glib::ustring &label)
     render();
 }
 
+void TurnKnob::setSpokenLabel (const Glib::ustring &label)
+{
+    spokenLabel_ = label;
+    render();
+}
+
 void TurnKnob::setValue (double v)
 {
     if (!std::isfinite(v))
         return;
+    if (!telling_ && state_.act && state_.act->kind != Act::KEY &&
+        state_.act->kind != Act::RESET)
+    {
+        missed_ = v;
+        behind_ = true;
+    }
     code(state_, v);
     render();
 }
@@ -444,11 +461,47 @@ void TurnKnob::setPaint (const Gdk::RGBA &color)
     face_->queue_draw();
 }
 
+/* To where the program has it by now. */
+void TurnKnob::takeBack (void)
+{
+    if (missed_ && !state_.act->dead && value() != state_.act->from)
+    {
+        state_.act->was = state_.act->from = *missed_;
+        missed_.reset();
+    }
+    tell(undo(state_, control_));
+}
+
 void TurnKnob::tell (const Events &heard)
 {
+    /* A hand that changed nothing leaves the value to the program. */
+    if (std::find(heard.begin(), heard.end(), Event::CHANGE) != heard.end())
+        missed_.reset();
+    else if (!state_.act && missed_)
+    {
+        code(state_, missed_);
+        missed_.reset();
+    }
+
     render();
+
+    const bool within = telling_;
+
+    telling_ = true;
     for (Event e : heard)
-        (e == Event::INPUT ? input_ : change_).emit();
+    {
+        /* The value they leave is the last word. */
+        if (e == Event::INPUT || behind_)
+        {
+            behind_ = false;
+            input_.emit();
+        }
+        if (e == Event::CHANGE)
+            change_.emit();
+    }
+    telling_ = within;
+    if (!state_.act)
+        behind_ = false;
 }
 
 /* A whole act that makes one value. */
@@ -534,7 +587,7 @@ void TurnKnob::release (double at)
 void TurnKnob::cancel (void)
 {
     if (drag_ && drag_->touch)
-        tell(undo(state_, control_));
+        takeBack();
     endDrag();
 }
 
@@ -618,7 +671,7 @@ bool TurnKnob::keyPressed (guint key, Gdk::ModifierType mods)
     /* Whatever is held to turn it finely. */
     if (key == GDK_KEY_Escape && drag_ && !state_.act->dead)
     {
-        tell(undo(state_, control_));
+        takeBack();
         return true;
     }
 
@@ -658,7 +711,8 @@ void TurnKnob::openBox (void)
     sayWrong(false);
     gtk_accessible_update_property(GTK_ACCESSIBLE(box_.gobj()),
         GTK_ACCESSIBLE_PROPERTY_LABEL,
-        (label_ + ", " + format(control_, control_.min, true) + " to " +
+        ((spokenLabel_.empty() ? label_ : spokenLabel_) + ", " +
+         format(control_, control_.min, true) + " to " +
          format(control_, control_.max, true)).c_str(), -1);
     value_.set_visible_child(box_);
     box_.grab_focus();
@@ -714,7 +768,9 @@ void TurnKnob::render (void)
     const Control range = rangeOf(control_, state_);
     const Glib::ustring text = format(control_, value());
     const Glib::ustring spoken = format(control_, value(), true);
-    const Glib::ustring all = label_ + "\n" + text + "\n" + spoken + "\n" +
+    const Glib::ustring &name = spokenLabel_.empty() ? label_ : spokenLabel_;
+    const Glib::ustring all = label_ + "\n" + name + "\n" + text + "\n" +
+        spoken + "\n" +
         number(control_, range.min) + "\n" + number(control_, range.max) +
         (locked() ? "\nlocked" : "");
     GtkAccessible *const face = GTK_ACCESSIBLE(face_->gobj());
@@ -731,7 +787,7 @@ void TurnKnob::render (void)
     face_->set_cursor(locked() ? "default" : "ns-resize");
 
     gtk_accessible_update_property(face,
-        GTK_ACCESSIBLE_PROPERTY_LABEL, label_.c_str(),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(),
         GTK_ACCESSIBLE_PROPERTY_VALUE_MIN, range.min,
         GTK_ACCESSIBLE_PROPERTY_VALUE_MAX, range.max,
         GTK_ACCESSIBLE_PROPERTY_VALUE_NOW, value(),
@@ -742,6 +798,6 @@ void TurnKnob::render (void)
                                   GTK_ACCESSIBLE_RELATION_LABELLED_BY);
     gtk_accessible_update_property(GTK_ACCESSIBLE(number_.gobj()),
         GTK_ACCESSIBLE_PROPERTY_LABEL,
-        (locked() ? label_ + ", " + text
-                  : text + ", type a value for " + label_).c_str(), -1);
+        (locked() ? name + ", " + text
+                  : text + ", type a value for " + name).c_str(), -1);
 }

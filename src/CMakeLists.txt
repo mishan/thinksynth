@@ -355,6 +355,7 @@ endif()
 
 target_link_libraries(thinksynth PRIVATE
     think
+    turnknob
     PkgConfig::GTKMM
     PkgConfig::GTHREAD
     PkgConfig::CAIRO

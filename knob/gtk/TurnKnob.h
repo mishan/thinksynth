@@ -46,9 +46,14 @@ public:
     const turnknob::Control &control (void) const { return control_; }
 
     void setLabel (const Glib::ustring &label);
+    /* What a screen reader says for it, where what is around the knob is part
+       of its name to the eye. Empty for the label. */
+    void setSpokenLabel (const Glib::ustring &label);
 
-    /* Fires nothing, and is not taken while a person drags, types or turns
-       the wheel. */
+    /* Fires nothing. While a person drags, types or turns the wheel it
+       waits, and is dropped if they change the value: theirs is then
+       told again as the act ends. One set as an input is told is taken for
+       its echo. */
     void setValue (double v);
     double value (void) const;
 
@@ -87,6 +92,7 @@ protected:
 
 private:
     void tell (const turnknob::Events &heard);
+    void takeBack (void);
     void act (turnknob::Act::Kind kind, double v);
     double keyedTo (turnknob::Key key, bool shift = false) const;
     void endDrag (void);
@@ -99,7 +105,10 @@ private:
 
     turnknob::Control control_;
     turnknob::State state_;
-    Glib::ustring label_;
+    std::optional<double> missed_;      /* set by the program meanwhile */
+    bool behind_ = false;               /* ...and since the last input */
+    bool telling_ = false;              /* what is set now is an echo */
+    Glib::ustring label_, spokenLabel_;
     Shape shape_;
     turnknob::Size size_;
     std::optional<Gdk::RGBA> paint_;

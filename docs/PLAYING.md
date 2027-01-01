@@ -195,7 +195,8 @@ silent until the first press, which turns the sound on wherever it lands. In
 
 An instrument's parameters open as knobs if it names groups for them, and as a
 list of sliders if not. **Knobs** and **List** show them the other way, which
-the browser remembers for that instrument. On a phone or in a narrow window
+the browser remembers for that instrument; the desktop's Patch params does the
+same. On a phone or in a narrow window
 *Patch* opens on them, as **Controls**, beside **Graph**, **Text** and **Grow**.
 
 *Patch*'s **Grow** view changes a patch for you. **Grow** makes one random edit

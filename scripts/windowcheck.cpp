@@ -339,6 +339,21 @@ inaccessible (Gtk::Widget *w, std::vector<std::string> &unnamed,
             continue;
 
         GtkAccessible *a = GTK_ACCESSIBLE(c->gobj());
+
+        /* One stop, its face; Enter there does what its number does. */
+        if (TurnKnob *knob = dynamic_cast<TurnKnob *>(c))
+        {
+            Gtk::Widget &face = knob->face();
+
+            if (!canFocus || !c->get_can_focus() || !face.get_focusable())
+                unreachable.push_back("knob \"" + c->get_tooltip_text() + "\"");
+            if (!gtk_test_accessible_has_property(
+                    GTK_ACCESSIBLE(face.gobj()),
+                    GTK_ACCESSIBLE_PROPERTY_LABEL))
+                unnamed.push_back("knob \"" + c->get_tooltip_text() + "\"");
+            continue;
+        }
+
         Gtk::CheckButton *check = dynamic_cast<Gtk::CheckButton *>(c);
         const bool ours = g_str_has_prefix(G_OBJECT_TYPE_NAME(c->gobj()),
                                            "gtkmm__");
@@ -403,6 +418,17 @@ collectUnder (Gtk::Widget *w, std::vector<T *> &out)
 
         collectUnder<T>(c, out);
     }
+}
+
+template <typename T>
+static std::vector<T *>
+under (Gtk::Widget *w)
+{
+    std::vector<T *> out;
+
+    collectUnder<T>(w, out);
+
+    return out;
 }
 
 /* Whether `w''s description is `want'. */
@@ -549,6 +575,73 @@ static Gtk::Widget *
 pageFor (TestWindow *win, int chan)
 {
     return win->paramStack_.get_child_by_name("ch" + std::to_string(chan));
+}
+
+/* Patch params as knobs or as a list: a graph whose author named no groups is
+   a list, and a choice is kept for that graph on every channel, in the
+   preferences. */
+static void
+checkParamsAs (TestWindow *win, const std::string &dsp)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    const auto count = [win] (int chan)
+    {
+        std::vector<TurnKnob *> knobs;
+        std::vector<Gtk::Scale *> scales;
+
+        for (PanelView *p : under<PanelView>(pageFor(win, chan)))
+        {
+            collectUnder<TurnKnob>(p, knobs);
+            collectUnder<Gtk::Scale>(p, scales);
+        }
+
+        return std::make_pair(knobs.size(), scales.size());
+    };
+    const auto button = [win] (int chan, const char *label)
+    {
+        for (Gtk::ToggleButton *b : under<Gtk::ToggleButton>(pageFor(win,
+                                                                     chan)))
+            if (b->get_label() == label)
+                return b;
+
+        return (Gtk::ToggleButton *)NULL;
+    };
+    const auto was = count(2);
+    Gtk::ToggleButton *const knobs = button(2, "Knobs");
+
+    check(knobs != NULL && button(2, "List")->get_active() &&
+              was.first == 0 && was.second > 0,
+          "a graph with no named group has its parameters as a list");
+    if (knobs == NULL)
+        return;
+
+    knobs->set_active(true);
+    pump(4);
+    check(count(2) == std::make_pair(was.second, (size_t)0),
+          "...and as knobs once they are asked for");
+
+    patchMgr->newPatch(dsp, 6);
+    pump(4);
+    check(count(6).first == was.second && button(6, "Knobs")->get_active(),
+          "...on the next channel it is put on too");
+
+    button(2, "List")->set_active(true);
+    pump(4);
+    check(count(2) == was, "...till a list is asked for again");
+    check(count(6) == was && button(6, "List")->get_active(),
+          "...which the other channel then shows as well");
+    patchMgr->unloadPatch(6);
+    pump(4);
+
+    const std::string named = thUtil::findDataFile("rhodes.dsp", "dsp",
+                                                   "THINK_DSP_PATH", DSP_PATH);
+
+    patchMgr->newPatch(named, 6);
+    pump(4);
+    check(count(6).first == 10 && count(6).second == 0,
+          "one whose author named its groups has knobs to begin with");
+    patchMgr->unloadPatch(6);
+    pump(4);
 }
 
 /* The widget named `name' under `w', or NULL. */
@@ -870,6 +963,27 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
           "a number still being typed is asked about");
     patchMgr->unloadPatch(0);
 
+    /* And one typed into a knob. */
+    patchMgr->newPatch(thUtil::findDataFile("rhodes.dsp", "dsp",
+                                            "THINK_DSP_PATH", DSP_PATH), 0);
+    patchMgr->savePatch((dir / "knobs.patch").string(), 0);
+    win->selectChannel(0);
+    pump(8);
+
+    const std::string untouched = wouldAsk(win);
+    const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 0));
+
+    if (!knobs.empty())
+    {
+        g_signal_emit_by_name(findUnder<Gtk::Button>(knobs[0])->gobj(),
+                              "clicked");
+        findUnder<Gtk::Entry>(knobs[0])->set_text("1.5");
+    }
+    check(!knobs.empty() && untouched.empty() &&
+              wouldAsk(win) == channel(0, "knobs.patch") + edits,
+          "...and one being typed into a knob");
+    patchMgr->unloadPatch(0);
+
     pickMode(win, "piece");
     pump(8);
     win->activate_action("composer.new");
@@ -1045,6 +1159,151 @@ checkQuitEdges (TestWindow *win, const std::string &dsp)
           "instrument is rebuilt");
 
     std::filesystem::remove_all(dir);
+}
+
+/* A key as the window hears it once the focus has left it alone, or its
+   release, heard ahead of the focus. */
+static bool typeKey (Gtk::Widget *w, guint key, bool down)
+{
+    GListModel *all = gtk_widget_observe_controllers(GTK_WIDGET(w->gobj()));
+    bool taken = false;
+
+    for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+    {
+        GtkEventController *c =
+            GTK_EVENT_CONTROLLER(g_list_model_get_item(all, i));
+        gboolean one = FALSE;
+
+        if (GTK_IS_EVENT_CONTROLLER_KEY(c) && down &&
+            gtk_event_controller_get_propagation_phase(c) == GTK_PHASE_BUBBLE)
+            g_signal_emit_by_name(c, "key-pressed", key, key, 0, &one);
+        else if (GTK_IS_EVENT_CONTROLLER_KEY(c) && !down)
+            g_signal_emit_by_name(c, "key-released", key, key, 0);
+        taken = taken || one;
+        g_object_unref(c);
+    }
+    g_object_unref(all);
+
+    return taken;
+}
+
+/* A knob and its parameter agree after a controller set it during a drag. */
+static void checkMovedMeanwhile (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+
+    patchMgr->newPatch(thUtil::findDataFile("rhodes.dsp", "dsp",
+                                            "THINK_DSP_PATH", DSP_PATH), 6);
+    win->selectChannel(6);
+    pump(8);
+
+    const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 6));
+    thArg *arg = thSynth::instance()->getChanArg(6, "bark");
+    GtkGesture *drag = NULL;
+
+    if (!knobs.empty())
+    {
+        GListModel *all =
+            gtk_widget_observe_controllers(GTK_WIDGET(knobs[0]->face().gobj()));
+
+        for (guint i = 0; i < g_list_model_get_n_items(all); i++)
+        {
+            GObject *c = G_OBJECT(g_list_model_get_item(all, i));
+
+            if (GTK_IS_GESTURE_DRAG(c))
+                drag = GTK_GESTURE(c);
+            g_object_unref(c);
+        }
+        g_object_unref(all);
+    }
+    check(drag != NULL && arg != NULL && knobs[0]->value() > 2,
+          "there is a knob to drag");
+
+    for (const bool escaped : { false, true })
+    {
+        if (drag == NULL || arg == NULL)
+            break;
+        arg->setValue(2);
+        g_signal_emit_by_name(drag, "drag-begin", 20.0, 20.0);
+        g_signal_emit_by_name(drag, "drag-update", 20.0, 0.0);
+
+        const double left = knobs[0]->value();
+        const bool moved = left != 2 && std::fabs((*arg)[0] - left) < 1e-4;
+
+        arg->setValue(0.5);
+        if (escaped)
+            typeKey(&knobs[0]->face(), GDK_KEY_Escape, true);
+        g_signal_emit_by_name(drag, "drag-end", 20.0, 0.0);
+
+        const double want = escaped ? 0.5 : left;
+
+        check(moved && std::fabs((*arg)[0] - want) < 1e-4 &&
+                  std::fabs(knobs[0]->value() - want) < 1e-4,
+              escaped ? "...and Escape leaves both at the controller's value"
+                      : "a drag's last value is the parameter's, though a "
+                        "controller set it meanwhile");
+    }
+
+    patchMgr->unloadPatch(6);
+    win->selectChannel(0);
+    pump(8);
+}
+
+/* The computer keyboard plays whatever was clicked last. */
+static void checkTypedKeys (TestWindow *win)
+{
+    gthPatchManager *patchMgr = gthPatchManager::instance();
+    Keyboard *keys = findUnder<Keyboard>(win->kbPanel_);
+    std::string heard;
+    sigc::connection on = keys->signal_note_on().connect(
+        [&heard] (int, int n, float) { heard += "+" + std::to_string(n); });
+    sigc::connection off = keys->signal_note_off().connect(
+        [&heard] (int, int n) { heard += "-" + std::to_string(n); });
+
+    patchMgr->newPatch(thUtil::findDataFile("rhodes.dsp", "dsp",
+                                            "THINK_DSP_PATH", DSP_PATH), 6);
+    win->selectChannel(6);
+    pump(8);
+
+    const std::vector<TurnKnob *> knobs = under<TurnKnob>(pageFor(win, 6));
+
+    check(!knobs.empty(), "there is a knob to click");
+    if (knobs.empty())
+        return;
+
+    heard.clear();
+    knobs[0]->face().grab_focus();
+    check(knobs[0]->face().is_focus() && typeKey(win, GDK_KEY_z, true) &&
+              heard == "+60" && typeKey(win, GDK_KEY_z, true) &&
+              heard == "+60",
+          "a letter plays while a knob has the focus, once");
+
+    g_signal_emit_by_name(findUnder<Gtk::Button>(knobs[0])->gobj(),
+                          "clicked");
+    typeKey(win, GDK_KEY_z, false);
+    check(heard == "+60-60", "...and stops though a number box took it since");
+
+    check(findUnder<Gtk::Entry>(knobs[0])->get_mapped() &&
+              !typeKey(win, GDK_KEY_x, true) && heard == "+60-60",
+          "...in which a letter plays nothing");
+
+    knobs[0]->face().grab_focus();
+    heard.clear();
+    win->panes_->close("keyboard");
+    pump(8);
+    check(!typeKey(win, GDK_KEY_z, true) && heard.empty(),
+          "...nor while the keys are not showing");
+    win->panes_->present("keyboard", false);
+    pump(8);
+    check(typeKey(win, GDK_KEY_z, true) && heard == "+60",
+          "...and does once they are");
+    typeKey(win, GDK_KEY_z, false);
+
+    on.disconnect();
+    off.disconnect();
+    patchMgr->unloadPatch(6);
+    win->selectChannel(0);
+    pump(8);
 }
 
 /* The patch page's strip, and the three ways it replaces a channel's
@@ -1602,6 +1861,8 @@ run (const std::string &pluginPath, const std::string &dsp)
     check(win->editors_.count(2) == 1,
           "...and its graph is built, since the graph is in view");
 
+    checkParamsAs(win, dsp);
+
     /* A click on a box is not an edit; a drag is. */
     NodeEditor *edited = win->editors_[2];
     NodeCanvasWidget *canvas = findCanvas(edited);
@@ -1795,6 +2056,9 @@ run (const std::string &pluginPath, const std::string &dsp)
                   "...which says the notes held, and when none are");
         }
     }
+
+    checkTypedKeys(win);
+    checkMovedMeanwhile(win);
 
     /* ---- the piece ---- */
 

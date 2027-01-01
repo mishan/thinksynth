@@ -156,13 +156,6 @@ Keyboard::Keyboard (void)
         sigc::mem_fun(*this, &Keyboard::onReleased));
     add_controller(click_);
 
-    keys_ = Gtk::EventControllerKey::create();
-    keys_->signal_key_pressed().connect(
-        sigc::mem_fun(*this, &Keyboard::onKeyPressed), false);
-    keys_->signal_key_released().connect(
-        sigc::mem_fun(*this, &Keyboard::onKeyReleased));
-    add_controller(keys_);
-
     motion_ = Gtk::EventControllerMotion::create();
     motion_->signal_motion().connect(
         sigc::mem_fun(*this, &Keyboard::onMotion));
@@ -175,7 +168,6 @@ Keyboard::Keyboard (void)
         sigc::mem_fun(*this, &Keyboard::onFocusLeave));
     add_controller(focus_);
 
-    /* allow the widget to grab focus and process keypress events */
     set_focusable(true);
     property_accessible_role() = Gtk::Accessible::Role::GROUP;
     nameAs(*this, "On-screen keyboard");
@@ -197,6 +189,8 @@ Keyboard::Keyboard (void)
 
 void Keyboard::resetKeys (void)
 {
+    down_.clear();
+
     /* clear previous key state */
     for (int i = 0; i < 128; i++)
     {
@@ -225,6 +219,7 @@ Keyboard::~Keyboard (void)
  */
 void Keyboard::releaseAllNotes (void)
 {
+    down_.clear();
     mouse_notnum_ = -1;
 
     for (int i = 0; i < 128; i++)
@@ -546,6 +541,61 @@ void Keyboard::onReleased (int nPress, double x, double y)
     mouse_notnum_ = -1;
 }
 
+/* A press is heard last, once the focus has had its chance at it. A release
+ * is heard first, wherever the focus has gone since the press, or the note
+ * would sound forever. */
+void Keyboard::hearKeys (GtkWindow *window)
+{
+    const Glib::RefPtr<Gtk::EventControllerKey> press =
+        Gtk::EventControllerKey::create();
+    const Glib::RefPtr<Gtk::EventControllerKey> release =
+        Gtk::EventControllerKey::create();
+
+    press->signal_key_pressed().connect(
+        sigc::bind(sigc::mem_fun(*this, &Keyboard::onWindowKey), window),
+        false);
+    release->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
+    release->signal_key_released().connect(
+        sigc::mem_fun(*this, &Keyboard::onKeyReleased));
+
+    for (const auto &keys : { press, release })
+        gtk_widget_add_controller(GTK_WIDGET(window),
+            GTK_EVENT_CONTROLLER(g_object_ref(keys->gobj())));
+
+    g_signal_connect_object(window, "notify::is-active",
+                            G_CALLBACK(&Keyboard::onWindowActive), gobj(),
+                            GConnectFlags(0));
+}
+
+bool Keyboard::onWindowKey (guint keyval, guint keycode,
+                            Gdk::ModifierType state, GtkWindow *window)
+{
+    GtkWidget *focus = gtk_window_get_focus(window);
+
+    if (!get_mapped() ||
+        (focus != NULL && (GTK_IS_EDITABLE(focus) || GTK_IS_TEXT_VIEW(focus))))
+        return false;
+
+    return onKeyPressed(keyval, keycode, state);
+}
+
+/* A key let go in another window is not heard here. */
+void Keyboard::onWindowActive (GtkWindow *window, GParamSpec *,
+                               gpointer keyboard)
+{
+    Keyboard *self = dynamic_cast<Keyboard *>(
+        Glib::wrap(GTK_WIDGET(keyboard)));
+
+    if (self != NULL && !gtk_window_is_active(window))
+        self->letGoKeys();
+}
+
+void Keyboard::letGoKeys (void)
+{
+    while (!down_.empty())
+        onKeyReleased(0, down_.begin()->first, Gdk::ModifierType(0));
+}
+
 /* True to say the key has been dealt with and should go no further.
  *
  * This is where the vfunc's return value went: a controller claims a key by
@@ -555,8 +605,6 @@ void Keyboard::onReleased (int nPress, double x, double y)
 bool Keyboard::onKeyPressed (guint keyval, guint keycode,
                              Gdk::ModifierType state)
 {
-    (void)keycode;
-
     int notenum = keyval_to_notnum ((int)keyval);
 
     /* Alt and Ctrl with a note key are a mnemonic or a shortcut. */
@@ -574,6 +622,7 @@ bool Keyboard::onKeyPressed (guint keyval, guint keycode,
 
     active_keys_[notenum] = 1;
     active_veloc_[notenum] = veloc3_;
+    down_[keycode] = keyval;
 
     queueRedraw();
 
@@ -583,9 +632,16 @@ bool Keyboard::onKeyPressed (guint keyval, guint keycode,
 void Keyboard::onKeyReleased (guint keyval, guint keycode,
                               Gdk::ModifierType state)
 {
-    (void)keycode; (void)state;
+    (void)keyval; (void)state;
 
-    int notenum = keyval_to_notnum ((int)keyval);
+    const auto held = down_.find(keycode);
+
+    if (held == down_.end())
+        return;
+
+    int notenum = keyval_to_notnum ((int)held->second);
+
+    down_.erase(held);
 
     if (notenum >= 0) {    /* note event */
         m_signal_note_off_(channel_, notenum);

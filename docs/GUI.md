@@ -172,6 +172,10 @@ In patch mode the keys always play the instrument. A key the piece takes is
 heard only as the piece answers it: a chain that waits for its next tick,
 an arpeggiator say, is silent while the transport is stopped.
 
+The computer keyboard plays while the Keys pane is showing, whatever was clicked
+last. What has the focus keeps the keys it uses, the arrows on a knob or all of
+them in a text box, and the rest are notes.
+
 ## 5. Tuning
 
 A tuning is a Scala scale plus an optional keyboard map, set on a channel.
@@ -228,7 +232,13 @@ these are the rules across panes.
   file, so there the rule is only that a rebuild keeps the history.
 - **A number beside a slider has no stepper buttons**; a number with no slider
   keeps them.
-- **A time or a frequency has a slider that is not even** (browser): it goes by
+- **Patch params is knobs or a list**, as somebody chose for that `.dsp`, which
+  each program remembers. With no choice made it is knobs where the author
+  named the parameters' groups. A group of drawbars is faders. The browser
+  page draws an envelope's shape over its stages; the desktop has a knob for
+  each.
+- **A time or a frequency has a control that is not even** (the browser's
+  sliders and knobs, the desktop's knobs): it goes by
   ratio, as both are heard, so the short and low end has room. A narrow range,
   and anything else, is even.
 

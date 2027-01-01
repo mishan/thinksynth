@@ -57,6 +57,7 @@ bool ArgPanelView::rebuild (void)
 
     const bool any = model_.build(built);
 
+    setKnobs(chosen_.value_or(built.named));
     setPanel(built);
 
     /* The other direction: MIDI controllers and the node editor both write

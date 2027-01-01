@@ -20,12 +20,17 @@
 
 #include <math.h>
 
+#include <iterator>
+#include <map>
+#include <sstream>
+
 #include <gtkmm.h>
 #include <glibmm/extraclassinit.h>
 
 #include "think.h"
 
 #include "Access.h"
+#include "CellLayout.h"
 #include "PanelView.h"
 
 /* Columns to wrap at, at most. Not a width: how many actually appear is
@@ -76,6 +81,93 @@ static void takeTyped (Gtk::SpinButton *box,
 
         return true;
     }, false);
+}
+
+/* ---- a slider, as a knob ----
+ *
+ * The page's rules (wasm/web/panel.js): what a row is measured in, how it
+ * travels, and what it is called under its group's name. */
+
+/* A row's units, or what its label ends in, which is where a patch writes
+   that a plain number is hertz; and the label without them. */
+static string unitOf (const thPanelRow &row, string &label)
+{
+    label = row.label;
+
+    for (const char *unit : { "ms", "s", "Hz", "cents", "semitones", "dB" })
+    {
+        const string end = string(" (") + unit + ")";
+
+        if (label.size() > end.size() &&
+            label.compare(label.size() - end.size(), end.size(), end) == 0)
+        {
+            label.erase(label.size() - end.size());
+            label.erase(label.find_last_not_of(' ') + 1);
+            return row.units.empty() ? unit : row.units;
+        }
+    }
+
+    return row.units;
+}
+
+/* A time or a frequency is heard in ratios: on an even travel 4 ms of a 2 s
+   attack is at the wall. A range from 0 has no ratio to go by and is
+   cubed. */
+static turnknob::Travel travelOf (const thPanelRow &row, const string &unit)
+{
+    if ((unit != "ms" && unit != "s" && unit != "Hz") ||
+        (unit == "s" ? row.hi * 1000 : row.hi) < 20)
+        return turnknob::Travel::EVEN;
+    if (row.lo == 0)
+        return turnknob::Travel::CUBED;
+
+    return row.lo > 0 && row.hi / row.lo >= 20 ? turnknob::Travel::RATIO
+                                               : turnknob::Travel::EVEN;
+}
+
+static std::vector<string> words (const string &text)
+{
+    std::istringstream in(text);
+
+    return { std::istream_iterator<string>(in),
+             std::istream_iterator<string>() };
+}
+
+/* A label without the words it and its group's name begin with: Bark Decay
+   in Bark is Decay, and Bark is Bark. */
+static string within (const string &group, const string &label)
+{
+    const std::vector<string> own = words(label), said = words(group);
+    size_t n = 0;
+
+    while (n + 1 < own.size() && n < said.size() && own[n] == said[n])
+        n++;
+
+    if (n == 0 || isdigit((unsigned char)own[n][0]))
+        return label;
+
+    string rest = own[n];
+
+    while (++n < own.size())
+        rest += " " + own[n];
+
+    return rest;
+}
+
+/* A number as its row shows it: the engine's are floats, and 0.7 arrives as
+   0.699999988. */
+static double clean (double v, int decimals)
+{
+    double shown;
+
+    return thPanelNumberIn(thPanelSpell(v, decimals), shown) ? shown : v;
+}
+
+/* A drawbar, or another like it: a few whole steps up from nothing. */
+static bool isDrawbar (const thPanelRow &row)
+{
+    return row.kind == thPanelRow::SLIDER && row.decimals == 0 &&
+           row.lo == 0 && row.hi > 3 && row.hi <= 24;
 }
 
 PanelView::PanelView (void)
@@ -190,7 +282,7 @@ void PanelView::setPanel (const thPanel &panel)
 
     std::vector<Gtk::Widget *> blocks;
 
-    if (!loose.empty())
+    if (!loose.empty() && !knobs_)
         blocks.push_back(makeFlow(loose));
 
     for (size_t g = 0; g < order.size(); g++)
@@ -200,19 +292,28 @@ void PanelView::setPanel (const thPanel &panel)
         if (rows.empty())
             continue;
 
-        Gtk::Expander *exp = manage(new Gtk::Expander(order[g]));
-
-        /* Or GTK names it by everything inside: every row's name, twice. */
-        nameAs(*exp, order[g]);
-
         /* Groups wrap like everything else. A group is a row of a front
            panel -- attack, decay, sustain, release across -- and holding it
            to one column so it read as a list only made sense while it had a
            narrow block to itself. */
-        exp->set_expanded(true);
-        exp->set_child(*makeFlow(rows));
+        blocks.push_back(makeGroup(order[g],
+                                   knobs_ ? *makeKnobs(rows)
+                                          : *makeFlow(rows)));
+    }
 
-        blocks.push_back(exp);
+    if (knobs_)
+    {
+        /* Among knobs under headings, what is in no group has one too, and
+           is at the end. */
+        if (!loose.empty())
+            blocks.push_back(blocks.empty() ? makeKnobs(loose)
+                             : makeGroup("General", *makeKnobs(loose)));
+
+        Gtk::Box *side = manage(new CellBox);
+
+        for (Gtk::Widget *block : blocks)
+            side->append(*block);
+        blocks.assign(1, side);
     }
 
     for (size_t i = 0; i < blocks.size(); i++)
@@ -243,6 +344,108 @@ void PanelView::setPanel (const thPanel &panel)
     }
 
     append(*bar);
+}
+
+/* Rows under a heading that folds them away, open to begin with. */
+Gtk::Expander *PanelView::makeGroup (const string &name, Gtk::Widget &rows)
+{
+    Gtk::Expander *exp = manage(new Gtk::Expander(name));
+
+    /* Or GTK names it by everything inside: every row's name, twice. */
+    nameAs(*exp, name);
+    exp->set_valign(Gtk::Align::START);
+    exp->set_expanded(true);
+    exp->set_child(rows);
+
+    /* Folded among knobs it has a line of its own, having none to give it a
+       width. */
+    exp->property_expanded().signal_changed().connect([exp]
+    {
+        if (exp->get_expanded())
+            exp->remove_css_class(CellLayout::WHOLE_LINE);
+        else
+            exp->add_css_class(CellLayout::WHOLE_LINE);
+        exp->queue_resize();
+    });
+
+    return exp;
+}
+
+/* The sliders as knobs, after what else the group has, which keeps the
+   control it has in a list and gets a line to itself. */
+Gtk::Widget *PanelView::makeKnobs (const std::vector<size_t> &rows)
+{
+    Gtk::Box *box = manage(new CellBox);
+    bool drawbars = rows.size() > 3 && !panel_.rows[rows[0]].group.empty();
+
+    for (size_t at : rows)
+        drawbars = drawbars && isDrawbar(panel_.rows[at]);
+
+    for (size_t at : rows)
+        if (panel_.rows[at].kind != thPanelRow::SLIDER)
+        {
+            Gtk::Widget *row = makeRow(at);
+
+            row->add_css_class(CellLayout::WHOLE_LINE);
+            box->append(*row);
+        }
+
+    for (size_t at : rows)
+        if (panel_.rows[at].kind == thPanelRow::SLIDER)
+            box->append(*makeKnob(at, drawbars ? TurnKnob::Shape::FADER
+                                               : TurnKnob::Shape::KNOB));
+
+    return box;
+}
+
+Gtk::Widget *PanelView::makeKnob (size_t at, TurnKnob::Shape shape)
+{
+    static const std::map<string, string> spoken = {
+        { "ms", "milliseconds" }, { "s", "seconds" }, { "Hz", "hertz" },
+        { "dB", "decibels" } };
+    const thPanelRow &row = panel_.rows[at];
+    string label;
+    const string unit = unitOf(row, label);
+    const auto longer = spoken.find(unit);
+    turnknob::Control d;
+
+    bound_[at].row = row;
+
+    d.min = row.lo;
+    d.max = row.hi;
+    d.decimals = row.decimals;
+    /* A short range of whole numbers clicks from one to the next; over a
+       long one that would be a thousand arrow presses. */
+    d.step = row.decimals == 0 && row.hi - row.lo <= 255 ? 1 : 0;
+    d.home = clean(isnan(row.home) ? row.value : row.home, row.decimals);
+    d.travel = travelOf(row, unit);
+    d.widens = !row.bounded;
+    d.unit = unit == "semitones" ? "st" : unit;
+    d.unitLong = longer == spoken.end() ? unit : longer->second;
+
+    TurnKnob *knob = manage(new TurnKnob(d, within(row.group, label), shape));
+
+    knob->add_css_class(shape == TurnKnob::Shape::FADER
+                        ? CellLayout::HALF_CELL : CellLayout::ONE_CELL);
+
+    /* Three groups may each have a Decay. */
+    const std::vector<string> own = words(label), said = words(row.group);
+
+    if (own.empty())
+        knob->setSpokenLabel(row.id);
+    else if (!said.empty() && own[0] != said[0])
+        knob->setSpokenLabel(label + ", " + row.group);
+    else
+        knob->setSpokenLabel(label);
+    knob->setValue(clean(row.value, row.decimals));
+    knob->setLocked(!row.editable);
+    knob->set_tooltip_text(row.desc.empty() ? row.id : row.desc);
+    describeAs(knob->face(), row.desc);
+    knob->signalInput().connect(
+        sigc::bind(sigc::mem_fun(*this, &PanelView::onKnob), at, knob));
+    bound_[at].knob = knob;
+
+    return knob;
 }
 
 /* These rows, in as many columns as the width will take.
@@ -726,7 +929,9 @@ void PanelView::setValue (const string &row, double display)
 
     settingValue_ = true;
 
-    if (b.adjust)
+    if (b.knob)
+        b.knob->setValue(clean(display, b.row.decimals));
+    else if (b.adjust)
     {
         if (!b.row.bounded)
             widen(b.adjust, display);
@@ -808,6 +1013,17 @@ void PanelView::onAdjust (size_t at, Gtk::Adjustment *from)
     b.row.value = now;
 
     emitEdit(b.row.id, spelled);
+}
+
+void PanelView::onKnob (size_t at, TurnKnob *from)
+{
+    if (at >= bound_.size() || bound_[at].knob != from)
+        return;
+
+    Bound &b = bound_[at];
+
+    b.row.value = from->value();
+    emitEdit(b.row.id, thPanelSpell(b.row.value, b.row.decimals));
 }
 
 void PanelView::onChoice (size_t at)
