@@ -38,7 +38,7 @@ meter 4;
 @pump.max = 1;
 @pump.label = "Pump";
 
-@fireworks = 0.5;
+@fireworks = 0.35;
 @fireworks.widget = 1;
 @fireworks.min = 0;
 @fireworks.max = 1;
@@ -208,7 +208,11 @@ instrument hat {
 
 instrument crash {
     dsp  "crash909.dsp";
-    amp  = 20;
+    amp  = 8;
+    hiss = 0.35;
+    open = 7000;
+    swell = 15 ms;
+    decay = 2200 ms;
 };
 
 instrument bass {
@@ -317,7 +321,7 @@ instrument riser {
 # to C5 on the right.
 instrument shell {
     dsp {
-        @crackle = 0.5;
+        @crackle = 0.35;
         node ionode {
             channels = 2;
             out0 = sum->out * (1 - place->out);
@@ -453,7 +457,7 @@ chain crash {
     start = 90 bars;
     stage src gen::euclid {
         steps = 1;  fills = 1;  notes = "C4";
-        period = 32 beats;  hold = 1 beats;  vel = 100;
+        period = 64 beats;  hold = 1 beats;  vel = 100;
     };
     sink { instrument = crash; };
 };
