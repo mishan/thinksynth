@@ -90,8 +90,8 @@ export function createPartView ({ root = document, toMirror, onParam, onKnob,
         const n = changes === '' ? 0 : changes.split(' ').length;
         const same = changes === kept;
 
-        $('partkeep').disabled = n === 0 || same;
-        $('partback').disabled = n === 0;
+        $('partkeep').disabled = same;
+        $('partback').disabled = n === 0 && same;
         $('partsaid').textContent = n === 0 ? 'As written'
             : (n === 1 ? '1 hit changed' : `${n} hits changed`) +
               (same ? ', and kept' : '');
