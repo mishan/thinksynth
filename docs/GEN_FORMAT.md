@@ -970,7 +970,9 @@ stage play gen::phrase { phrase = theme; step = 0.5 beats; gate = 0.9; };
 
 Each note lasts its slots times `step`, times `gate`, the part of it
 that sounds (1 by default; 0 plays nothing while the phrase goes on
-counting). A rest is a slot of silence, at either end of the loop too.
+counting). `once = 1` plays the phrase one time and stops, for a fill or a
+countdown; with `start` on the chain it happens at one place in the piece.
+A rest is a slot of silence, at either end of the loop too.
 The chain and its instruments are held to the phrase's tuning. A `step`
 in beats follows a tempo change from the next slot; a note already
 sounding keeps its length. The defaults are a 250 ms slot and velocity

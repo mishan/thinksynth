@@ -18277,6 +18277,25 @@ checkModes (const std::map<std::string, thcPlugin *> &plugins,
             { "rise with knock then retrograde rise with reply",
               "\"0 0 _ . 2 _ 4 .\" then retrograde \". 0 _ 0 2 . 4 _\"" },
         };
+        // The knob moves after the phrase is over, which wakes the stage.
+        const std::string nudged = "@v = 60; chain k { stage s gen::steps {"
+            " values = \"0 1\"; period = 700 ms; min = 50; max = 90; };"
+            " sink { knob = @v; }; };";
+        const auto onceBody = [&](const std::string &terms, const char *once)
+        {
+            return tapeBody(plugins, synth, "once", kEdo19 + nudged +
+                "phrase p in m from C4 " + terms + "; chain c { stage s"
+                " gen::phrase { phrase = p; step = 100 ms; vel = @v;" + once +
+                " }; sink { channel = 1; }; };", 5.1);
+        };
+        for (const char *terms : { "\"0 2 _\"", "\". 0 2 . .\"" })
+        {
+            const std::string played = onceBody(terms, " once = 1;");
+            if (played.empty() ||
+                played != onceBody(std::string(terms) + " then \".\" repeat 99", ""))
+                fail(std::string("gen::phrase with once did not play ") +
+                     terms + " one time");
+        }
         for (const auto &fit : fits)
         {
             const std::string fitted = tapeBody(plugins, synth, "fitted",
