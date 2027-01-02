@@ -405,7 +405,7 @@ export function windows (kind, { seconds, tempo, meter, timeline, from = 0 })
 }
 
 const BURIED_LU = 18, CLASH_LU = 6, CLASH_RATIO = 2 ** (1 / 3);
-const DIP_LU = 8, SIDE_DB = 12;
+const DIP_LU = 8, SIDE_DB = 12, BRIGHT_LU = 14;
 
 // What a listener would say about one part across the windows, `parts'
 // its description in each: a window that falls well under the ones either
@@ -440,11 +440,19 @@ export function lapses (name, parts, { edges = false } = {})
 }
 
 // What a listener would say about one window, from its stems: who is lost
-// under whom, and which two are in each other's way.
-export function findings (stems)
+// under whom, which two are in each other's way, and what may be harsh.
+export function findings (stems, mixLufs = null)
 {
     const on = stems.filter(s => s.lufs !== null && s.lufs > -60);
     const out = [];
+
+    // Against the whole mix, or a faint cymbal left ringing alone is
+    // called loud.
+    for (const s of on)
+        if (mixLufs !== null && s.main === 'high' && mixLufs - s.lufs < BRIGHT_LU)
+            out.push(`${s.instrument} is nearly all highs, around ` +
+                     `${(s.centroid / 1000).toFixed(0)} kHz, and only ` +
+                     `${Math.max(0, mixLufs - s.lufs).toFixed(0)} LU under the whole mix: may be harsh`);
 
     if (on.length < 2)
         return out;

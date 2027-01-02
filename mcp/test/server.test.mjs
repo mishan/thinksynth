@@ -124,6 +124,27 @@ chain c {
               a.findings.join('; '));
 });
 
+test('a cymbal loud enough to be harsh is found, and a quiet one is not', async () =>
+{
+    for (const [amp, harsh] of [[40, true], [4, false]])
+    {
+        const r = await call('piece_render', { seconds: 8, text: `
+            name "t"; author "t"; category "Pieces"; tempo 120;
+            instrument kick { dsp "kick909.dsp"; amp = 30; };
+            instrument crash { dsp "crash909.dsp"; amp = ${amp}; };
+            chain k { stage s gen::euclid { steps = 1; fills = 1; notes = "C2";
+                      period = 1 beats; hold = 0.3 beats; }; sink { instrument = kick; }; };
+            chain c { stage s gen::euclid { steps = 1; fills = 1; notes = "C4";
+                      period = 4 beats; hold = 1 beats; }; sink { instrument = crash; }; };` });
+        const a = await call('audio_analyze', { render: r.render, window: 8 });
+        const crash = a.windows[0].instruments.find(i => i.instrument === 'crash');
+
+        assert.ok(crash.lufs > -60, 'the crash sounds');
+        assert.equal(a.findings.some(f => /^crash is nearly all highs/.test(f)), harsh,
+                     `amp ${amp}: ${a.findings.join('; ')}`);
+    }
+});
+
 test('a trimmed render is analyzed where its audio is', async () =>
 {
     // Section b alone, against the same two seconds of the whole render:
