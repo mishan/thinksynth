@@ -146,6 +146,20 @@ RingsCanvas::pick (int chain, int stage)
     requestRedraw();
 }
 
+bool
+RingsCanvas::sounds (const thcRing &ring, const thcRingHit &hit, double now,
+                     double start)
+{
+    if (ring.period <= 0 || now < ring.at)
+        return false;
+
+    const double since = fmod((now - ring.at) / ring.period - hit.step +
+                              ring.steps, ring.steps);
+
+    return since < (hit.length > 0 ? hit.length : 1) &&
+           now - since * ring.period >= start - 1e-6;
+}
+
 void
 RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
                    int height)
@@ -181,6 +195,9 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
         const double spread = rows > 1 ? 0.8 : 0.44;
         const bool picked = it.chain == chain_ && it.stage == stage_;
         const double alpha = it.heard ? 1 : 0.25;
+        const thcChain &chain = *sched_->chain((size_t)it.chain);
+        const double start = !chain.startBeats ? chain.start
+            : now - (sched_->beat() - chain.start) * 60 / sched_->tempo();
         double x, y;
 
         gthStageColor(it.channel, r, g, b);
@@ -256,9 +273,8 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
                 cr->stroke();
             }
 
-            /* While it sounds, or for its step. */
-            const bool lit = it.heard && place >= hit.step &&
-                place < hit.step + (hit.length > 0 ? hit.length : 1);
+            const bool lit = it.heard && place >= 0 &&
+                sounds(ring, hit, now, start);
             const double big = hit.accent ? dot * 1.35 : dot;
 
             if (hit.length > 0 && hit.note >= 0)

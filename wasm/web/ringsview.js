@@ -66,7 +66,7 @@ export function createRingsView ({ root = document, toMirror, onGesture,
             .sort((a, b) => a - b);
         const twin = rings.some((o) => o !== r && o.chainName === r.chainName);
         const text = r.chainName + (twin ? ` ${r.stageName}` : '') +
-                     (r.steps === 1 ? ': one note each time round'
+                     (r.steps === 1 ? ': at most one note each time round'
                          : `: ${r.steps} steps` + (on.length > 0
                              ? `, hits on ${on.join(', ')}` : ''));
 

@@ -122,7 +122,7 @@ RingsView::say (void)
                      std::to_string(step);
 
         if (r.ring.steps == 1)
-            said_ = r.name + ": one note each time round";
+            said_ = r.name + ": at most one note each time round";
 
         ::announce(*this, said_);
     }

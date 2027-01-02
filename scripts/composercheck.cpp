@@ -2484,6 +2484,34 @@ runRings (const std::string &pluginPath)
         printf("      \"%s\", \"%s\"\n", high.c_str(),
                win->rings_->said().c_str());
 
+    /* A hit on the last of eight steps, held for two: lit into the next
+       turn, and not before the first has reached it. */
+    thcRing eight = {};
+
+    eight.steps = 8;
+    eight.period = 0.25;
+
+    const thcRingHit held = { 7, 7, 60, 60, 2, 0 },
+                     point = { 7, 7, 60, 60, 0, 0 };
+    const struct { double at, now, start; bool held, point; } moments[] = {
+        { 0, 0.1, 0, false, false },  { 0, 1.7, 0, false, false },
+        { 0, 1.8, 0, true, true },    { 2, 2.1, 0, true, false },
+        { 2, 2.3, 0, false, false },  { 2, 2.1, 2, false, false },
+    };
+
+    for (const auto &m : moments)
+    {
+        eight.at = m.at;
+
+        const bool right =
+            RingsCanvas::sounds(eight, held, m.now, m.start) == m.held &&
+            RingsCanvas::sounds(eight, point, m.now, m.start) == m.point;
+
+        check(right, ("a held hit is lit while it sounds, at " +
+                      std::to_string(m.now) + " of a chain begun at " +
+                      std::to_string(m.start)).c_str());
+    }
+
     /* A tape loop and a grid: picked, and not turned or drawn on. */
     for (int chain : { 4, 5 })
     {
@@ -2503,7 +2531,7 @@ runRings (const std::string &pluginPath)
 
         check(now.chain == (size_t)chain &&
               readAll(win->workPath_) == was &&
-              said == (chain == 4 ? "tape: one note each time round"
+              said == (chain == 4 ? "tape: at most one note each time round"
                                   : "grid: 4 steps, hits on 1, 3"),
               chain == 4 ? "a tape loop's ring picks it, and a drag writes "
                            "nothing"

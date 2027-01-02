@@ -76,6 +76,12 @@ public:
     /* Where a step of a ring is drawn, in shell pixels, for a harness. */
     bool stepAt (int chain, int stage, int step, double &x, double &y) const;
 
+    /* Whether a hit sounds at `now', or for a point, has its step. One that
+       is held can have begun on the turn before, but not before `start',
+       when the chain did. */
+    static bool sounds (const thcRing &ring, const thcRingHit &hit,
+                        double now, double start);
+
     sigc::signal<void (int, int)> sigPick;
 
     /* A gesture for a stage's composer_input. */

@@ -311,7 +311,7 @@ await suite(async () =>
 
     const asOpened = await text();
 
-    for (const [name, words] of [['tape', 'one note each time round'],
+    for (const [name, words] of [['tape', 'at most one note each time round'],
                                  ['grid', '4 steps, hits on 1, 3']])
     {
         await page.mouse.click(...await at('still', 0));
