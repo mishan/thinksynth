@@ -16384,6 +16384,113 @@ checkDrift (const std::map<std::string, thcPlugin *> &plugins,
         fail("the first hit of a ring changed");
 }
 
+/* A tape loop and a grid as rings: what each says it is playing is what is
+ * heard, when, and for how long. */
+static void
+checkLoopRings (const std::map<std::string, thcPlugin *> &plugins,
+                thSynth *synth)
+{
+    const std::string path = thUtil::tempFile("gencheck-loops-");
+
+    std::ofstream(path.c_str(), std::ios::trunc) <<
+        "seed 3;\n"
+        "chain tape { stage s gen::eno_line { notes = \"C4 E4 G4\"; "
+        "period = 1 s; jitter = 0.3 s; prob = 0.6; hold = 0.5 s; };\n"
+        "  sink { channel = 1; }; };\n"
+        "chain grid { stage s gen::grid { notes = \"C2 D2 E2\"; steps = 8; "
+        "rows = 3; period = 0.25 s; hold = 0.1 s; listen = 0;\n"
+        "  cells = \"....X.../x--...../x.....x.\"; };\n"
+        "  sink { channel = 2; }; };\n";
+
+    thcScheduler sched(synth);
+    thcGenLoader loader(plugins);
+
+    sched.setAuditionSynchronous(true);
+    drainSynth();
+
+    const bool loaded = loader.load(path, &sched);
+
+    std::filesystem::remove(path);
+
+    if (!loaded || sched.chainCount() != 2)
+    {
+        fail("the tape loop and the grid did not load");
+        return;
+    }
+
+    /* When, which note, for how long; in thousandths of a second. */
+    typedef std::set<std::vector<long> > Notes;
+
+    Notes heard[2], drawn[2];
+    std::set<long> silent;
+    const double end = 16;
+    const auto add = [end] (Notes &to, double at, int note, double length)
+    {
+        if (at < end - 2)
+            to.insert({ lround(at * 1000), note, lround(length * 1000) });
+    };
+    const auto ring = [&sched] (size_t chain, thcRing &out)
+    {
+        thcStage *s = sched.chain(chain)->stages[0].get();
+
+        return s->plugin->ring(s->state, out);
+    };
+    thcRing r;
+
+    if (!ring(0, r) || r.period != 0 || r.hitCount != 1 || r.turns ||
+        !ring(1, r) || r.period != 0 || r.hitCount != 4 || r.turns ||
+        r.rows != 3 || r.low != 36 || r.high != 40)
+        fail("a tape loop or a grid does not say what it is before it plays");
+
+    sigc::connection conn = sched.sigDelivered.connect(
+        [&] (const thcEvent &ev)
+        {
+            if (ev.type == THC_EV_NOTE)
+                add(heard[ev.channel == 0 ? 0 : 1], ev.at, ev.u.note.note,
+                    ev.u.note.duration);
+        });
+
+    sched.start();
+
+    while (sched.now() < end)
+    {
+        sched.stepTransport(0.01);
+
+        if (ring(0, r) && r.period > 0 && r.hits[0].note < 0)
+            silent.insert(lround(r.at * 1000));
+
+        for (size_t c = 0; c < 2; c++)
+            if (ring(c, r) && r.period > 0)
+                for (int h = 0; h < r.hitCount; h++)
+                {
+                    const thcRingHit &hit = r.hits[h];
+                    const double at = r.at + hit.step * r.period;
+
+                    /* A point is no longer than its step. */
+                    if (hit.note >= 0 && at >= 0)
+                        add(drawn[c], at, hit.note, hit.length > 0
+                            ? hit.length * r.period : 0.1);
+                }
+    }
+
+    conn.disconnect();
+    sched.stop();
+    drainSynth();
+
+    for (size_t c = 0; c < 2; c++)
+        if (heard[c].size() < 5 || heard[c] != drawn[c])
+            fail(std::string(c ? "a grid" : "a tape loop") +
+                 " is not drawn as it plays: " +
+                 std::to_string(heard[c].size()) + " notes heard, " +
+                 std::to_string(drawn[c].size()) + " drawn");
+
+    if (silent.empty())
+        fail("a tape loop's silent turn is not drawn as one");
+
+    if (!ring(1, r) || !r.hits[2].accent || r.hits[0].accent)
+        fail("a grid's accent is not drawn");
+}
+
 /* The pictures that became controls, and freezing a chain: the euclid
  * ring takes a hit from a press in its middle and turns under a drag
  * round it; accent's steps are marked by a press and painted by a drag;
@@ -21211,6 +21318,7 @@ main (int argc, char *argv[])
         checkSessionModel();
         checkDrawnControls(plugins, &synth);
         checkDrift(plugins, &synth);
+        checkLoopRings(plugins, &synth);
         checkSeek(plugins, &synth);
         checkProbes(plugins, &synth);
         checkChainStart(plugins, &synth);

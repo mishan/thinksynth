@@ -63,6 +63,7 @@ RingsCanvas::rings (void) const
             sel.chain = c;
             sel.index = s;
 
+            r.keeps = stage->plugin->hasKeep();
             r.chain = (int)c;
             r.stage = (int)s;
             r.name = chain->name;
@@ -105,14 +106,36 @@ RingsCanvas::outer (void) const
     return std::max(std::min(width_, height_) / 2.0 - 16, 1.0);
 }
 
-double
-RingsCanvas::radius (size_t ring, size_t count) const
+/* How many plain rings' room one takes: up to three, for rows of notes. */
+static double
+share (const thcRing &ring)
 {
-    const double most = outer() * 0.17;
-    const double gap = count > 1
-        ? std::min(most, outer() * 0.82 / (double)(count - 1)) : most;
+    return std::max(1, std::min(ring.rows, 3));
+}
 
-    return outer() - (double)ring * gap;
+std::vector<RingsCanvas::Band>
+RingsCanvas::bands (const std::vector<Ring> &all) const
+{
+    std::vector<Band> out;
+    double shares = -1;
+
+    for (const Ring &r : all)
+        shares += share(r.ring);
+
+    const double most = outer() * 0.17;
+    const double one = shares > 0 ? std::min(most, outer() * 0.82 / shares)
+                                  : most;
+    double edge = outer() + one / 2;
+
+    for (const Ring &r : all)
+    {
+        const double width = one * share(r.ring);
+
+        out.push_back({ edge - width / 2, width });
+        edge -= width;
+    }
+
+    return out;
 }
 
 void
@@ -121,6 +144,20 @@ RingsCanvas::pick (int chain, int stage)
     chain_ = chain;
     stage_ = stage;
     requestRedraw();
+}
+
+bool
+RingsCanvas::sounds (const thcRing &ring, const thcRingHit &hit, double now,
+                     double start)
+{
+    if (ring.period <= 0 || now < ring.at)
+        return false;
+
+    const double since = fmod((now - ring.at) / ring.period - hit.step +
+                              ring.steps, ring.steps);
+
+    return since < (hit.length > 0 ? hit.length : 1) &&
+           now - since * ring.period >= start - 1e-6;
 }
 
 void
@@ -141,8 +178,7 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
     if (all.empty())
         return;
 
-    const double gap = radius(0, all.size()) - radius(1, all.size());
-    const double dot = std::max(2.0, std::min(7.0, gap * 0.2));
+    const std::vector<Band> where = bands(all);
     const double now = sched_->now();
 
     cr->save();
@@ -152,9 +188,16 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
     {
         const Ring &it = all[i];
         const thcRing &ring = it.ring;
-        const double size = radius(i, all.size());
+        const double size = where[i].r, gap = where[i].width;
+        const int rows = std::max(1, ring.rows);
+        const double dot = std::max(2.0, std::min(7.0,
+            std::min(gap / share(ring) * 0.2, gap * 0.4 / rows)));
+        const double spread = rows > 1 ? 0.8 : 0.44;
         const bool picked = it.chain == chain_ && it.stage == stage_;
         const double alpha = it.heard ? 1 : 0.25;
+        const thcChain &chain = *sched_->chain((size_t)it.chain);
+        const double start = !chain.startBeats ? chain.start
+            : now - (sched_->beat() - chain.start) * 60 / sched_->tempo();
         double x, y;
 
         gthStageColor(it.channel, r, g, b);
@@ -184,7 +227,13 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
             place = fmod(std::max(now - ring.at, 0.0) / ring.period,
                          ring.steps);
 
-        int low = 127, high = 0;
+        int low = ring.low, high = ring.high;
+
+        if (low == high)
+        {
+            low = 127;
+            high = 0;
+        }
 
         for (int h = 0; h < ring.hitCount; h++)
             if (ring.hits[h].written >= 0)
@@ -196,7 +245,7 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
         auto out = [&](int note)
         {
             return note < 0 || high <= low ? size
-                : size + gap * 0.44 *
+                : size + gap * spread *
                   (std::max(-0.2, std::min(1.2, (double)(note - low) /
                                                 (high - low))) - 0.5);
         };
@@ -224,9 +273,25 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
                 cr->stroke();
             }
 
+            const bool lit = it.heard && place >= 0 &&
+                sounds(ring, hit, now, start);
+            const double big = hit.accent ? dot * 1.35 : dot;
+
+            if (hit.length > 0 && hit.note >= 0)
+            {
+                const double from = (double)hit.step / ring.steps;
+                const double turn = std::min(hit.length / ring.steps, 0.999);
+
+                cr->set_line_width(dot * 1.1);
+                cr->set_source_rgba(r, g, b, alpha * (lit ? 1 : 0.45));
+                cr->arc(0, 0, out(hit.note), 2 * M_PI * (from - 0.25),
+                        2 * M_PI * (from + turn - 0.25));
+                cr->stroke();
+            }
+
             /* A rest is a hit that sounds nothing: its place, and no dot. */
             cr->set_source_rgba(r, g, b, alpha);
-            cr->arc(x, y, dot, 0, 2 * M_PI);
+            cr->arc(x, y, big, 0, 2 * M_PI);
 
             if (hit.note < 0)
             {
@@ -237,10 +302,10 @@ RingsCanvas::draw (const Cairo::RefPtr<Cairo::Context> &cr, int width,
 
             cr->fill();
 
-            if (place >= hit.step && place < hit.step + 1 && it.heard)
+            if (lit)
             {
                 gthInk(cr, 0.95);
-                cr->arc(x, y, dot + 1.5, 0, 2 * M_PI);
+                cr->arc(x, y, big + 1.5, 0, 2 * M_PI);
                 cr->fill();
             }
 
@@ -308,23 +373,23 @@ RingsCanvas::pressAt (double x, double y, int button)
     if (held_ || button != 1 || all.empty())
         return;
 
+    const std::vector<Band> where = bands(all);
+
     for (size_t i = 0; i < all.size(); i++)
-        if (best == all.size() ||
-            fabs(from - radius(i, all.size())) <
-                fabs(from - radius(best, all.size())))
+        if (fabs(from - where[i].r) <= where[i].width / 2)
             best = i;
 
-    const double gap = radius(0, all.size()) - radius(1, all.size());
-
-    if (fabs(from - radius(best, all.size())) > gap * 0.5)
+    if (best == all.size())
         return;
 
     pick(all[best].chain, all[best].stage);
-    held_ = true;
+    held_ = all[best].ring.turns != 0;
     heldChain_ = chain_;
     heldStage_ = stage_;
     sigPick.emit(chain_, stage_);
-    send(chain_, stage_, THC_IN_PRESS, turnOf(dx, dy), button);
+
+    if (held_)
+        send(chain_, stage_, THC_IN_PRESS, turnOf(dx, dy), button);
 }
 
 void
@@ -378,6 +443,9 @@ RingsCanvas::keyPressed (Key key, unsigned mods)
     if ((key != KEY_LEFT && key != KEY_RIGHT) || at == all.size())
         return false;
 
+    if (!all[at].ring.turns)
+        return true;
+
     const double step = 1.0 / all[at].ring.steps;
 
     send(chain_, stage_, THC_IN_PRESS, 0, 1);
@@ -397,7 +465,7 @@ RingsCanvas::stepAt (int chain, int stage, int step, double &x,
     for (size_t i = 0; i < all.size(); i++)
         if (all[i].chain == chain && all[i].stage == stage)
         {
-            onCircle(radius(i, all.size()),
+            onCircle(bands(all)[i].r,
                      (double)step / all[i].ring.steps, x, y);
             x += width_ / 2.0;
             y += height_ / 2.0;

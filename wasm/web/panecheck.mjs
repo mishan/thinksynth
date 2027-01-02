@@ -346,9 +346,18 @@ try
     await page.selectOption('#piece', 'scratch.gen');
     await page.evaluate(() => window.solo.settled());
 
-    /* Piece mode opens on the piece's picture, with the sequencer another
-       view of the stage for a piece with a grid, so it is the picture that
-       starts asking for frames: one picture is drawn and not two. */
+    /* A piece with a grid opens on its rings, with the canvas and the
+       sequencer other views of the stage: one picture is drawn, not two. */
+    await page.waitForFunction(
+        () => document.getElementById('pane-ringsview').checkVisibility());
+
+    const withGrid = await page.evaluate(() => window.solo.drawing());
+
+    check(!withGrid.composer && !withGrid.seq,
+          'a piece with a grid opens on its rings, and nothing behind them ' +
+          'is drawn');
+
+    await view(page, 'composerview');
     await page.waitForFunction(() => window.solo.drawing().composer,
                                null, { timeout: 60000 });
 

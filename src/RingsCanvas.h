@@ -28,10 +28,11 @@
  *
  * One turn is one time through that ring, so rings of different lengths
  * turn at different speeds and each has a hand of its own. A hit that has
- * drifted is joined to the step it was written on. A hit sits further out
- * the higher its note, within its ring.
+ * drifted is joined to the step it was written on, and one that is held is
+ * an arc as long as it sounds. A hit sits further out the higher its note,
+ * within its ring, and a ring with rows of notes is wider for it.
  *
- * A press picks a ring and a drag turns it. The drag is handed on as the
+ * A press picks a ring and a drag turns one that can be turned. The drag is handed on as the
  * stage's own gesture, in the coordinates composer_input already takes, so
  * what it does and how it is written into the piece are the stage's, and
  * a room carries it like any other.
@@ -51,6 +52,7 @@ public:
                                        chain has other rings */
         bool        heard;          /* not muted, nor out of the section */
         thcRing     ring;
+        bool        keeps;          /* it can change by itself */
         std::string changes;        /* composer_keep's text; "" as written */
     };
 
@@ -74,6 +76,12 @@ public:
     /* Where a step of a ring is drawn, in shell pixels, for a harness. */
     bool stepAt (int chain, int stage, int step, double &x, double &y) const;
 
+    /* Whether a hit sounds at `now', or for a point, has its step. One that
+       is held can have begun on the turn before, but not before `start',
+       when the chain did. */
+    static bool sounds (const thcRing &ring, const thcRingHit &hit,
+                        double now, double start);
+
     sigc::signal<void (int, int)> sigPick;
 
     /* A gesture for a stage's composer_input. */
@@ -84,7 +92,10 @@ protected:
 
 private:
     double outer (void) const;
-    double radius (size_t ring, size_t count) const;
+
+    /* Where each ring goes: the middle of its band, and how wide that is. */
+    struct Band { double r, width; };
+    std::vector<Band> bands (const std::vector<Ring> &all) const;
     void send (int chain, int stage, thcInputType type, double turn,
                int button);
 

@@ -29,8 +29,7 @@ import { browser, check, errors, suite, url } from './pagesuite.mjs';
 import { pickMode, play, started, stop } from './controls.mjs';
 
 /* Three chains on three channels: a ring that stays as written, one that
-   changes every time round, a third of a second of it, and one that is no
-   ring. */
+   changes every time round, a third of a second of it, and a tape loop. */
 const PIECE = `name "Rings";
 seed 5;
 tempo 120;
@@ -92,7 +91,7 @@ await suite(async () =>
     };
 
     await open(PIECE);
-    await until(() => window.solo.rings().length === 2);
+    await until(() => window.solo.rings().length === 3);
 
     const shown = await page.evaluate(() => ({
         rings: window.solo.rings().map((r) => r.chainName),
@@ -100,7 +99,7 @@ await suite(async () =>
             .width,
     }));
 
-    check(shown.rings.join() === 'still,loose' && shown.pic > 200,
+    check(shown.rings.join() === 'still,loose,tape' && shown.pic > 200,
           'a piece with rings opens on them, one for each: ' +
           JSON.stringify(shown));
 
@@ -300,6 +299,45 @@ await suite(async () =>
     await settled();
     check(!/changes/.test(await text()), 'and Undo takes it out');
 
+    /* A tape loop and a grid: picked, and not turned or drawn on. */
+    await open(PIECE + `chain grid {
+    stage ring gen::grid { notes = "C2 D2"; rows = 2; steps = 4;
+        cells = "x.../x.x."; listen = 0; };
+    sink { instrument = c; };
+};
+`);
+    await until(() => window.solo.rings().length === 4);
+    await view('ringsview');
+
+    const asOpened = await text();
+
+    for (const [name, words] of [['tape', 'at most one note each time round'],
+                                 ['grid', '4 steps, hits on 1, 3']])
+    {
+        await page.mouse.click(...await at('still', 0));
+        await until(() => window.solo.part()?.chainName === 'still');
+        await page.mouse.move(...await at(name, 0));
+        await page.mouse.down();
+        await page.mouse.move(...await at('still', 4), { steps: 6 });
+        await page.mouse.up();
+
+        const took = await until(
+            ([n]) => window.solo.part()?.chainName === n, name);
+
+        await page.focus('#ringscanvas');
+        await page.keyboard.press('ArrowRight');
+        await settled();
+        check(took && await until(([t]) => document
+                  .getElementById('ringsheard').textContent === t,
+                  `${name}: ${words}`) &&
+              await text() === asOpened &&
+              await page.$eval('#partdrift', (d) => d.hidden),
+              `a ${name}'s ring picks it, a drag writes nothing, and it has ` +
+              `no changes to keep: ${await spoken()}`);
+    }
+
+    await view('sessionview');
+
     /* A part on two channels, and two rings in it. */
     await open(PIECE.replace('instrument c {',
                              'instrument d { dsp "organ0.dsp"; };\ninstrument c {')
@@ -350,6 +388,23 @@ chain tape {`));
               .find((r) => r.chainName === 'loose')?.changes === '') &&
           /changes = "";/.test(await chainText('loose')),
           'As written puts back a pattern that was kept');
+
+    /* Each kind of loop is enough for a piece to have the view. */
+    const offered = [];
+
+    for (const stage of ['gen::eno_line { period = 2 s; }',
+                         'gen::grid { steps = 4; }',
+                         'gen::arp { }'])
+    {
+        await open(`name "One";
+chain one { stage s ${stage}; sink { channel = 1; }; };
+`);
+        offered.push(await page.$$eval('.frameviews [value="ringsview"]',
+            (all) => all.some((i) => i.closest('label').checkVisibility())));
+    }
+
+    check(offered.join() === 'true,true,false',
+          `a tape loop or a grid alone is a piece with rings: ${offered}`);
 
     await page.close();
 }, 'ringstest: the rings and the part picked agree in every view');

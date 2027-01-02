@@ -2334,7 +2334,12 @@ runRings (const std::string &pluginPath)
         "    sink { instrument = c; };\n"
         "    sink { instrument = d; };\n"
         "};\n"
-        "chain pass { input midi; sink { instrument = e; }; };\n");
+        "chain pass { input midi; sink { instrument = e; }; };\n"
+        "chain tape { stage ring gen::eno_line { notes = \"C5\"; "
+        "period = 2 s; }; sink { instrument = e; }; };\n"
+        "chain grid { stage ring gen::grid { notes = \"C2 D2\"; rows = 2; "
+        "steps = 4; cells = \"x.../x.x.\"; listen = 0; }; "
+        "sink { instrument = e; }; };\n");
 
     if (tmp.empty())
     {
@@ -2385,9 +2390,9 @@ runRings (const std::string &pluginPath)
     };
     double x = 0, y = 0;
 
-    if (win->doc_.chains.size() != 4 || win->rings_->rings().size() != 4)
+    if (win->doc_.chains.size() != 6 || win->rings_->rings().size() != 6)
     {
-        fail("the scratch piece has no four rings");
+        fail("the scratch piece has not six rings");
         delete win;
         return failures;
     }
@@ -2478,6 +2483,63 @@ runRings (const std::string &pluginPath)
     if (high != "twin high: 8 steps, hits on 2, 6")
         printf("      \"%s\", \"%s\"\n", high.c_str(),
                win->rings_->said().c_str());
+
+    /* A hit on the last of eight steps, held for two: lit into the next
+       turn, and not before the first has reached it. */
+    thcRing eight = {};
+
+    eight.steps = 8;
+    eight.period = 0.25;
+
+    const thcRingHit held = { 7, 7, 60, 60, 2, 0 },
+                     point = { 7, 7, 60, 60, 0, 0 };
+    const struct { double at, now, start; bool held, point; } moments[] = {
+        { 0, 0.1, 0, false, false },  { 0, 1.7, 0, false, false },
+        { 0, 1.8, 0, true, true },    { 2, 2.1, 0, true, false },
+        { 2, 2.3, 0, false, false },  { 2, 2.1, 2, false, false },
+    };
+
+    for (const auto &m : moments)
+    {
+        eight.at = m.at;
+
+        const bool right =
+            RingsCanvas::sounds(eight, held, m.now, m.start) == m.held &&
+            RingsCanvas::sounds(eight, point, m.now, m.start) == m.point;
+
+        check(right, ("a held hit is lit while it sounds, at " +
+                      std::to_string(m.now) + " of a chain begun at " +
+                      std::to_string(m.start)).c_str());
+    }
+
+    /* A tape loop and a grid: picked, and not turned or drawn on. */
+    for (int chain : { 4, 5 })
+    {
+        const std::string was = readAll(win->workPath_);
+
+        at(0, 0, x, y);
+        win->rings_->pressAt(x, y, 1);
+        win->rings_->releaseAt(x, y, 1);
+        at(chain, 0, x, y);
+        win->rings_->pressAt(x, y, 1);
+        win->rings_->motionTo(400 - x, 400 - y);
+        win->rings_->releaseAt(400 - x, 400 - y, 1);
+        win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+        pump(4);
+
+        const std::string said = win->rings_->said();
+
+        check(now.chain == (size_t)chain &&
+              readAll(win->workPath_) == was &&
+              said == (chain == 4 ? "tape: at most one note each time round"
+                                  : "grid: 4 steps, hits on 1, 3"),
+              chain == 4 ? "a tape loop's ring picks it, and a drag writes "
+                           "nothing"
+                         : "a grid's ring picks it, and a drag writes nothing");
+
+        if (now.chain != (size_t)chain || readAll(win->workPath_) != was)
+            printf("      chain %zu, \"%s\"\n", now.chain, said.c_str());
+    }
 
     win->sessionView().press(4, 0, false);
     check(now.kind == ComposerCanvas::Selection::CHAIN && now.chain == 3 &&

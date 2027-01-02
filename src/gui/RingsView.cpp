@@ -18,7 +18,7 @@
 
 #include "config.h"
 
-#include <algorithm>
+#include <set>
 
 #include "Access.h"
 #include "RingsView.h"
@@ -98,7 +98,8 @@ RingsView::describe (void)
 
     nameAs(*this, names.empty() ? "Rings: this piece has none"
                                 : "Rings: " + names);
-    describeAs(*this, "Up and Down pick a ring; Left and Right turn it");
+    describeAs(*this, "Up and Down pick a ring; Left and Right turn "
+                      "a rhythm");
 }
 
 void
@@ -109,17 +110,19 @@ RingsView::say (void)
         if (r.chain != chain_ || r.stage != stage_)
             continue;
 
-        std::vector<int> on;
+        std::set<int> on;
 
         for (int h = 0; h < r.ring.hitCount; h++)
-            on.push_back(r.ring.hits[h].home + 1);
-
-        std::sort(on.begin(), on.end());
+            on.insert(r.ring.hits[h].home + 1);
 
         said_ = r.name + ": " + std::to_string(r.ring.steps) + " steps";
 
-        for (size_t i = 0; i < on.size(); i++)
-            said_ += (i == 0 ? ", hits on " : ", ") + std::to_string(on[i]);
+        for (int step : on)
+            said_ += (step == *on.begin() ? ", hits on " : ", ") +
+                     std::to_string(step);
+
+        if (r.ring.steps == 1)
+            said_ = r.name + ": at most one note each time round";
 
         ::announce(*this, said_);
     }
