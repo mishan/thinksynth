@@ -8,6 +8,10 @@ the top of each file is the lesson; this is the index.
 
 Open one from the main window's menu (**☰ → Open Piece...**) and press **Play**.
 
+Writing one: [`../docs/GEN_FORMAT.md`](../docs/GEN_FORMAT.md) is the language, and
+its "Rendering and measuring" is how to check a mix, each instrument alone
+included.
+
 **The sections below are in the files.** Each piece declares
 `category "Game music";` beside its `name`, and that is what the Composer's
 Open and the page's piece menu group by -- so this index and the menus say the

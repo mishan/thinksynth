@@ -1849,6 +1849,12 @@ reading `chain category { ... }` is a trap rather than a feature.
 
 ## Rendering and measuring
 
+To hear or measure one instrument alone, `genwav --stems DIR` writes a WAV per
+instrument, after its effect and before the master effect, from the one
+render. The MCP server ([mcp/README.md](../mcp/README.md)) builds on them:
+`piece_render` and then `audio_analyze` say, per section, how loud and how
+bright each instrument is and which is buried under which.
+
 `scripts/genwav --levels --sections gen/anthem.gen` renders once and reports
 each loaded channel's peak, RMS and integrated loudness beside its instrument
 name, then the same three for the mix, followed by the final mix's RMS in each
