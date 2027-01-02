@@ -8,6 +8,10 @@ the top of each file is the lesson; this is the index.
 
 Open one from the main window's menu (**☰ → Open Piece...**) and press **Play**.
 
+Writing one: [`../docs/GEN_FORMAT.md`](../docs/GEN_FORMAT.md) is the language, and
+its "Rendering and measuring" is how to check a mix, each instrument alone
+included.
+
 **The sections below are in the files.** Each piece declares
 `category "Game music";` beside its `name`, and that is what the Composer's
 Open and the page's piece menu group by -- so this index and the menus say the
@@ -22,7 +26,7 @@ Uncategorized. See [`../docs/GEN_FORMAT.md`](../docs/GEN_FORMAT.md) § 7a.
 `ebb.gen`, `eddy.gen`, `round.gen`, `orrery.gen`, `overworld.gen`, `cavern.gen`, `boss.gen`,
 `attract.gen`, `village.gen`, `invention.gen`, `belfry.gen`, `warehouse.gen`,
 `anthem.gen`, `acetate.gen`, `boombox.gen`, `outrun.gen`, `nightdrive.gen`, `transmission.gen`, `pearl.gen`,
-`riviera.gen`, `cumulus.gen`, `kodachrome.gen`, `lighthouse.gen`, `lantern.gen`, `tide.gen`, `scratch.gen`, `seq.gen`, `cloud.gen`, `thaw.gen`, `winds.gen` and `free.gen` need nothing
+`riviera.gen`, `cumulus.gen`, `kodachrome.gen`, `lighthouse.gen`, `lantern.gen`, `midnight.gen`, `tide.gen`, `scratch.gen`, `seq.gen`, `cloud.gen`, `thaw.gen`, `winds.gen` and `free.gen` need nothing
 else: they carry their own instruments. An `instrument` block names a `.dsp` and the chanarg values that
 make it *this* instrument, a sink binds to the name, and the loader puts it on
 a channel and loads it for you — one file you can send somebody. A piece knob
@@ -178,6 +182,7 @@ together, in the same detail as the others.
 | [`kodachrome.gen`](kodachrome.gen) | **A summer remembered off a worn tape.** In the way of Boards of Canada: `fx/cassette.dsp` is the master effect, so one motor's wow bends everything and its hiss and dropouts are the room. Drifting `analog.dsp` chords from `xform::harmonize`, a thin lead through a dotted-eighth echo, the kit swung behind the beat and crushed to 12 bits by `fx/crush.dsp`, and a child's voice from `speak.dsp` arriving through `fx/reverse.dsp`, each word swelling in backwards. |
 | [`lighthouse.gen`](lighthouse.gen) | **Arpeggios turning against each other, and builds that drop.** In the way of Orbital: three `gen::euclid` arpeggios in cycles of three, five and seven sixteenths, an acid line under `fx/sweep.dsp` ridden a bar at a time by a `gen::steps` row, and the break cut into sixteenths by `slicer.dsp`, played in a new order and caught by `fx/stutter.dsp` on the last two beats of every four bars. Each build is `riser.dsp` climbing, and `revcymbal.dsp` lands on the drop; both repeat every eight bars and are muted everywhere else, which is what keeps them in place. |
 | [`lantern.gen`](lantern.gen) | **One knob, and the arrangement is where it is set.** Every part listens to `@energy`: `xform::chance` thins the arpeggio and the hats, a glass line and a clap come in only above a threshold written as arithmetic on the param, and `xform::level` lifts the pad. Each section sets `@energy` as it begins, so the form is a list of numbers; after the first pass it goes round from `kindle` with `section loop`. Move the knob by hand and it holds until the next section sets it. |
+| [`midnight.gen`](midnight.gen) | **A countdown that lands on time.** Press Play at 11:57:00 and it reaches midnight at midnight: at a hundred and twenty a second is two beats, so the clock that opens it is a real one. Every tune is written once in scale degrees and phrased twice, in D minor for the old year and D major for the new. A voice from `speak.dsp` counts down the scale through `xform::say`, and sings the theme's first five notes as "happy new year" once it is. The countdown and the fills are `gen::phrase` with `once = 1`. The fireworks are instruments written in the file, on the `Fireworks` knob. |
 
 ## Game music
 
@@ -369,6 +374,7 @@ puts `input midi` in front of one so what is played is what is drawn.
 cumulus adds `throw`, on a snare and on the last word of a line, and
 `steps` riding an effect's switch.
 transmission adds `say`, words on a melody's notes.
+midnight adds `phrase` with `once`, for what happens one time.
 shimmer adds a chain writing a piece knob, `sink { knob = @interval; }`,
 and a knob bound into the master effect.
 nineteen-steps adds a `tuning` by `edo`, a degree scale, and `mode` on

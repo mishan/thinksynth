@@ -970,7 +970,9 @@ stage play gen::phrase { phrase = theme; step = 0.5 beats; gate = 0.9; };
 
 Each note lasts its slots times `step`, times `gate`, the part of it
 that sounds (1 by default; 0 plays nothing while the phrase goes on
-counting). A rest is a slot of silence, at either end of the loop too.
+counting). `once = 1` plays the phrase one time and stops, for a fill or a
+countdown; with `start` on the chain it happens at one place in the piece.
+A rest is a slot of silence, at either end of the loop too.
 The chain and its instruments are held to the phrase's tuning. A `step`
 in beats follows a tempo change from the next slot; a note already
 sounding keeps its length. The defaults are a 250 ms slot and velocity
@@ -1846,6 +1848,12 @@ reading `chain category { ... }` is a trap rather than a feature.
 | `@knobs` + metadata    | the existing chanarg/param-panel machinery          |
 
 ## Rendering and measuring
+
+To hear or measure one instrument alone, `genwav --stems DIR` writes a WAV per
+instrument, after its effect and before the master effect, from the one
+render. The MCP server ([mcp/README.md](../mcp/README.md)) builds on them:
+`piece_render` and then `audio_analyze` say, per section, how loud and how
+bright each instrument is and which is buried under which.
 
 `scripts/genwav --levels --sections gen/anthem.gen` renders once and reports
 each loaded channel's peak, RMS and integrated loudness beside its instrument

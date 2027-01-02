@@ -27,7 +27,8 @@
  * stage. `gate' is the part of each note that sounds, so repeated
  * attacks on one key can be detached; at 0 the phrase goes on counting
  * without a sound. The loop is the whole phrase, rests at either end
- * included, and a phrase of rests sleeps.
+ * included, and a phrase of rests sleeps. With `once' the stage sleeps
+ * after the first time through.
  *
  * DETERMINISM. Nothing random; the phrase is the phrase.
  */
@@ -41,7 +42,7 @@
 
 #include "thcomposer.h"
 
-enum { P_PHRASE, P_STEP, P_GATE, P_VEL, P_ACCENT, P_COUNT };
+enum { P_PHRASE, P_STEP, P_GATE, P_VEL, P_ACCENT, P_ONCE, P_COUNT };
 
 static int paramIndex[P_COUNT];
 
@@ -58,6 +59,8 @@ composer_init (thcComposerInfo *info)
         { "vel",    "velocity", THC_PARAM_INT, 1, 127, 84, NULL, NULL },
         { "accent", "velocity added at an accented attack", THC_PARAM_INT,
           0, 127, 20, NULL, NULL },
+        { "once",   "1: play the phrase one time and stop", THC_PARAM_INT,
+          0, 1, 0, NULL, NULL },
     };
 
     for (int i = 0; i < P_COUNT; i++)
@@ -65,7 +68,8 @@ composer_init (thcComposerInfo *info)
 
     info->set_flags(info->host, THC_GENERATOR);
     info->set_desc(info->host,
-        "Loop a declared phrase, each note held for its slots.");
+        "Play a declared phrase, looped or once, each note held for its "
+        "slots.");
 
     return 0;
 }
@@ -80,6 +84,8 @@ struct State {
     std::vector<bool> accented;
     bool sounds = false;
     size_t pos = 0;
+    bool played = false;    /* to its end; kept because a knob that moves
+                               wakes a stage that has gone to sleep */
 
     void reparse (void);
 };
@@ -173,7 +179,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     const thcParams *p = st->params;
     auto get = [&](int i) { return p->get(p->ctx, paramIndex[i]); };
 
-    if (!st->sounds)
+    if (!st->sounds || (st->played && get(P_ONCE) >= 0.5))
         return THC_NEVER;
 
     const double rawStep = get(P_STEP);
@@ -201,6 +207,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     }
 
     st->pos = (st->pos + 1) % st->length.size();
+    st->played = st->played || st->pos == 0;
 
     return t->now + step;
 }
