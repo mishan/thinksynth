@@ -2326,7 +2326,7 @@ run (const std::string &pluginPath, const std::string &dsp)
                 win->composer_->ringsView().get_first_child();
 
             check(rings->get_focusable() &&
-                  named(rings, "Rings: this piece has none"),
+                  named(rings, "Rings: c"),
                   "the rings can be reached by Tab, and have a name");
         }
 

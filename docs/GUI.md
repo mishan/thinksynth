@@ -43,7 +43,7 @@ The stage shows one of the mode's views, chosen on tabs above it:
 |---|---|
 | Sequence | Steps |
 | Band | Band |
-| Piece | Rings when the piece has rhythm rings, Canvas, Session, Text, Video, and Steps when it has grids |
+| Piece | Rings when the piece has rings, Canvas, Session, Text, Video, and Steps when it has grids |
 | Patch | Graph, Text, Grow (with the graph under it) |
 
 Anything the mode has that is no view of it and in no column is a **guest**:
@@ -116,8 +116,10 @@ Panes on only one side:
   knobs, scales, presets and MIDI) are the browser page's knobs, with the rest
   in the piece source.
 - **Not built yet.** The room page has neither Rings nor Part. The picture is
-  `src/RingsCanvas.h`, which draws on either side. Part's knobs are on the solo
-  page only.
+  `src/RingsCanvas.h`, which draws on either side: a ring for every stage whose
+  plugin has a `composer_ring`, which are `gen::euclid`, `gen::grid` and
+  `gen::eno_line`. Only a `gen::euclid` ring turns under a drag; a grid is
+  drawn on in Steps or on the canvas. Part's knobs are on the solo page only.
 - **Not decided.** On the desktop, Channels is in every mode; on the browser
   page, patch modes have none because they play one patch on channel 1.
 

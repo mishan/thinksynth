@@ -585,6 +585,7 @@ composer_ring (void *state, thcRing *out)
     out->steps = now.laid.steps;
     out->at = now.cycleAt;
     out->period = now.stepLen > 0 ? now.stepLen : 0;
+    out->turns = 1;
     out->hitCount = 0;
 
     for (const thcDrift::Hit &h : now.pattern.hits)

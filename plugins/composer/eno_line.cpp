@@ -26,6 +26,7 @@
  * map onto its params 1:1.
  */
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <random>
@@ -75,6 +76,11 @@ struct State {
     std::mt19937     rng;
     std::vector<int> pool;
     int              poolLen;
+
+    /* For composer_ring: the turn under way, from one firing to the next.
+       The note is -1 for a turn that stays silent. */
+    double           turnAt = 0, turnLength = 0, turnHold = 0;
+    int              turnNote = -1;
 
     void reparseNotes (void);
 };
@@ -130,6 +136,9 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 
     std::uniform_real_distribution<double> uni(0.0, 1.0);
 
+    st->turnAt = t->now;
+    st->turnNote = -1;
+
     if (t->running && st->poolLen && uni(st->rng) < get(P_PROB))
     {
         thcEvent ev = {};
@@ -147,13 +156,43 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
 
         ev.u.note.velocity = v < 1 ? 1 : v > 127 ? 127 : v;
         ev.u.note.duration = get(P_HOLD);
+        st->turnNote = ev.u.note.note;
+        st->turnHold = ev.u.note.duration;
 
         out->emit(out->ctx, &ev);
     }
 
     double jit = get(P_JITTER);
 
-    return t->now + get(P_PERIOD) + (jit ? uni(st->rng) * 2 * jit - jit : 0);
+    st->turnLength = get(P_PERIOD) +
+        (jit ? uni(st->rng) * 2 * jit - jit : 0);
+
+    return t->now + st->turnLength;
+}
+
+/* One turn is one time round the tape, its note at the top. */
+extern "C" THINK_PLUGIN_API int
+composer_ring (void *state, thcRing *out)
+{
+    const State *st = static_cast<State *>(state);
+
+    if (st->pool.empty())
+        return 0;
+
+    const bool begun = st->turnLength > 0;
+    const int note = begun ? st->turnNote : st->pool[0];
+
+    out->steps = 1;
+    out->at = st->turnAt;
+    out->period = begun ? st->turnLength : 0;
+    out->low = *std::min_element(st->pool.begin(), st->pool.end());
+    out->high = *std::max_element(st->pool.begin(), st->pool.end());
+    out->hitCount = 1;
+    out->hits[0] = { 0, 0, note, note,
+                     begun && note >= 0 ? st->turnHold / st->turnLength : 0,
+                     0 };
+
+    return 1;
 }
 
 extern "C" THINK_PLUGIN_API void

@@ -6480,9 +6480,11 @@ EMSCRIPTEN_KEEPALIVE void tw_rings_pick (int chain, int stage)
  * last called, and the ring picked by one, [-1, -1] for none:
  *
  *   {"rings":[{"chain","stage","channel","heard","steps",
- *              "changes","hits":[[step,home,note,written],...]},...],
+ *              "turns","changes","hits":[[step,home,note,written],...]},...],
  *    "inputs":[{"chain","stage","kind","button","x","y","w","h"},...],
- *    "picked":[chain,stage]} */
+ *    "picked":[chain,stage]}
+ *
+ * `changes' is null for one that does not change by itself. */
 static std::string ringsJson_;
 
 EMSCRIPTEN_KEEPALIVE const char *tw_rings_json (void)
@@ -6499,10 +6501,16 @@ EMSCRIPTEN_KEEPALIVE const char *tw_rings_json (void)
         {
             snprintf(buf, sizeof(buf), "%s{\"chain\":%d,\"stage\":%d,"
                      "\"channel\":%d,\"heard\":%s,\"steps\":%d,"
-                     "\"changes\":", first ? "" : ",", r.chain, r.stage,
-                     r.channel, r.heard ? "true" : "false", r.ring.steps);
+                     "\"turns\":%s,\"changes\":", first ? "" : ",", r.chain, r.stage,
+                     r.channel, r.heard ? "true" : "false", r.ring.steps,
+                     r.ring.turns ? "true" : "false");
             o += buf;
-            jsonString(o, r.changes);
+
+            if (r.keeps)
+                jsonString(o, r.changes);
+            else
+                o += "null";
+
             o += ",\"hits\":[";
             first = false;
 

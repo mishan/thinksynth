@@ -517,19 +517,27 @@ typedef struct {
  * of a piece in one picture has to lay them out itself, and asks each
  * stage for what it would draw: how many steps, where it is in them, and
  * what is on them. */
-#define THC_RING_MAX 64
+#define THC_RING_MAX 512     /* hits; a ring of more draws its first */
 
 typedef struct {
     int step;            /* where it plays, from 0                        */
     int home;            /* where it was written                          */
     int note;            /* what it plays this time round; -1 a rest      */
     int written;         /* what it would have played, as written         */
+    double length;       /* steps it sounds for, drawn; 0 for a point     */
+    int accent;          /* nonzero: louder than the rest                 */
 } thcRingHit;
 
 typedef struct {
     int        steps;
     double     at;       /* the transport time step 0 of this turn fell on */
     double     period;   /* seconds a step; 0 before it has begun          */
+    int        turns;    /* nonzero: takes composer_input's gestures, as
+                            composer_draw's picture does                   */
+    int        rows;     /* of notes; a ring of several is drawn wider. 0
+                            is 1                                           */
+    int        low, high;      /* the notes it is drawn between; the same,
+                                  to take them from the hits              */
     int        hitCount;
     thcRingHit hits[THC_RING_MAX];       /* in order round the ring       */
 } thcRing;
@@ -651,8 +659,7 @@ extern "C" {
     THINK_PLUGIN_API const char *composer_keep (void *state, int index);
 
     /* Optional: the stage as a loop, filled into `out'. Nonzero if it is
-     * one now. Reads the state and changes nothing in it. A ring takes
-     * composer_input's gestures as composer_draw's picture does. */
+     * one now. Reads the state and changes nothing in it. */
     THINK_PLUGIN_API int composer_ring (void *state, thcRing *out);
 
     THINK_PLUGIN_API void composer_destroy (void *state);

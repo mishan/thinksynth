@@ -85,6 +85,7 @@
  * secret.
  */
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -214,6 +215,7 @@ struct State {
     int    pos;
     int    posStep;
     double posAt;
+    double posPeriod = 0;    /* that step's length; 0 before one played */
 
     /* A step in beats and a bar in beats, as the last tick heard them,
        for the picture's beat and bar lines; 0 before one has. */
@@ -620,6 +622,7 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
        it has belongs to the step that just played. */
     st->posStep = st->pos;
     st->posAt = t->now;
+    st->posPeriod = period;
 
     for (int y = 0; y < st->rows; y++)
     {
@@ -657,6 +660,53 @@ composer_tick (void *state, const thcTransport *t, thcEventSink *out)
     st->pos = (st->pos + 1) % st->steps;
 
     return t->now + period;
+}
+
+/* The pattern with its ends joined, a turn from step 1 to step 1. */
+extern "C" THINK_PLUGIN_API int
+composer_ring (void *state, thcRing *out)
+{
+    /* On a copy, as the params may have moved since the last tick. */
+    State now = *static_cast<State *>(state);
+
+    refresh(&now);
+
+    out->steps = now.steps;
+    out->period = now.posPeriod > 0 ? now.posPeriod : 0;
+    out->at = now.posAt - now.posStep * out->period;
+    out->rows = now.rows;
+    out->low = 127;
+    out->high = 0;
+    out->hitCount = 0;
+
+    for (int y = 0; y < now.rows; y++)
+        if (const int note = noteOf(&now, y); note >= 0)
+        {
+            out->low = std::min(out->low, note);
+            out->high = std::max(out->high, note);
+        }
+
+    const double period = getp(&now, P_PERIOD);
+    const double hold = period > 0 ? getp(&now, P_HOLD) / period : 0;
+
+    for (int x = 0; x < now.steps; x++)
+        for (int y = 0; y < now.rows; y++)
+        {
+            const char cell = shown(&now)[idx(&now, x, y)];
+            const int note = noteOf(&now, y);
+
+            if ((cell != CELL_HIT && cell != CELL_ACCENT) || note < 0 ||
+                out->hitCount == THC_RING_MAX)
+                continue;
+
+            const double length = tiedLength(&now, x, y) - 1 + hold;
+
+            out->hits[out->hitCount++] = { x, x, note, note,
+                                           length > 1 ? length : 0,
+                                           cell == CELL_ACCENT };
+        }
+
+    return 1;
 }
 
 /* ---- being played into -------------------------------------------------- */

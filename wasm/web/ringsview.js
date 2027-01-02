@@ -28,7 +28,7 @@
 import { createCanvasView } from './canvasview.js';
 
 /* The stages that are drawn as a ring (composer_ring). */
-const LOOPS = new Set(['euclid']);
+const LOOPS = new Set(['euclid', 'grid', 'eno_line']);
 
 export const hasRings = (chains) =>
     (chains ?? []).some((c) => c.stages.some((s) => LOOPS.has(s.plugin)));
@@ -62,11 +62,13 @@ export function createRingsView ({ root = document, toMirror, onGesture,
         if (r === undefined || root.activeElement !== canvas)
             return;
 
-        const on = r.hits.map(([, home]) => home + 1).sort((a, b) => a - b);
+        const on = [...new Set(r.hits.map(([, home]) => home + 1))]
+            .sort((a, b) => a - b);
         const twin = rings.some((o) => o !== r && o.chainName === r.chainName);
         const text = r.chainName + (twin ? ` ${r.stageName}` : '') +
-                     `: ${r.steps} steps, hits on ` +
-                     on.join(', ');
+                     (r.steps === 1 ? ': one note each time round'
+                         : `: ${r.steps} steps` + (on.length > 0
+                             ? `, hits on ${on.join(', ')}` : ''));
 
         if (heard.textContent !== text)
             heard.textContent = text;
@@ -89,7 +91,7 @@ export function createRingsView ({ root = document, toMirror, onGesture,
                 canvas.setAttribute('aria-label', rings.length === 0
                     ? 'Rings: this piece has none'
                     : `Rings: ${rings.map((r) => r.chainName).join(', ')}. ` +
-                      'Up and down pick one; left and right turn it.');
+                      'Up and down pick one; left and right turn a rhythm.');
                 say();
                 onRings(rings);
                 break;

@@ -2334,7 +2334,12 @@ runRings (const std::string &pluginPath)
         "    sink { instrument = c; };\n"
         "    sink { instrument = d; };\n"
         "};\n"
-        "chain pass { input midi; sink { instrument = e; }; };\n");
+        "chain pass { input midi; sink { instrument = e; }; };\n"
+        "chain tape { stage ring gen::eno_line { notes = \"C5\"; "
+        "period = 2 s; }; sink { instrument = e; }; };\n"
+        "chain grid { stage ring gen::grid { notes = \"C2 D2\"; rows = 2; "
+        "steps = 4; cells = \"x.../x.x.\"; listen = 0; }; "
+        "sink { instrument = e; }; };\n");
 
     if (tmp.empty())
     {
@@ -2385,9 +2390,9 @@ runRings (const std::string &pluginPath)
     };
     double x = 0, y = 0;
 
-    if (win->doc_.chains.size() != 4 || win->rings_->rings().size() != 4)
+    if (win->doc_.chains.size() != 6 || win->rings_->rings().size() != 6)
     {
-        fail("the scratch piece has no four rings");
+        fail("the scratch piece has not six rings");
         delete win;
         return failures;
     }
@@ -2478,6 +2483,35 @@ runRings (const std::string &pluginPath)
     if (high != "twin high: 8 steps, hits on 2, 6")
         printf("      \"%s\", \"%s\"\n", high.c_str(),
                win->rings_->said().c_str());
+
+    /* A tape loop and a grid: picked, and not turned or drawn on. */
+    for (int chain : { 4, 5 })
+    {
+        const std::string was = readAll(win->workPath_);
+
+        at(0, 0, x, y);
+        win->rings_->pressAt(x, y, 1);
+        win->rings_->releaseAt(x, y, 1);
+        at(chain, 0, x, y);
+        win->rings_->pressAt(x, y, 1);
+        win->rings_->motionTo(400 - x, 400 - y);
+        win->rings_->releaseAt(400 - x, 400 - y, 1);
+        win->rings_->key(GDK_KEY_Right, Gdk::ModifierType());
+        pump(4);
+
+        const std::string said = win->rings_->said();
+
+        check(now.chain == (size_t)chain &&
+              readAll(win->workPath_) == was &&
+              said == (chain == 4 ? "tape: one note each time round"
+                                  : "grid: 4 steps, hits on 1, 3"),
+              chain == 4 ? "a tape loop's ring picks it, and a drag writes "
+                           "nothing"
+                         : "a grid's ring picks it, and a drag writes nothing");
+
+        if (now.chain != (size_t)chain || readAll(win->workPath_) != was)
+            printf("      chain %zu, \"%s\"\n", now.chain, said.c_str());
+    }
 
     win->sessionView().press(4, 0, false);
     check(now.kind == ComposerCanvas::Selection::CHAIN && now.chain == 3 &&
