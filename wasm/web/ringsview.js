@@ -63,7 +63,9 @@ export function createRingsView ({ root = document, toMirror, onGesture,
             return;
 
         const on = r.hits.map(([, home]) => home + 1).sort((a, b) => a - b);
-        const text = `${r.chainName}: ${r.steps} steps, hits on ` +
+        const twin = rings.some((o) => o !== r && o.chainName === r.chainName);
+        const text = r.chainName + (twin ? ` ${r.stageName}` : '') +
+                     `: ${r.steps} steps, hits on ` +
                      on.join(', ');
 
         if (heard.textContent !== text)

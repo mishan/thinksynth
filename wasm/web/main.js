@@ -3857,8 +3857,8 @@ function followPart (chains = false)
 {
     const now = parts.find((p) => p.name === partName);
     const c = keyChannel();
-    const here = now !== undefined && (now.picks === c || (chains && now.picks < 0))
-        ? now : parts.find((p) => p.picks === c) ?? now ?? parts[0];
+    const here = now !== undefined && (now.plays.includes(c) || (chains && now.picks < 0))
+        ? now : parts.find((p) => p.plays.includes(c)) ?? now ?? parts[0];
 
     pickPart(here?.name ?? null);
 }

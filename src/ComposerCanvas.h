@@ -113,6 +113,10 @@ public:
        The one rule for every pane that picks a channel from a piece. */
     static int channelOf (thcScheduler *sched, const Selection &sel);
 
+    /* Whether any notes sink of a chain plays on `channel', by that rule:
+       what makes the chain a part of it. */
+    static bool plays (thcScheduler *sched, size_t chain, int channel);
+
     const Selection &selection (void) const { return sel_; }
     void select (const Selection &sel);
 

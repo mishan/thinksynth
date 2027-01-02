@@ -72,6 +72,8 @@ struct thSession
     Ending ending = CYCLES;
     std::string loopTo;
     std::string cueKnob;            /* the knob a `cue' follows, or "" */
+    bool stillRings = false;        /* rings that do not drift, and none on
+                                       a knob: DRIFT may be asked */
 };
 
 /* One thing done to the grid. `section' is the column it is done to, or
@@ -94,6 +96,8 @@ struct thSessionEdit
         END,            /* `set': the list ends, or goes round */
         LOOP,           /* the list goes round to `section',
                            or from the first for ""          */
+        DRIFT,          /* a knob at 0 for every ring that
+                           does not drift                     */
     };
 
     Kind kind = LEVEL;
@@ -129,6 +133,8 @@ public:
 
 private:
     const thSession::Row *row (const std::string &name) const;
+    thcGenEdit::Result addDrift (const std::string &filename,
+                                 std::string &why) const;
     int column (const std::string &name) const;
 
     thSession last_;

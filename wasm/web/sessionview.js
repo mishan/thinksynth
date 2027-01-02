@@ -38,7 +38,7 @@ import { freeName } from './bandideas.js';
 /* thSessionEdit::Kind. */
 export const LEVEL = 0;
 const ADD = 1, DUPLICATE = 2, REMOVE = 3, RENAME = 4, LENGTH = 5, HOLD = 6,
-      MOVE = 7, END = 8, LOOP = 9;
+      MOVE = 7, END = 8, LOOP = 9, DRIFT = 10;
 
 /* Engine channels are 0-based; the page names them as the file does. */
 const channelName = (c) => `channel ${c + 1}`;
@@ -63,6 +63,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
     /* The section an edit names after it is made, for the keyboard to go
        to once the grid comes back. */
     let follow = null;
+    let toKnob = false;         /* and the row, of a knob to come */
 
     let grid = null;
     let current = -1;
@@ -153,6 +154,7 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
             el.disabled = grid === null || !grid.ok ||
                           (col === null && el.id !== 'sessionadd');
 
+        field('sessiondrift').hidden = col === null || !grid.stillRings;
         field('sessionleft').disabled ||= index() === 0;
         field('sessionright').disabled ||= index() === grid.columns.length - 1;
     }
@@ -202,6 +204,11 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
         const copy = freeName(chosen().name, taken());
 
         change({ kind: DUPLICATE, name: copy }, copy);
+    });
+    field('sessiondrift').addEventListener('click', () =>
+    {
+        toKnob = true;
+        change({ kind: DRIFT });
     });
     field('sessionremove').addEventListener('click', () =>
     {
@@ -420,6 +427,12 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
            edit is waiting for. */
         const fresh = g !== grid;
 
+        /* The keyboard goes from the button, which goes, to the knob it
+           made. */
+        const knobs = (of) => (of?.rows ?? []).map((r) => r.knob && r.name);
+        const made = fresh && toKnob
+            ? knobs(g).findIndex((k) => k && !knobs(grid).includes(k)) : -1;
+
         grid = g;
         marks = '';
 
@@ -529,13 +542,15 @@ export function createSessionView ({ root, said, form, onCue, onEdit,
 
         const followed = fresh
             ? g.columns.findIndex((col) => col.name === follow) : -1;
-        const r = Math.max(Math.min(at.r, g.rows.length), 0);
+        const r = made >= 0 ? made + 1
+                            : Math.max(Math.min(at.r, g.rows.length), 0);
         const c = followed >= 0 ? followed + 1
                                 : Math.max(Math.min(at.c, g.columns.length), 1);
 
         follow = fresh ? null : follow;
         at = { r: -1, c: -1 };
-        go(r, c, focused);
+        toKnob = toKnob && !fresh;
+        go(r, c, focused || made >= 0);
     }
 
     return {
