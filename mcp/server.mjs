@@ -304,7 +304,8 @@ tool('audio_analyze',
      'played, each bar, or a number of seconds), the mix\'s loudness, brightness (spectral ' +
      'centroid), low/mid/high balance and busyness (onsets per second), the same per instrument ' +
      'from the stems, and plain findings -- an instrument buried far under another, two fighting ' +
-     'over one band, one dropping out for a window, one side far under the other, clipping.',
+     'over one band, one all highs and loud enough to be harsh, one dropping out for a window, ' +
+     'one side far under the other, clipping.',
      { render: z.string().optional().describe('an id from piece_render'),
        wav: z.string().optional().describe('or any 16-bit WAV, with no stems'),
        window: z.union([z.enum(['section', 'bar']), z.number().positive()]).default('section') },
@@ -340,7 +341,7 @@ tool('audio_analyze',
          {
              const parts = stems.map(st => ({ instrument: st.instrument, ...st.per[index] }))
                                 .filter(p => p.lufs !== null);
-             const found = findings(parts).concat(...lapsed.map(l => l[index]));
+             const found = findings(parts, mix.lufs).concat(...lapsed.map(l => l[index]));
 
              if (mix.peak >= 0.999 && mix.per[index].peakDb >= -0.01)
                  found.push('the mix reaches full scale');
