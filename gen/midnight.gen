@@ -142,17 +142,24 @@ phrase old_high  in dmin from D4 changes(slow);
 phrase new_high  in dmaj from D4 changes(quick);
 phrase old_tune  in dmin from D4 call then answer;
 phrase new_tune  in dmaj from D4 call then answer;
-phrase new_words in dmaj from D3 words;
 
-# Ten to one, and then nothing for the rest of the piece. `Seven' has two
-# syllables.
+# Under the tune and not with it: a formant voice up there has too few
+# harmonics to say a word with.
+phrase new_words in dmaj from D2 words;
+
+# Ten to one. `Seven' has two syllables.
 phrase falling in dmin from D3
-    "10 _ _ . 9 _ _ . 8 _ _ . 7 7 _ . 6 _ _ . 5 _ _ . 4 _ _ . 3 _ _ . 2 _ _ . 1 _ _ ." then "." repeat 512;
+    "10 _ _ . 9 _ _ . 8 _ _ . 7 7 _ . 6 _ _ . 5 _ _ . 4 _ _ . 3 _ _ . 2 _ _ . 1 _ _ .";
 
-# Quarters, eighths, sixteenths, once.
+# Quarters, eighths, sixteenths.
 phrase rolling in dmin from D3
-    "0 . . ." repeat 16 then "0 ." repeat 16 then "0" repeat 32
-    then "." repeat 1280;
+    "0 . . ." repeat 16 then "0 ." repeat 16 then "0" repeat 32;
+
+# Single notes, each held once.
+phrase low_d in dmin from D2 "0";
+phrase low_a in dmin from A1 "0";
+phrase mid_a in dmin from A3 "0";
+phrase mid_d in dmaj from D3 "0";
 
 # ---- the mix ----------------------------------------------------------
 
@@ -300,15 +307,15 @@ instrument keys {
 
 instrument voice {
     dsp  "speak.dsp";
-    amp  = 100;
-    robot = 0.5;
+    amp  = 108;
+    robot = 0.2;
     vibrato = 10;
     effect "fx/plate.dsp" { mix = 0.15; };
 };
 
 instrument riser {
     dsp  "riser.dsp";
-    amp  = 34;
+    amp  = 22;
     rise = 15000 ms;
     from = 250;
     to = 9000;
@@ -385,9 +392,8 @@ chain tock {
 
 # A low D under the first ten seconds, before the chords arrive.
 chain before {
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "D2";
-        period = 60 beats;  hold = 21 beats;  vel = 62;
+    stage src gen::phrase {
+        phrase = low_d;  once = 1;  step = 21 beats;  vel = 62;
     };
     sink { instrument = pad; };
 };
@@ -439,7 +445,8 @@ chain hats_open {
 chain roll {
     start = 77 bars;
     stage src gen::phrase {
-        phrase = rolling;  step = 0.25 beats;  gate = 0.8;  vel = 78;
+        phrase = rolling;  once = 1;  step = 0.25 beats;  gate = 0.8;
+        vel = 78;
     };
     sink { instrument = clap; };
 };
@@ -513,7 +520,7 @@ chain old_keys {
 chain count {
     start = 85 bars;
     stage src gen::phrase {
-        phrase = falling;  step = 0.5 beats;  vel = 104;
+        phrase = falling;  once = 1;  step = 0.5 beats;  vel = 104;
     };
     stage words xform::say {
         words = "ten nine eight seven six five four three two one";
@@ -526,7 +533,8 @@ chain count {
 chain count_high {
     start = 85 bars;
     stage src gen::phrase {
-        phrase = falling;  step = 0.5 beats;  gate = 0.5;  vel = 84;
+        phrase = falling;  once = 1;  step = 0.5 beats;  gate = 0.5;
+        vel = 84;
     };
     stage up xform::transpose { semitones = 12; };
     sink { instrument = arp; };
@@ -544,9 +552,8 @@ chain heart {
 # A, suspended for six seconds and then not.
 chain suspended {
     start = 85 bars;
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "A3";
-        period = 60 beats;  hold = 11.9 beats;  vel = 76;
+    stage src gen::phrase {
+        phrase = mid_a;  once = 1;  step = 11.9 beats;  vel = 76;
     };
     stage h xform::harmonize {
         scale = "A3 D4 E4";  voices = 4;  step = 1;  taper = 1;
@@ -556,9 +563,8 @@ chain suspended {
 
 chain dominant {
     start = 88 bars;
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "A3";
-        period = 60 beats;  hold = 5.9 beats;  vel = 84;
+    stage src gen::phrase {
+        phrase = mid_a;  once = 1;  step = 5.9 beats;  vel = 84;
     };
     stage h xform::harmonize {
         scale = "A3 C#4 E4";  voices = 4;  step = 1;  taper = 1;
@@ -568,18 +574,16 @@ chain dominant {
 
 chain pedal {
     start = 85 bars;
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "A1";
-        period = 60 beats;  hold = 17.9 beats;  vel = 90;
+    stage src gen::phrase {
+        phrase = low_a;  once = 1;  step = 17.9 beats;  vel = 90;
     };
     sink { instrument = bass; };
 };
 
 chain riser {
     start = 328 beats;
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "A3";
-        period = 60 beats;  hold = 30 beats;  vel = 100;
+    stage src gen::phrase {
+        phrase = mid_a;  once = 1;  step = 30 beats;  vel = 100;
     };
     sink { instrument = riser; };
 };
@@ -669,9 +673,8 @@ chain sparks {
 
 chain after {
     start = 146 bars;
-    stage src gen::euclid {
-        steps = 16;  fills = 1;  notes = "D3";
-        period = 60 beats;  hold = 16 beats;  vel = 66;
+    stage src gen::phrase {
+        phrase = mid_d;  once = 1;  step = 16 beats;  vel = 66;
     };
     stage h xform::harmonize {
         scale = "D3 F#3 A3 E4";  voices = 4;  step = 1;  taper = 0.95;
