@@ -15225,6 +15225,50 @@ checkSessionModel (void)
              std::to_string(cueRefused) + ", warned of muting the cue's " +
              "chain " + std::to_string(warned));
 
+    /* Drift on a knob, for the rings with none: the one with an amount of
+       its own keeps it, and a knob of that name is another's. */
+    const auto ring = [] (const std::string &name, const std::string &drift)
+    {
+        return "chain " + name + " { stage r gen::euclid { steps = 4;" +
+               drift + " }; sink { channel = 1; }; };\n";
+    };
+    thSessionEdit drift;
+
+    drift.kind = thSessionEdit::DRIFT;
+    write("@drift = 0.5;\n" + ring("bare", "") + ring("none", " drift = 0.0;") +
+          ring("own", " drift = 0.25;"));
+
+    const bool offered = model.build(path, -1, -1, grid, why) &&
+                         grid.stillRings && model.propose(drift, why, warn) &&
+                         model.apply(path, drift, why) == thcGenEdit::OK &&
+                         model.build(path, -1, -1, grid, why);
+    const std::string text = slurp(path);
+    const auto has = [&text] (const std::string &line)
+    { return text.find(line) != std::string::npos; };
+
+    if (!offered || !has("@drift = 0.5;") || !has("@drift2 = 0;") ||
+        text.find("drift = @drift2;") == text.rfind("drift = @drift2;") ||
+        !has("drift = 0.25;") || has("drift = 0.0;"))
+        fail("session model: two rings of three given a knob for drift: " +
+             why + "\n" + text);
+
+    /* Once, not where another ring is on a knob, and not for a piece with no
+       ring. */
+    const bool twice = model.propose(drift, why, warn);
+
+    write("@loose = 0.5;\n" + ring("bare", "") + ring("on", " drift = @loose;"));
+    model.build(path, -1, -1, grid, why);
+
+    const bool beside = model.propose(drift, why, warn);
+
+    write("chain c { stage s gen::eno_line { notes = \"C4\"; };"
+          " sink { channel = 1; }; };\n");
+    model.build(path, -1, -1, grid, why);
+
+    if (twice || beside || model.propose(drift, why, warn) || why.empty())
+        fail("session model: a knob for drift offered again, or with no "
+             "ring to drift");
+
     remove(path.c_str());
 }
 
@@ -20764,6 +20808,8 @@ checkCorpus (const std::map<std::string, thcPlugin *> &plugins,
         return;
     }
 
+    int drifted = 0;
+
     for (size_t i = 0; i < files.size(); i++)
     {
         const std::string leaf = files[i].filename().string();
@@ -20807,6 +20853,48 @@ checkCorpus (const std::map<std::string, thcPlugin *> &plugins,
         if (first.empty())
             fail(leaf + " loads but delivers nothing in a minute");
 
+        /* Given a knob for its rings' drift, which starts at 0, it plays
+           what it played. */
+        {
+            const std::string copy = thUtil::tempFile("gencheck-drift-");
+            SessionModel model;
+            thSession grid;
+            thSessionEdit edit;
+            std::string why, warn;
+
+            std::ofstream(copy.c_str(), std::ios::trunc)
+                << slurp(files[i].string());
+            edit.kind = thSessionEdit::DRIFT;
+
+            if (model.build(copy, -1, -1, grid, why) &&
+                model.propose(edit, why, warn))
+            {
+                thcScheduler with(synth);
+                thcGenLoader again(plugins);
+
+                with.setAuditionSynchronous(true);
+                drifted++;
+
+                if (model.apply(copy, edit, why) != thcGenEdit::OK)
+                    fail(leaf + " took no knob for drift: " + why);
+                else if (!again.load(copy, &with))
+                    fail(leaf + " does not load with a knob for drift");
+                else
+                {
+                    const std::string tape = render(with, 60.0, 0.05);
+
+                    if (tape != first)
+                    {
+                        fail(leaf + " plays differently with its drift on a "
+                             "knob at 0");
+                        showDivergence(first, tape, "before", "after ");
+                    }
+                }
+            }
+
+            std::filesystem::remove(copy);
+        }
+
         /* And again from the top, on every seeded piece and not only on
            the one checkReplay was handed: a rewind is a load, or it is
            not a replay. orrery used to fail this and airports never did,
@@ -20829,6 +20917,9 @@ checkCorpus (const std::map<std::string, thcPlugin *> &plugins,
             showDivergence(first, again, "loaded", "rewound");
         }
     }
+
+    if (drifted == 0)
+        fail("no piece here has a ring to give a knob for drift");
 }
 
 /* ---- a synth that never renders ----------------------------------------

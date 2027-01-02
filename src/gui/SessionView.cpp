@@ -18,6 +18,7 @@
 #include <stdio.h>
 
 #include <algorithm>
+#include <utility>
 
 #include <gtkmm.h>
 
@@ -140,6 +141,10 @@ SessionView::SessionView (void)
     after->set_mnemonic_widget(ending_);
     does_.append(*after);
     does_.append(ending_);
+    does_.append(drift_);
+    drift_.set_tooltip_text("Lets each section say how much the rings change "
+                            "by themselves: a knob for every ring that does "
+                            "not, at 0 to begin with");
 
     /* Sideways, so the form's width is not the pane's minimum. */
     Gtk::Box *form = manage(new Gtk::Box(Gtk::Orientation::VERTICAL, 6));
@@ -271,6 +276,15 @@ SessionView::SessionView (void)
         change(e, then < 0 ? "" : grid_.columns[then].name);
     });
 
+    drift_.signal_clicked().connect([this]
+    {
+        thSessionEdit e;
+
+        e.kind = thSessionEdit::DRIFT;
+        toKnob_ = true;
+        change(e, grid_.columns[chosen()].name);
+    });
+
     /* Earlier: after the one two before it, or first; later: after the
        one after it. */
     earlier_.signal_clicked().connect([this]
@@ -383,6 +397,10 @@ SessionView::setGrid (const thSession &grid, const std::vector<int> &channels,
                          grid.columns.size() != grid_.columns.size() ||
                          grid.rows.size() != grid_.rows.size();
 
+    /* The keyboard goes from the button, which goes, to the knob it made. */
+    const int made = toKnob_ ? newKnob(grid) : -1;
+
+    toKnob_ = false;
     grid_ = grid;
     channels_ = channels;
     channels_.resize(grid_.rows.size(), -1);
@@ -410,7 +428,53 @@ SessionView::setGrid (const thSession &grid, const std::vector<int> &channels,
     follow_.clear();
     does_.set_sensitive(why.empty());
     who_.set_sensitive(!none);
-    go(r_, c, focused);
+    drift_.set_visible(!none && grid_.stillRings);
+    go(made < 0 ? r_ : made, c, focused || made >= 0);
+
+    if (made >= 0)
+        bringUp(*cell(made, c));
+}
+
+/* What was just made or shown has no place until it is laid out, and taking
+   the keyboard before then scrolls to the top. A frame's ticks come before
+   its layout, so the first is too soon. */
+void
+SessionView::bringUp (Gtk::Widget &to)
+{
+    to.add_tick_callback([this, &to, first = true]
+                         (const Glib::RefPtr<Gdk::FrameClock> &) mutable
+    {
+        graphene_rect_t at;
+
+        if (std::exchange(first, false) || to.get_height() == 0 ||
+            !gtk_widget_compute_bounds(to.gobj(),
+                                       cells_.Gtk::Widget::gobj(), &at))
+            return true;
+
+        const auto down = scroll_.get_vadjustment();
+        const double top = at.origin.y;
+        const double least = top + at.size.height - down->get_page_size();
+
+        /* set_value and not clamp_page, which leaves the scroll to the top
+           running. */
+        down->set_value(std::min(std::max(down->get_value(), least),
+                                   top));
+        return false;
+    });
+}
+
+/* The row of a knob `grid' has and this one does not; -1 for none. */
+int
+SessionView::newKnob (const thSession &grid) const
+{
+    for (size_t i = 0; i < grid.rows.size(); i++)
+        if (grid.rows[i].knob &&
+            std::none_of(grid_.rows.begin(), grid_.rows.end(),
+                         [&] (const thSession::Row &r)
+                         { return r.knob && r.name == grid.rows[i].name; }))
+            return (int)i + 1;
+
+    return -1;
 }
 
 void
@@ -822,6 +886,7 @@ SessionView::type (int r, int c)
     cell(r, c)->set_visible(false);
     cells_.attach(value_, c, r);
     value_.grab_focus();
+    bringUp(value_);
 }
 
 void
@@ -846,7 +911,10 @@ SessionView::finishTyping (bool keep, bool focus)
     l->set_visible(true);
 
     if (focus)
+    {
         l->grab_focus();
+        bringUp(*l);
+    }
 
     cells_.remove(value_);
 

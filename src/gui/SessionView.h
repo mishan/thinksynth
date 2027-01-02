@@ -124,6 +124,7 @@ protected:
     void fill (void);               /* and what each says                */
     void fillHeading (int c);
     void go (int r, int c, bool focus);
+    void bringUp (Gtk::Widget &to); /* scrolled to, once it has a place  */
     bool takePointer (void);
     void act (int r, int c, bool shift, bool enter);
 
@@ -132,6 +133,7 @@ protected:
     void showForm (void);
     void change (thSessionEdit edit, const std::string &then);
     std::string freeName (const std::string &stem) const;
+    int newKnob (const thSession &grid) const;
 
     void type (int r, int c);
     void finishTyping (bool keep, bool focus);
@@ -144,6 +146,7 @@ protected:
     int r_ = 1, c_ = 1;
     bool running_ = false;
     std::string follow_;
+    bool toKnob_ = false;           /* and the row, of a knob to come    */
     sigc::connection untouched_;    /* gives back the pointer (open)     */
 
     Gtk::Box who_{Gtk::Orientation::HORIZONTAL, 6};
@@ -152,7 +155,7 @@ protected:
     Gtk::CheckButton hold_{"_Hold", true};
     Gtk::Button add_{"_Add", true}, copy_{"_Duplicate", true},
                 remove_{"Re_move", true}, earlier_{"_Earlier", true},
-                later_{"_Later", true};
+                later_{"_Later", true}, drift_{"Add D_rift", true};
     Gtk::DropDown ending_;
     std::vector<std::string> endings_;
     bool showing_ = false;          /* the form is being filled          */

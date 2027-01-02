@@ -17,8 +17,44 @@
  */
 
 #include <cmath>
+#include <fstream>
+#include <iterator>
 
 #include "SessionModel.h"
+
+/* Each ring whose `drift' is not written, or is written as none: its chain,
+ * and its place there. Empty once one ring's is on a knob, as the piece has
+ * its say over drift then, and a ring left out was left out. */
+static std::vector<std::pair<std::string, int> >
+stillRings (const thcGenEdit::Doc &doc)
+{
+    std::vector<std::pair<std::string, int> > out;
+
+    for (const auto &chain : doc.chains)
+        for (size_t i = 0; i < chain.stages.size(); i++)
+        {
+            const thcGenEdit::Stage &s = chain.stages[i];
+            bool still = true;
+
+            if (s.category != "gen" || s.plugin != "euclid")
+                continue;
+
+            for (const auto &p : s.params)
+                if (p.name == "drift")
+                {
+                    if (p.valueText.find('@') != std::string::npos)
+                        return {};
+
+                    still = p.valueText.find_first_not_of("0.") ==
+                            std::string::npos;
+                }
+
+            if (still)
+                out.emplace_back(chain.name, (int)i);
+        }
+
+    return out;
+}
 
 bool
 SessionModel::build (const std::string &filename, int playing, int cued,
@@ -101,6 +137,7 @@ SessionModel::build (const std::string &filename, int playing, int cued,
         out.rows.push_back(r);
     }
 
+    out.stillRings = !stillRings(doc).empty();
     last_ = out;
     return true;
 }
@@ -141,6 +178,13 @@ SessionModel::propose (const thSessionEdit &edit, std::string &why,
               "so adding, moving or taking one out would change what its "
               "values mean";
         return false;
+    }
+
+    if (edit.kind == K::DRIFT)
+    {
+        why = last_.stillRings ? "" : "every ring here drifts already, or "
+                                      "the piece has none";
+        return last_.stillRings;
     }
 
     const bool needsSection = !(edit.kind == K::END ||
@@ -224,10 +268,48 @@ SessionModel::apply (const std::string &filename,
             return edit.section.empty()
                 ? thcGenEdit::setSectionEnd(filename, false, why)
                 : thcGenEdit::setSectionLoop(filename, edit.section, why);
+        case K::DRIFT:
+            return addDrift(filename, why);
     }
 
     why = "not an edit the grid makes";
     return thcGenEdit::REFUSED;
+}
+
+thcGenEdit::Result
+SessionModel::addDrift (const std::string &filename, std::string &why) const
+{
+    thcGenEdit::Doc doc;
+    thcGenEdit::Result r = thcGenEdit::describe(filename, doc, why);
+
+    if (r != thcGenEdit::OK)
+        return r;
+
+    std::ifstream in(filename.c_str(), std::ios::binary);
+    const std::string before((std::istreambuf_iterator<char>(in)),
+                             std::istreambuf_iterator<char>());
+
+    in.close();
+
+    std::string name = "drift";
+
+    for (int n = 2; row("@" + name) != nullptr; n++)
+        name = "drift" + std::to_string(n);
+
+    r = thcGenEdit::addKnob(filename, name, 0, 0, 1, "Drift", why);
+
+    for (const auto &ring : stillRings(doc))
+        if (r == thcGenEdit::OK)
+            r = thcGenEdit::setParam(filename, ring.first, ring.second,
+                                     "drift", "@" + name, why);
+
+    /* All or nothing: a knob that some of the rings read says it is for
+       every one. */
+    if (r != thcGenEdit::OK)
+        std::ofstream(filename.c_str(), std::ios::trunc | std::ios::binary)
+            << before;
+
+    return r;
 }
 
 thSessionEdit

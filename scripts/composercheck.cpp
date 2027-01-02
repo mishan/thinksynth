@@ -2537,6 +2537,40 @@ runRings (const std::string &pluginPath)
               std::string::npos,
           "As written takes back what was kept");
 
+    /* A knob for the rings that do not drift, and the keyboard to it. */
+    SessionView &session = win->sessionView();
+    Gtk::Button *add = NULL;
+
+    all.clear();
+    collect(static_cast<Gtk::Widget *>(&session), all);
+
+    for (Gtk::Button *b : all)
+        if (b->get_label() == "Add D_rift")
+            add = b;
+
+    const bool offered = add != NULL && add->get_visible();
+    const int rows = session.rows();
+
+    if (offered)
+        g_signal_emit_by_name(add->gobj(), "clicked");
+
+    pump(6);
+
+    const std::string text = readAll(win->workPath_);
+    size_t bound = 0;
+
+    for (size_t i = text.find("drift = @drift;"); i != std::string::npos;
+         i = text.find("drift = @drift;", i + 1))
+        bound++;
+
+    check(offered && bound == 3 && !add->get_visible() &&
+          text.find("drift = 1;") != std::string::npos &&
+          win->sched_->knob("drift") != NULL && session.rows() == rows + 1 &&
+          session.cell(rows + 1, 0)->get_text() == "@drift" &&
+          session.cell(rows + 1, 1)->get_focusable(),
+          "Add Drift in Session gives the rings that do not drift a knob, "
+          "and goes to its row");
+
     around.unset_child();
     delete win;
     std::filesystem::remove_all(tmp);

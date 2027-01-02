@@ -251,8 +251,27 @@ await suite(async () =>
     await page.click('#undo');
     await settled();
 
-    /* Kept, and put back; from a view with no ring in it. */
+    /* A knob for the ring that does not drift, in one step. */
     await view('sessionview');
+
+    const undrifted = await text();
+
+    await page.click('#sessiondrift');
+    await settled();
+    check(/^@drift = 0;/m.test(await text()) &&
+          /drift = @drift;/.test(await chainText('still')) &&
+          /drift = 1;/.test(await chainText('loose')) &&
+          await page.$eval('#sessiondrift', (b) => b.hidden) &&
+          await until(() => /^@drift/.test(document.activeElement
+              .closest('tr')?.cells[0].textContent)),
+          'Add Drift gives it a knob, and the keyboard goes to its row');
+    await page.click('#undo');
+    await settled();
+    check(await text() === undrifted &&
+          await page.$eval('#sessiondrift', (b) => !b.hidden),
+          'and one Undo takes that back');
+
+    /* Kept, and put back; from a view with no ring in it. */
     await play(page);
     check(await until(() => !document.getElementById('partkeep').disabled),
           'a ring drifts in the part panel whichever view is showing');
@@ -280,6 +299,30 @@ await suite(async () =>
     await page.click('#undo');
     await settled();
     check(!/changes/.test(await text()), 'and Undo takes it out');
+
+    /* A part on two channels, and two rings in it. */
+    await open(PIECE.replace('instrument c {',
+                             'instrument d { dsp "organ0.dsp"; };\ninstrument c {')
+        .replace('chain tape {', `chain twin {
+    stage low gen::euclid { steps = 8; fills = 2; notes = "C2"; };
+    stage high gen::euclid { steps = 8; fills = 2; notes = "C5"; };
+    sink { instrument = b; };
+    sink { instrument = d; };
+};
+chain tape {`));
+
+    const second = await page.$$eval('#keychan option', (all) => all
+        .map((o) => o.label).find((l) => /^3\b/.test(l)));
+
+    await page.selectOption('#keychan', { label: second });
+    check(await until(() => window.solo.part()?.chainName === 'twin'),
+          'the second channel a part plays on picks it');
+    await view('ringsview');
+    await page.focus('#ringscanvas');
+    check(await until(() => /^twin low: /.test(
+              document.getElementById('ringsheard').textContent)),
+          `its rings are told apart in words: ${await spoken()}`);
+    await view('sessionview');
 
     /* A part on no channel, left for a channel's. */
     await open(PIECE.replace('sink { instrument = c; };',

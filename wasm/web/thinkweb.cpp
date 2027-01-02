@@ -5472,6 +5472,13 @@ EMSCRIPTEN_KEEPALIVE int tw_pick_channel (int chain)
     return ComposerCanvas::channelOf(sched_, sel);
 }
 
+/* Whether the chain plays on `channel', by any of its notes sinks. */
+EMSCRIPTEN_KEEPALIVE int tw_chain_plays (int chain, int channel)
+{
+    return chain >= 0 &&
+           ComposerCanvas::plays(sched_, (size_t)chain, channel);
+}
+
 /* The channel the last press on the canvas picked, once, or -1. */
 EMSCRIPTEN_KEEPALIVE int tw_canvas_picked (void)
 {
@@ -8057,7 +8064,7 @@ EMSCRIPTEN_KEEPALIVE void tw_session_forget (void)
 
 /* `text' as a grid, with `playing' and `cued' the scheduler's section
  * indices, -1 for none: {ok, why} and, read, its columns, rows, ending,
- * loopTo and cueKnob. A chain's row carries the channel picking it makes
+ * loopTo, cueKnob and stillRings. A chain's row carries the channel picking it makes
  * current (ComposerCanvas::channelOf), right while `text' is the piece
  * playing. */
 EMSCRIPTEN_KEEPALIVE const char *tw_session_json (const char *text,
@@ -8087,6 +8094,7 @@ EMSCRIPTEN_KEEPALIVE const char *tw_session_json (const char *text,
     jsonString(o, grid.loopTo);
     o += ",\"cueKnob\":";
     jsonString(o, grid.cueKnob);
+    o += grid.stillRings ? ",\"stillRings\":true" : ",\"stillRings\":false";
     o += ",\"columns\":[";
 
     for (size_t i = 0; i < grid.columns.size(); i++)

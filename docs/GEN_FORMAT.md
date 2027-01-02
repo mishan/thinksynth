@@ -124,6 +124,11 @@ the first hit, or to a step that has no hit, is passed over; turning the ring
 or changing its hits on its picture empties `changes`. A `fill` cycle plays as
 written.
 
+With `drift` on a knob, each section can say how much the rings wander:
+`drift = @drift` on the stages, and `section verse 8 bars { @drift = 0; };`.
+*Add Drift* in Session writes the knob, at 0, and puts every ring that does not
+drift on it. A piece with a ring on a knob already is not offered it.
+
 ## 3. Piece knobs are chanargs
 
 `@density` above is stored, edited and displayed by exactly the machinery

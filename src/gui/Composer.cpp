@@ -3260,28 +3260,14 @@ Composer::followChannel (int channel)
     if (picking_ || !started_)
         return;
 
-    auto plays = [&](size_t ci)
-    {
-        ComposerCanvas::Selection sel;
-
-        sel.kind = ComposerCanvas::Selection::SINK;
-        sel.chain = ci;
-
-        for (; sel.index < doc_.chains[ci].sinks.size(); sel.index++)
-            if (ComposerCanvas::channelOf(sched_, sel) == channel)
-                return true;
-
-        return false;
-    };
-
     /* Two parts on one channel: the one picked stays. */
     const int now = partPicked();
 
-    if (now >= 0 && plays((size_t)now))
+    if (now >= 0 && ComposerCanvas::plays(sched_, (size_t)now, channel))
         return;
 
     for (size_t ci = 0; ci < doc_.chains.size(); ci++)
-        if (plays(ci))
+        if (ComposerCanvas::plays(sched_, ci, channel))
         {
             pickChain(ci, false);
             return;

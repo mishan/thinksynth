@@ -3070,3 +3070,18 @@ int ComposerCanvas::channelOf (thcScheduler *sched, const Selection &sel)
 
     return channel >= 0 && !sched->playsOverMidi(channel) ? channel : -1;
 }
+
+bool ComposerCanvas::plays (thcScheduler *sched, size_t chain, int channel)
+{
+    const thcChain *live = sched == NULL ? NULL : sched->chain(chain);
+    Selection sel;
+
+    sel.kind = Selection::SINK;
+    sel.chain = chain;
+
+    for (; live != NULL && sel.index < live->sinks.size(); sel.index++)
+        if (channel >= 0 && channelOf(sched, sel) == channel)
+            return true;
+
+    return false;
+}

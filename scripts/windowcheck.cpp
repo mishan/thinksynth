@@ -2376,6 +2376,76 @@ run (const std::string &pluginPath, const std::string &dsp)
                   "the session, and a later one does");
         }
 
+        /* More rows than the pane is tall, and a knob's after them all. */
+        {
+            std::string many = "section a 4 s { };\n";
+
+            for (int i = 0; i < 24; i++)
+                many += "chain r" + std::to_string(i) +
+                        " { stage s gen::euclid { steps = 4; };"
+                        " sink { channel = 5; }; };\n";
+
+            ComposerPeek::reloadAs(win->composer_, many);
+            pump(8);
+
+            for (Gtk::Button *b : under<Gtk::Button>(&session))
+                if (b->get_label() == "Add D_rift")
+                    g_signal_emit_by_name(b->gobj(), "clicked");
+
+            /* The last row in sight, and the keyboard in it. */
+            auto shows = [&]
+            {
+                auto seen = [&]
+                {
+                    Gtk::Widget *at = win->get_focus();
+                    Gtk::Widget *view =
+                        at == NULL ? NULL
+                                   : at->get_ancestor(GTK_TYPE_VIEWPORT);
+                    graphene_rect_t r;
+
+                    return view != NULL && view->is_ancestor(session) &&
+                           at->get_height() > 0 &&
+                           gtk_widget_compute_bounds(at->gobj(), view->gobj(),
+                                                     &r) &&
+                           r.origin.y > view->get_height() / 2 &&
+                           r.origin.y + r.size.height <= view->get_height();
+                };
+
+                /* Seen, and still seen a while after. */
+                int held = 0;
+
+                for (int i = 0; i < 300 && held < 30; i++)
+                {
+                    Glib::usleep(10000);
+                    pump(1);
+                    held = seen() ? held + 1 : 0;
+                }
+
+                return held == 30;
+            };
+
+            check(shows() && session.rows() == 25 &&
+                  session.cell(25, 1)->is_focus(),
+                  "a knob added for drift is scrolled to, and has the "
+                  "keyboard");
+
+            session.key(GDK_KEY_Return, Gdk::ModifierType());
+
+            const bool typing = shows() && !session.cell(25, 1)->is_visible();
+
+            Gtk::Text *value = dynamic_cast<Gtk::Text *>(win->get_focus());
+
+            if (value != NULL)
+            {
+                value->set_text("0.6");
+                g_signal_emit_by_name(value->gobj(), "activate");
+            }
+
+            check(typing && shows() &&
+                  session.cell(25, 1)->get_text() == "0.6",
+                  "and stays in sight while a value is typed there");
+        }
+
         win->selectChannel(0);
         ComposerPeek::reloadAs(win->composer_, was);
         pump(8);

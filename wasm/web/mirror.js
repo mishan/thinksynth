@@ -139,6 +139,8 @@ let editsShown = 0;
 function chainsNow ()
 {
     const chains = [];
+    const channels = Array.from({ length: M._tw_engine_channels() },
+                                (_, n) => n);
 
     for (let c = 0; c < M._tw_chain_count(); c++)
     {
@@ -165,6 +167,8 @@ function chainsNow ()
             channel: M._tw_chain_channel(c),
             /* And the channel picking it makes current (pickChannel). */
             picks: M._tw_pick_channel(c),
+            /* And every one that picks it. */
+            plays: channels.filter((n) => M._tw_chain_plays(c, n) !== 0),
             stages,
         });
     }
