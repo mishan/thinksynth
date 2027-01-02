@@ -15235,7 +15235,7 @@ checkSessionModel (void)
     thSessionEdit drift;
 
     drift.kind = thSessionEdit::DRIFT;
-    write("@drift = 0.5;\n" + ring("bare", "") + ring("none", " drift = 0.0;") +
+    write("@drift = 0.5;\n" + ring("bare", "") + ring("none", " drift = -0.0;") +
           ring("own", " drift = 0.25;"));
 
     const bool offered = model.build(path, -1, -1, grid, why) &&
@@ -15248,9 +15248,30 @@ checkSessionModel (void)
 
     if (!offered || !has("@drift = 0.5;") || !has("@drift2 = 0;") ||
         text.find("drift = @drift2;") == text.rfind("drift = @drift2;") ||
-        !has("drift = 0.25;") || has("drift = 0.0;"))
+        !has("drift = 0.25;") || has("drift = -0.0;"))
         fail("session model: two rings of three given a knob for drift: " +
              why + "\n" + text);
+
+    /* All or nothing: refused once it has begun, the piece is as it was and
+       nothing is left beside it. */
+    write(ring("bare", ""));
+    model.build(path, -1, -1, grid, why);
+
+    const std::string before = slurp(path), copy = path + ".drift-tmp",
+                      blocked = copy + ".gen-edit-tmp";
+
+    std::filesystem::create_directory(blocked);
+
+    const bool refused = model.apply(path, drift, why) != thcGenEdit::OK;
+
+    std::filesystem::remove(blocked);
+
+    if (!refused || slurp(path) != before || std::filesystem::exists(copy))
+        fail("session model: a knob for drift half written: refused " +
+             std::to_string(refused) + "\n" + slurp(path));
+
+    model.apply(path, drift, why);
+    model.build(path, -1, -1, grid, why);
 
     /* Once, not where another ring is on a knob, and not for a piece with no
        ring. */

@@ -17,10 +17,11 @@
  */
 
 #include <cmath>
-#include <fstream>
-#include <iterator>
+#include <cstdio>
+#include <filesystem>
 
 #include "SessionModel.h"
+#include "thUtil.h"
 
 /* Each ring whose `drift' is not written, or is written as none: its chain,
  * and its place there. Empty once one ring's is on a knob, as the piece has
@@ -45,7 +46,7 @@ stillRings (const thcGenEdit::Doc &doc)
                     if (p.valueText.find('@') != std::string::npos)
                         return {};
 
-                    still = p.valueText.find_first_not_of("0.") ==
+                    still = p.valueText.find_first_not_of("-0.") ==
                             std::string::npos;
                 }
 
@@ -285,29 +286,41 @@ SessionModel::addDrift (const std::string &filename, std::string &why) const
     if (r != thcGenEdit::OK)
         return r;
 
-    std::ifstream in(filename.c_str(), std::ios::binary);
-    const std::string before((std::istreambuf_iterator<char>(in)),
-                             std::istreambuf_iterator<char>());
-
-    in.close();
-
     std::string name = "drift";
 
     for (int n = 2; row("@" + name) != nullptr; n++)
         name = "drift" + std::to_string(n);
 
-    r = thcGenEdit::addKnob(filename, name, 0, 0, 1, "Drift", why);
+    /* All or nothing, so on a copy: a knob that some of the rings read says
+       it is for every one. */
+    const std::string copy = filename + ".drift-tmp";
+    std::error_code bad;
+
+    std::filesystem::copy_file(
+        filename, copy, std::filesystem::copy_options::overwrite_existing,
+        bad);
+
+    if (bad)
+    {
+        why = "cannot write beside " + filename;
+        return thcGenEdit::IO_ERROR;
+    }
+
+    r = thcGenEdit::addKnob(copy, name, 0, 0, 1, "Drift", why);
 
     for (const auto &ring : stillRings(doc))
         if (r == thcGenEdit::OK)
-            r = thcGenEdit::setParam(filename, ring.first, ring.second,
-                                     "drift", "@" + name, why);
+            r = thcGenEdit::setParam(copy, ring.first, ring.second, "drift",
+                                     "@" + name, why);
 
-    /* All or nothing: a knob that some of the rings read says it is for
-       every one. */
+    if (r == thcGenEdit::OK && !thUtil::replaceFile(copy, filename))
+    {
+        why = "cannot write " + filename;
+        r = thcGenEdit::IO_ERROR;
+    }
+
     if (r != thcGenEdit::OK)
-        std::ofstream(filename.c_str(), std::ios::trunc | std::ios::binary)
-            << before;
+        ::remove(copy.c_str());
 
     return r;
 }
